@@ -314,6 +314,11 @@ tahmin edilemez UUID ✔.
 
 ### 2.4 Kaydedilmemiş 15 dosya
 
+> ✅ 2026-11-25: iki commit (ddcc5bf, 0849d74) push + Coolify Deploy ile canlıda
+> (destek/gizlilik `#hesap-silme` ve paket `index-C_ZdRnPG.js` içinde
+> "Randevu hatırlatması" doğrulandı). `account-delete` yüklemesi SONRAYA
+> (playtest@ koruması canlıda değil).
+
 **Hata bulunmadı; kaydedilmeye hazır.** İki commit önerisi:
 
 1. *Google Play hazırlığı* — `account-delete/index.ts`, `hesapSilApi.ts`,
