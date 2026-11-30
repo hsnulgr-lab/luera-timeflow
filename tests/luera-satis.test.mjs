@@ -154,3 +154,10 @@ test('karşılama: hatta düşen metin, yoksa reklam kodu varsa şablon', () => 
     assert.match(VARSAYILAN_KARSILAMA, /semtte ve kaç kişi/);
     assert.equal(otomatikKarsilamaMi(VARSAYILAN_KARSILAMA), true);
 });
+
+test('teklif biçimi: kalın paket, üstü çizili eski fiyat, doğru rakamlar', () => {
+    assert.ok(KURALLAR.includes('• *Ekip:* ~1.299 TL~ → *649,50 TL*/ay'));
+    assert.ok(KURALLAR.includes('• *Tek kişilik:* ~799 TL~ → *399,50 TL*/ay'));
+    assert.ok(KURALLAR.includes('• *İşletme:* ~1.999 TL~ → *999,50 TL*/ay'));
+    assert.match(KURALLAR, /31 Aralık 2026'ya kadar; 3\. aydan/);
+});
