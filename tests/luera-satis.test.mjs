@@ -169,3 +169,13 @@ test('tek paket kartı: cümle içine gömülmez, rakamlar doğru', () => {
     assert.ok(KURALLAR.includes('*İşletme paketi* — ~1.999 TL~ → *999,50 TL*/ay'));
     assert.ok(KURALLAR.includes("_Aylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar. Kesin kararı görüşmede Furkan Bey verir._"));
 });
+
+test('uygulama bölümü: müdür, personel kumandası, tek kişilik, mahremiyet', () => {
+    const app = BILGI.split('## TimeFlow uygulaması')[1].split('## Olmayanlar')[0];
+    for (const k of ['cebinizdeki masaüstü', 'kumanda', 'adisyon kasaya gitti', 'Formül kaydı', 'cirosunu', 'Ekip ekle', 'Face ID']) {
+        assert.ok(app.includes(k), k);
+    }
+    assert.match(KURALLAR, /Personel cironuzu ve başkasının müşterisinin numarasını göremez/);
+    assert.match(KURALLAR, /Personele kendi uygulaması: işlemi başlatır, bitirir, adisyonu kasaya gönderir/);
+    assert.doesNotMatch(KURALLAR, /Her personel kendi randevusunu telefonundan görür/);
+});
