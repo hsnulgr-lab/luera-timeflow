@@ -6,7 +6,7 @@ import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking
 import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
 import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import {
-    adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
+    adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     istanbulSaati, karsilamaMetni, kaynakKodu, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
@@ -130,7 +130,7 @@ async function bildir(admin: Admin, b: Bildirim): Promise<boolean> {
         const res = await fetch(server, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ topic, title: b.title, message: b.message, click: b.click, priority: b.priority, tags: b.tags }),
+            body: JSON.stringify({ topic, title: b.title, message: b.message, click: b.click, priority: b.priority, tags: b.tags, ...(b.delay ? { delay: b.delay } : {}) }),
             signal: AbortSignal.timeout(8000),
         });
         if (!res.ok) console.error('luera-satis ntfy', res.status);
@@ -478,18 +478,31 @@ async function arac(
     admin: Admin, aday: Aday, ad: string, girdi: Record<string, unknown>,
 ): Promise<{ aday: Aday; out: unknown }> {
     if (ad === 'aday_kaydet') {
-        const yama = adayYamasi(girdi);
+        const yama: Record<string, string> = adayYamasi(girdi);
         if (yama.notlar) yama.notlar = notEkle(aday.notlar, yama.notlar);
+        // Görüşmenin anı (İstanbul saati, "2026-12-02T12:00") → 15 dk önce hatırlatma için.
+        const an = gorusmeAni(girdi.gorusme_iso);
+        if (an) yama.gorusme_at = an;
         if (Object.keys(yama).length === 0) return { aday, out: { ok: true, degisen: 0 } };
         let yeni: Aday = { ...aday, ...yama };
         const patch: Record<string, unknown> = { ...yama, updated_at: nowIso() };
         const eksik = eksikAlanlar(yeni);
-        // Görüşme saati alındı → Furkan'a bir kez bildirim (belge §7).
+        const hatirlat = async () => {
+            const h = hatirlatmaBildirimi(yeni);
+            if (h) await bildir(admin, h);
+        };
+        // Görüşme saati alındı → Furkan'a bir kez bildirim (belge §7) + 15 dk önce hatırlatma.
         if (bildirimeHazir(yeni) && !aday.aday_bildirildi_at) {
             await bildir(admin, adayBildirimi(yeni));
+            await hatirlat();
             patch.aday_bildirildi_at = nowIso();
             if (!yama.durum && ['yeni', 'bilgi_tamam', 'devredildi', ''].includes(String(aday.durum ?? ''))) patch.durum = 'gorusme';
             yeni = { ...yeni, aday_bildirildi_at: patch.aday_bildirildi_at as string, durum: (patch.durum as string) ?? yeni.durum };
+        } else if (aday.aday_bildirildi_at && yama.aranma_zamani && yama.aranma_zamani !== aday.aranma_zamani) {
+            // Saat sonradan değişti: yeni saatle bildir ve yeni hatırlatma kur
+            // (eskisi ntfy'de kalır; başlığındaki saatten ayırt edilir).
+            await bildir(admin, saatDegistiBildirimi(yeni));
+            await hatirlat();
         }
         await admin.from('satis_adaylari').update(patch).eq('telefon', aday.telefon);
         return { aday: yeni, out: { ok: true, eksik } };

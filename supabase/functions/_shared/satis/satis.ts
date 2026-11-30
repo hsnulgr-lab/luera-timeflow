@@ -16,6 +16,9 @@ export interface Aday {
     kullandigi?: string | null;
     dert?: string | null;
     kayip_nedeni?: string | null;
+    onerilen_paket?: string | null;
+    ozet?: string | null;
+    gorusme_at?: string | null;
     durum?: string | null;
     aday_bildirildi_at?: string | null;
     devir_bildirildi_at?: string | null;
@@ -29,8 +32,9 @@ export interface Tur {
 /** aday_kaydet'in yazabileceği alanlar — başka anahtar veritabanına gitmez. */
 export const YAZILABILIR = [
     'ad', 'salon_adi', 'sektor', 'sehir', 'ekip', 'salon_sahibi', 'kullandigi', 'dert',
-    'aranma_zamani', 'kayip_nedeni', 'notlar', 'durum',
+    'aranma_zamani', 'kayip_nedeni', 'onerilen_paket', 'ozet', 'notlar', 'durum',
 ] as const;
+const UZUN = new Set(['notlar', 'ozet']);
 /** Modelin yazabileceği aşamalar (göç 147). */
 export const DURUMLAR_MODEL = ['gorusme', 'deneme', 'musteri', 'kayip', 'salon_sahibi_degil'] as const;
 const DURUMLAR = new Set<string>(DURUMLAR_MODEL);
@@ -46,7 +50,7 @@ export function adayYamasi(girdi: Record<string, unknown>): Record<string, strin
     for (const k of YAZILABILIR) {
         const v = girdi?.[k];
         if (typeof v !== 'string') continue;
-        const t = v.trim().replace(/\s+/g, ' ').slice(0, k === 'notlar' ? 400 : 120);
+        const t = v.trim().replace(/\s+/g, ' ').slice(0, UZUN.has(k) ? 400 : 120);
         if (!t) continue;
         if (k === 'durum' && !DURUMLAR.has(t)) continue;
         out[k] = t;
@@ -138,6 +142,49 @@ export interface Bildirim {
     click: string;
     priority: number;
     tags: string[];
+    /** ntfy zamanlama: unix saniye (metin). Yoksa hemen gider. */
+    delay?: string;
+}
+
+/**
+ * Modelin verdiği "2026-12-02T12:00" (İstanbul saati) → ISO (UTC).
+ * Türkiye yıl boyu UTC+3. Bozuk ya da geçmiş/çok uzak tarih → null.
+ */
+export function gorusmeAni(iso: unknown, simdi = Date.now()): string | null {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})$/.exec(String(iso ?? '').trim());
+    if (!m) return null;
+    const ms = Date.parse(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+03:00`);
+    if (!Number.isFinite(ms)) return null;
+    if (ms < simdi - 3600_000 || ms > simdi + 60 * 86400_000) return null;
+    return new Date(ms).toISOString();
+}
+
+/** Hatırlatma görüşmeden bu kadar önce düşer. */
+export const HATIRLATMA_ONCE_MS = 15 * 60_000;
+/** ntfy.sh en fazla 3 gün ileri zamanlar. */
+const NTFY_EN_UZAK_MS = 3 * 86400_000 - 60_000;
+
+/** Görüşmeden 15 dk önce düşecek bildirim; zamanlanamıyorsa null. */
+export function hatirlatmaBildirimi(a: Aday, simdi = Date.now()): Bildirim | null {
+    const g = a.gorusme_at ? Date.parse(a.gorusme_at) : NaN;
+    if (!Number.isFinite(g)) return null;
+    const ne = g - HATIRLATMA_ONCE_MS;
+    if (ne - simdi < 60_000 || ne - simdi > NTFY_EN_UZAK_MS) return null;
+    const satirlar = [
+        a.aranma_zamani ? `📅 ${a.aranma_zamani}` : null,
+        salonSatiri(a) ? `🏠 ${salonSatiri(a)}` : null,
+        a.onerilen_paket ? `📦 ${a.onerilen_paket}` : null,
+        a.ozet ? `💬 ${a.ozet}` : null,
+        `📞 ${telefonYaz(a.telefon)}`,
+    ].filter((x): x is string => Boolean(x));
+    return {
+        title: `15 dk sonra görüşme: ${gorunenAd(a)}`,
+        message: satirlar.join('\n'),
+        click: `tel:+${String(a.telefon).replace(/\D/g, '')}`,
+        priority: 5,
+        tags: ['alarm_clock'],
+        delay: String(Math.floor(ne / 1000)),
+    };
 }
 
 /** "2 kişiyiz" → "2 kişi", "tek başıma" → "tek başına"; tanınmazsa olduğu gibi. */
@@ -171,6 +218,8 @@ function adayDokumu(a: Aday, gorusmeyiYaz = true): string[] {
         salonSatiri(a) ? `🏠 ${salonSatiri(a)}` : null,
         satir('👥 Çalışan', ekipYaz(a.ekip)),
         gorusmeyiYaz ? satir('📅 Görüşme', a.aranma_zamani) : null,
+        satir('📦 Önerilen', a.onerilen_paket),
+        a.ozet && String(a.ozet).trim() ? `💬 ${String(a.ozet).trim()}` : null,
         satir('📒 Randevuları şu an', a.kullandigi),
         satir('😣 Derdi', a.dert),
         sahiplikSatiri(a.salon_sahibi),
@@ -189,6 +238,11 @@ export function adayBildirimi(a: Aday): Bildirim {
         priority: 4,
         tags: ['telephone_receiver'],
     };
+}
+
+/** Görüşme bildirildikten sonra saat değiştiyse. */
+export function saatDegistiBildirimi(a: Aday): Bildirim {
+    return { ...adayBildirimi(a), title: `Görüşme saati değişti · ${a.aranma_zamani ?? ''}`.trim() };
 }
 
 const SEBEP: Record<string, string> = {

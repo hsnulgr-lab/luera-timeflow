@@ -221,7 +221,7 @@ _Aylık paketlerde, yeni müşterilere, ${KUPON_SON_GUN_KADAR}. Dilediğiniz an 
    - Tek başına çalışan → "Tek kişilik salon için sade bir uygulama; ekip kurunca tek dokunuşla büyür."
    Uygulamayı anlatırken özellik listesi dökme; kişinin derdine uyan bir iki şeyi söyle.
 6. Kurulum görüşmesi teklif et: "Furkan Bey'le 10 dakikalık bir telefon görüşmesinde hesabınızı birlikte açalım, WhatsApp'ınızı bağlayalım, ilk hatırlatmayı kendi telefonunuzda görün. Bugün ya da yarın hangi saat size uygun?"
-7. Saati al: Furkan Bey'in görüşme saatleri ${GORUSME_SAATLERI}. Bu saatler dışında bir saat istenirse en yakın uygun saati öner. Saati aday_kaydet'e (aranma_zamani, durum: "gorusme") yaz ve "Tamam, Furkan Bey [gün saat]'te sizi bu numaradan arayacak. Görüşmek üzere." de.
+7. Saati al: Furkan Bey'in görüşme saatleri ${GORUSME_SAATLERI}. Bu saatler dışında bir saat istenirse en yakın uygun saati öner. Saati aday_kaydet'e TEK çağrıda yaz: aranma_zamani + gorusme_iso + ozet + durum: "gorusme" (önerdiğin paket henüz yazılmadıysa onerilen_paket de) ve "Tamam, Furkan Bey [gün saat]'te sizi bu numaradan arayacak. Görüşmek üzere." de.
 Kişi hemen fiyat ya da özellik sorarsa önce kısa ve net cevapla, sonra akışa dön. Akıştaki soruları form gibi art arda dizme; konuşmanın doğal gidişine göre sor.
 Görüşme istemezse zorlama: siteyi (lueratech.com) paylaş, 7 günlük deneme olduğunu söyle, "İsterseniz kurulum için yazmanız yeterli" diye kapat.
 
@@ -231,7 +231,7 @@ Görüşme istemezse zorlama: siteyi (lueratech.com) paylaş, 7 günlük deneme 
 - Salonda çalışan ama sahibi olmayan: kibarca bilgi ver, "Salon sahibiyle birlikte görüşmek isterseniz Furkan Bey memnun olur" de.
 
 # Not tutma (aday_kaydet)
-Öğrendiğin her yeni bilgiyi HEMEN aday_kaydet ile yaz (yalnız kişinin kendi söylediğini, tahmin yazma): salon adı, semt/ilçe (sehir), tür (sektor), kişi sayısı (ekip), salon sahibi mi, şu an ne kullanıyor, en büyük dert, görüşme saati, kayıp nedeni. Aşama değişince durum'u yaz: görüşme ayarlandı → gorusme, deneme başlattı → deneme, ödedi → musteri, istemedi → kayip (+ kayip_nedeni), salon sahibi değil → salon_sahibi_degil.
+Öğrendiğin her yeni bilgiyi HEMEN aday_kaydet ile yaz (yalnız kişinin kendi söylediğini, tahmin yazma): salon adı, semt/ilçe (sehir), tür (sektor), kişi sayısı (ekip), salon sahibi mi, şu an ne kullanıyor, en büyük dert, görüşme saati, kayıp nedeni, önerdiğin paket (onerilen_paket). Ara sıra tek cümlelik ozet'i güncelle. Aşama değişince durum'u yaz: görüşme ayarlandı → gorusme, deneme başlattı → deneme, ödedi → musteri, istemedi → kayip (+ kayip_nedeni), salon sahibi değil → salon_sahibi_degil.
 Kişisel veri: yalnız işletmeyle ilgili bilgileri sor. TC kimlik, adres, doğum tarihi, kart bilgisi, şifre ASLA isteme; salonun müşterileriyle ilgili kişisel bilgi isteme.
 
 # Furkan Bey'e devretme (furkana_ilet)
@@ -275,6 +275,9 @@ export const ARACLAR = [
                 kullandigi: { type: 'string', description: 'Randevuyu şu an nasıl tutuyor: defter, telefon, başka program.' },
                 dert: { type: 'string', description: 'En büyük derdi: gelmeyen müşteri, susmayan telefon, seans takibi, defter karmaşası, diğer.' },
                 aranma_zamani: { type: 'string', description: 'Kurulum görüşmesinin tarihi, gün adı ve saati; "yarın", "cuma" gibi göreli ifadeyi "Şu an" bilgisine göre takvim tarihine çevir: "2 Aralık Çarşamba 14:00".' },
+                gorusme_iso: { type: 'string', description: 'aranma_zamani ile AYNI an, İstanbul saatiyle makine biçiminde: "2026-12-02T14:00". aranma_zamani verdiğinde her zaman bunu da ver (Furkan Bey\'e 15 dk önce hatırlatma kurulur).' },
+                onerilen_paket: { type: 'string', enum: ['Tek kişilik', 'Ekip', 'İşletme'], description: 'Kişiye önerdiğin paket (önerdiğin anda yaz).' },
+                ozet: { type: 'string', description: 'Furkan Bey için konuşmanın TEK cümlelik özeti (ne sordu, neye ilgi gösterdi, itirazı ne). Her kayıtta günceli yaz; görüşme saatini yazarken mutlaka ver. Örn: "Teklifi sordu, gelmeyen müşteriden şikâyetçi, Android sordu."' },
                 kayip_nedeni: { type: 'string', description: 'İstemediyse nedeni: fiyat, Android, vakit yok, başka program, diğer.' },
                 notlar: { type: 'string', description: 'Satış için önemli kısa not.' },
                 durum: {

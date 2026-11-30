@@ -11,7 +11,7 @@ import { APP_STORE_URL } from '../src/lib/uygulamaBaglantisi.ts';
 import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR, satinAlLinki } from '../supabase/functions/_shared/satis/bilgi.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    karsilamaMetni, ekipYaz, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
+    karsilamaMetni, ekipYaz, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
 } from '../supabase/functions/_shared/satis/satis.ts';
 
 test('fiyatlar plans.ts ile aynı', () => {
@@ -201,4 +201,45 @@ test('görüşme zamanı takvim tarihi + gün adı ister', () => {
     const d = ARACLAR[0].input_schema.properties.aranma_zamani.description;
     assert.match(d, /takvim tarihine çevir/);
     assert.match(d, /2 Aralık Çarşamba 14:00/);
+});
+
+test('görüşme anı: İstanbul saati → UTC, bozuk/geçmiş/uzak → null', () => {
+    const simdi = Date.parse('2026-12-01T22:00:00Z'); // 2 Aralık 01:00 İstanbul
+    assert.equal(gorusmeAni('2026-12-02T12:00', simdi), '2026-12-02T09:00:00.000Z');
+    assert.equal(gorusmeAni('2026-12-02 12:00', simdi), '2026-12-02T09:00:00.000Z');
+    assert.equal(gorusmeAni('yarın 12', simdi), null);
+    assert.equal(gorusmeAni('2026-11-20T12:00', simdi), null);
+    assert.equal(gorusmeAni('2027-06-01T12:00', simdi), null);
+    assert.equal(gorusmeAni(undefined, simdi), null);
+});
+
+test('15 dk önce hatırlatma: ntfy delay, 3 günden uzaksa ya da çok yakınsa yok', () => {
+    const simdi = Date.parse('2026-12-01T22:00:00Z');
+    const a = { telefon: '905468158380', whatsapp_adi: 'Ayşe', sektor: 'kuaför', aranma_zamani: '2 Aralık Çarşamba 12:00',
+        gorusme_at: '2026-12-02T09:00:00.000Z', onerilen_paket: 'Ekip', ozet: 'Teklifi sordu.' };
+    const h = hatirlatmaBildirimi(a, simdi);
+    assert.equal(h.title, '15 dk sonra görüşme: Ayşe');
+    assert.equal(h.delay, String(Date.parse('2026-12-02T08:45:00Z') / 1000));
+    assert.equal(h.click, 'tel:+905468158380');
+    assert.match(h.message, /^📅 2 Aralık Çarşamba 12:00\n/);
+    assert.match(h.message, /📦 Ekip/);
+    assert.match(h.message, /💬 Teklifi sordu\./);
+    assert.equal(hatirlatmaBildirimi({ ...a, gorusme_at: '2026-12-01T22:10:00Z' }, simdi), null);
+    assert.equal(hatirlatmaBildirimi({ ...a, gorusme_at: '2026-12-08T09:00:00Z' }, simdi), null);
+    assert.equal(hatirlatmaBildirimi({ ...a, gorusme_at: null }, simdi), null);
+});
+
+test('bildirimde önerilen paket ve özet; saat değişti başlığı', () => {
+    const a = { telefon: '905468158380', whatsapp_adi: 'Ayşe', aranma_zamani: '2 Aralık Çarşamba 12:00', onerilen_paket: 'Ekip', ozet: 'Teklifi sordu, Android sordu.' };
+    const m = adayBildirimi(a).message;
+    assert.match(m, /📦 Önerilen: Ekip/);
+    assert.match(m, /💬 Teklifi sordu, Android sordu\./);
+    assert.equal(saatDegistiBildirimi(a).title, 'Görüşme saati değişti · 2 Aralık Çarşamba 12:00');
+    assert.deepEqual(adayYamasi({ onerilen_paket: 'Ekip', ozet: 'x', gorusme_iso: '2026-12-02T12:00' }), { onerilen_paket: 'Ekip', ozet: 'x' });
+});
+
+test('bot görüşme saatini yazarken iso + özet de verir', () => {
+    const p = ARACLAR[0].input_schema.properties;
+    assert.ok(p.gorusme_iso && p.onerilen_paket && p.ozet);
+    assert.match(KURALLAR, /aranma_zamani \+ gorusme_iso \+ ozet/);
 });
