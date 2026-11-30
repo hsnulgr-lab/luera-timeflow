@@ -11,7 +11,7 @@ import { APP_STORE_URL } from '../src/lib/uygulamaBaglantisi.ts';
 import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR, satinAlLinki } from '../supabase/functions/_shared/satis/bilgi.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz,
+    karsilamaMetni, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
 } from '../supabase/functions/_shared/satis/satis.ts';
 
 test('fiyatlar plans.ts ile aynı', () => {
@@ -144,4 +144,13 @@ test('Meta karşılaması "Furkan yazdı" sayılmaz', () => {
     assert.equal(otomatikKarsilamaMi('Merhaba, sizi 14:00te arıyorum'), false);
     assert.equal(otomatikKarsilamaMi('Hoş geldiniz! Size nasıl yardımcı olabiliriz?', ['hoş geldiniz']), true);
     assert.equal(otomatikKarsilamaMi('', ['']), false);
+});
+
+test('karşılama: hatta düşen metin, yoksa reklam kodu varsa şablon', () => {
+    assert.equal(karsilamaMetni('Merhaba, ben Furkan…', 'S2+'), 'Merhaba, ben Furkan…');
+    assert.equal(karsilamaMetni(null, 'S2+'), VARSAYILAN_KARSILAMA);
+    assert.equal(karsilamaMetni(null, null), null);
+    assert.equal(karsilamaMetni('', 'S2b', 'Özel karşılama'), 'Özel karşılama');
+    assert.match(VARSAYILAN_KARSILAMA, /semtte ve kaç kişi/);
+    assert.equal(otomatikKarsilamaMi(VARSAYILAN_KARSILAMA), true);
 });

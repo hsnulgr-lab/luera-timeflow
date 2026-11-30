@@ -97,6 +97,20 @@ export function kaynakKodu(metin: string): string | null {
  * giden" olarak düşer. Furkan'ın elle yazdığı sanılırsa bot 12 saat susar.
  */
 export const KARSILAMA_KALIPLARI = ['yazdığınız için teşekkürler', 'yazdiginiz icin tesekkurler'];
+
+/**
+ * Reklam şablonundaki karşılama (Meta → Konuşmalar → "S2+ · Aralık karşılama").
+ * Meta bu mesajı kişiye gösterir ama hattımıza her zaman "giden mesaj" olarak
+ * düşmeyebilir. Kişinin ilk mesajında reklam kodu varsa reklamdan geldiği
+ * kesindir: karşılamayı görmüş sayılır (SATIS_KARSILAMA_METNI ile değişir).
+ */
+export const VARSAYILAN_KARSILAMA = 'Merhaba, ben Furkan, yazdığınız için teşekkürler. Salonunuz hangi semtte ve kaç kişi çalışıyorsunuz?';
+
+/** Modele verilecek karşılama: hatta düşen gerçek metin, yoksa reklamdan geldiyse şablon. */
+export function karsilamaMetni(dusen: string | null | undefined, kaynak: string | null | undefined, sablon = VARSAYILAN_KARSILAMA): string | null {
+    if (dusen && dusen.trim()) return dusen.trim();
+    return kaynak && sablon ? sablon : null;
+}
 export function otomatikKarsilamaMi(metin: string, ekKaliplar: string[] = []): boolean {
     const t = String(metin ?? '').toLocaleLowerCase('tr-TR');
     return [...KARSILAMA_KALIPLARI, ...ekKaliplar]

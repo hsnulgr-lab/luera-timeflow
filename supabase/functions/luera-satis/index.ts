@@ -7,7 +7,7 @@ import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
 import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    istanbulSaati, kaynakKodu, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
+    istanbulSaati, karsilamaMetni, kaynakKodu, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -374,7 +374,9 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
         .eq('telefon', telefon).eq('yon', 'otomatik')
         .gte('created_at', new Date(Date.now() - 3 * 86400_000).toISOString())
         .order('id', { ascending: false }).limit(1).maybeSingle();
-    const karsilama: string | null = oto?.metin ?? null;
+    // Hatta düşmediyse: reklam kodu varsa kişi şablondaki karşılamayı görmüştür.
+    const sablon = (await getSecret(admin, 'SATIS_KARSILAMA_METNI')) || undefined;
+    const karsilama = karsilamaMetni(oto?.metin, aday.kaynak, sablon);
 
     const model = (await getSecret(admin, 'SATIS_MODEL')) || DEFAULT_MODEL;
     const effort = (await getSecret(admin, 'SATIS_EFFORT')) || DEFAULT_EFFORT;
