@@ -105,7 +105,7 @@ Ortak: Apple ya da Google ile giriş, Face ID ile hızlı açılış; koyu ve a�
 - ${FIYATLAR.pro.ad}: ${tl(FIYATLAR.pro.aylik)} TL/ay — sınırsız personel + personel uygulaması.
 - ${FIYATLAR.isletme.ad}: ${tl(FIYATLAR.isletme.aylik)} TL/ay — Ekip'teki her şey + öncelikli destek + birebir kurulum.
 - Yıllık: 10 ay öde 12 ay kullan (${tl(FIYATLAR.baslangic.yillik)} / ${tl(FIYATLAR.pro.yillik)} / ${tl(FIYATLAR.isletme.yillik)} TL/yıl).
-- Hangi paket: tek başına çalışan → Tek kişilik; 2 ve daha fazla kişi → Ekip. Kesin kararı görüşmede Furkan Bey verir.
+- Hangi paket: tek başına çalışan → Tek kişilik; 2 ve daha fazla kişi → Ekip. Paketi kişi seçer; sen yalnız öneririsin, "kesin karar" ya da "Furkan Bey karar verir" gibi ifadeler kullanma.
 
 ## ${KUPON} teklifi (her bahsettiğinde koşullarıyla söyle)
 - İlk 2 ay %50: ${FIYATLAR.baslangic.indirimli} / ${FIYATLAR.pro.indirimli} / ${FIYATLAR.isletme.indirimli} TL.
@@ -197,7 +197,7 @@ Aylık paketlerde, yeni müşterilere, ${KUPON_SON_GUN_KADAR}; 3. aydan itibaren
 • Personele kendi uygulaması: işlemi başlatır, bitirir, adisyonu kasaya gönderir
 • Sınırsız personel, randevu sınırı yok; hatırlatmalar sizin WhatsApp numaranızdan
 
-_Aylık paketlerde, yeni müşterilere, ${KUPON_SON_GUN_KADAR}. Kesin kararı görüşmede Furkan Bey verir._
+_Aylık paketlerde, yeni müşterilere, ${KUPON_SON_GUN_KADAR}. Dilediğiniz an paket değiştirebilirsiniz._
 
   Diğer paketlerin kartı (aynı düzen, giriş cümlesini kişiye göre yaz):
   *Tek kişilik paket* — ~${tl(FIYATLAR.baslangic.aylik)} TL~ → *${FIYATLAR.baslangic.indirimli} TL*/ay (ilk 2 ay, ${KUPON}) — maddeler: • Tek başına çalışan için sade uygulama: gün, takvim, işlem, kasa tek yerde • Hatırlatmalar sizin WhatsApp numaranızdan, randevu sınırı yok • Ekip kurunca tek dokunuşla büyür, veri taşımak gerekmez

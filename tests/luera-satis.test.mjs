@@ -167,7 +167,8 @@ test('tek paket kartı: cümle içine gömülmez, rakamlar doğru', () => {
     assert.ok(KURALLAR.includes('*Ekip paketi*\n~1.299 TL~ → *649,50 TL*/ay (ilk 2 ay, ANKARA50)'));
     assert.ok(KURALLAR.includes('*Tek kişilik paket* — ~799 TL~ → *399,50 TL*/ay'));
     assert.ok(KURALLAR.includes('*İşletme paketi* — ~1.999 TL~ → *999,50 TL*/ay'));
-    assert.ok(KURALLAR.includes("_Aylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar. Kesin kararı görüşmede Furkan Bey verir._"));
+    assert.ok(KURALLAR.includes("_Aylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar. Dilediğiniz an paket değiştirebilirsiniz._"));
+    assert.doesNotMatch(KURALLAR + BILGI, /Kesin kararı/);
 });
 
 test('uygulama bölümü: müdür, personel kumandası, tek kişilik, mahremiyet', () => {
