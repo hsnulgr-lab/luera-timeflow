@@ -74,7 +74,7 @@ Bana söyle: cevaplar nasıl, bildirim geldi mi. Konuşmayı birlikte okuyup üs
 - Salon adı + sektör + aranma zamanı tamamlanınca → ntfy "Yeni aday".
 - Bilmediği soru / insan isteği / şikâyet → "Furkan Bey dönecek" + ntfy (kişi başı 6 saatte bir).
 - Sen o hattan **elle yazarsan** bot o kişi için 12 saat susar.
-- Model: Sonnet 5.5, efor düşük. Günlük tavan 3 $ (`SATIS_GUNLUK_USD` ile değişir);
+- Model: Sonnet 5.5, efor düşük. Anahtar: `SATIS_ANTHROPIC_API_KEY` (yoksa ortak `ANTHROPIC_API_KEY`). Günlük tavan 3 $ (`SATIS_GUNLUK_USD` ile değişir);
   tavan dolarsa bot "Furkan Bey dönecek" der ve sana bildirir.
 
 ## Adaylara bakmak

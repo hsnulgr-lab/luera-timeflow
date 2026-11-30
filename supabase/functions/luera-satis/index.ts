@@ -335,7 +335,8 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
     const { data: harcanan } = await admin.from('satis_turlar').select('maliyet_usd')
         .gte('created_at', new Date(Date.now() - 24 * 3600_000).toISOString());
     const gunluk = (harcanan ?? []).reduce((s: number, r: { maliyet_usd: number }) => s + Number(r.maliyet_usd || 0), 0);
-    const apiKey = await getSecret(admin, 'ANTHROPIC_API_KEY');
+    // Ayrı anahtar (harcama ve limit salon asistanından ayrı görünsün); yoksa ortak anahtar.
+    const apiKey = (await getSecret(admin, 'SATIS_ANTHROPIC_API_KEY')) || (await getSecret(admin, 'ANTHROPIC_API_KEY'));
     if (gunluk >= tavan || !apiKey) {
         await gonder(admin, a, telefon, YEDEK_CEVAP);
         await gecmisYaz(YEDEK_CEVAP);
