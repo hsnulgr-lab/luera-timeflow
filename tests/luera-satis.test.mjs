@@ -11,7 +11,7 @@ import { APP_STORE_URL } from '../src/lib/uygulamaBaglantisi.ts';
 import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR, satinAlLinki } from '../supabase/functions/_shared/satis/bilgi.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    karsilamaMetni, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
+    karsilamaMetni, ekipYaz, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
 } from '../supabase/functions/_shared/satis/satis.ts';
 
 test('fiyatlar plans.ts ile aynı', () => {
@@ -89,16 +89,22 @@ test('eksikAlanlar + bildirimler', () => {
     assert.equal(bildirimeHazir(tam), true);
     assert.equal(bildirimeHazir({ ...tam, durum: 'kayip' }), false);
     assert.equal(bildirimeHazir({ telefon: '1', aranma_zamani: 'yarın 11:00' }), true);
-    const b = adayBildirimi(tam);
-    assert.equal(b.title, 'Görüşme ayarlandı: Ayşe · Lila');
-    assert.match(b.message, /Görüşme: yarın 14:00/);
-    assert.match(b.message, /Dert: gelmeyen müşteri/);
-    assert.match(b.message, /Reklam: S2b/);
+    const b = adayBildirimi({ ...tam, ekip: '2 kişiyiz', sehir: 'Çankaya', kullandigi: 'defter', salon_sahibi: 'belirsiz' });
+    assert.equal(b.title, 'Görüşme ayarlandı · yarın 14:00');
+    assert.equal(b.message.split('\n')[0], '👤 Ayşe');
+    assert.match(b.message, /🏠 Lila · nail bar · Çankaya · 2 kişi/);
+    assert.match(b.message, /📒 Randevuları şu an: defter/);
+    assert.match(b.message, /😣 Derdi: gelmeyen müşteri/);
+    assert.match(b.message, /📣 Reklam: S2b/);
+    assert.doesNotMatch(b.message, /belirsiz|Sahibi mi|Görüşme:/);
+    assert.match(adayBildirimi({ ...tam, salon_sahibi: 'evet' }).message, /Salon sahibiyle konuşuldu/);
+    assert.match(adayBildirimi({ ...tam, salon_sahibi: 'hayır' }).message, /salon sahibi değil/);
     assert.match(b.message, /\+90 532 123 45 67/);
     assert.equal(b.click, 'https://wa.me/905321234567');
     const d = devirBildirimi(a, 'insan_istiyor', 'Kurulum için konuşmak istiyor');
     assert.equal(d.title, 'Sizinle konuşmak istiyor: Ayşe');
-    assert.match(d.message, /^Kurulum için/);
+    assert.match(d.message, /^💬 Kurulum için/);
+    assert.match(d.message, /😣|🏠 Lila/);
     assert.equal(telefonYaz('905321234567'), '+90 532 123 45 67');
 });
 
@@ -179,4 +185,12 @@ test('uygulama bölümü: müdür, personel kumandası, tek kişilik, mahremiyet
     assert.match(KURALLAR, /Personel cironuzu ve başkasının müşterisinin numarasını göremez/);
     assert.match(KURALLAR, /Personele kendi uygulaması: işlemi başlatır, bitirir, adisyonu kasaya gönderir/);
     assert.doesNotMatch(KURALLAR, /Her personel kendi randevusunu telefonundan görür/);
+});
+
+test('ekipYaz: kişinin sözünü sadeleştirir', () => {
+    assert.equal(ekipYaz('2 kişiyiz'), '2 kişi');
+    assert.equal(ekipYaz('3 personelim var'), '3 kişi');
+    assert.equal(ekipYaz('tek başıma çalışıyorum'), 'tek başına');
+    assert.equal(ekipYaz('kalabalık'), 'kalabalık');
+    assert.equal(ekipYaz(''), null);
 });

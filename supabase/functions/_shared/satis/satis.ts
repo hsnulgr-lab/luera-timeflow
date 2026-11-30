@@ -140,31 +140,53 @@ export interface Bildirim {
     tags: string[];
 }
 
-function adayDokumu(a: Aday): string[] {
-    const satir = (etiket: string, v?: string | null) => (v ? `${etiket}: ${v}` : null);
+/** "2 kişiyiz" → "2 kişi", "tek başıma" → "tek başına"; tanınmazsa olduğu gibi. */
+export function ekipYaz(v: string | null | undefined): string | null {
+    const t = String(v ?? '').trim();
+    if (!t) return null;
+    const n = /(\d+)\s*(kişi|kisi|personel|çalışan)/i.exec(t);
+    if (n) return `${n[1]} kişi`;
+    if (/tek\s*başı|yalnız|kendim|tek kişi/i.test(t)) return 'tek başına';
+    return t;
+}
+
+/** Yazan kişi salon sahibi mi: yalnız bir şey söylüyorsa satır olur. */
+function sahiplikSatiri(v: string | null | undefined): string | null {
+    const t = String(v ?? '').trim().toLocaleLowerCase('tr-TR');
+    if (t === 'evet') return 'Salon sahibiyle konuşuldu';
+    if (t === 'hayır' || t === 'hayir') return '⚠️ Yazan kişi salon sahibi değil';
+    return null; // belirsiz / boş → gösterme
+}
+
+/** Salon · tür · yer · ekip tek satırda. */
+function salonSatiri(a: Aday): string | null {
+    const parcalar = [a.salon_adi, a.sektor, a.sehir, ekipYaz(a.ekip)].map((x) => String(x ?? '').trim()).filter(Boolean);
+    return parcalar.length ? parcalar.join(' · ') : null;
+}
+
+function adayDokumu(a: Aday, gorusmeyiYaz = true): string[] {
+    const satir = (etiket: string, v?: string | null) => (v && String(v).trim() ? `${etiket}: ${String(v).trim()}` : null);
     return [
-        satir('Salon', a.salon_adi),
-        satir('Sektör', a.sektor),
-        satir('Yer', a.sehir),
-        satir('Ekip', a.ekip),
-        satir('Sahibi mi', a.salon_sahibi),
-        satir('Şu an', a.kullandigi),
-        satir('Dert', a.dert),
-        satir('Görüşme', a.aranma_zamani),
-        satir('Kayıp nedeni', a.kayip_nedeni),
-        satir('Reklam', a.kaynak),
-        satir('Not', a.notlar),
-        telefonYaz(a.telefon),
+        `👤 ${gorunenAd(a)}`,
+        salonSatiri(a) ? `🏠 ${salonSatiri(a)}` : null,
+        gorusmeyiYaz ? satir('📅 Görüşme', a.aranma_zamani) : null,
+        satir('📒 Randevuları şu an', a.kullandigi),
+        satir('😣 Derdi', a.dert),
+        sahiplikSatiri(a.salon_sahibi),
+        satir('❌ Vazgeçme nedeni', a.kayip_nedeni),
+        satir('📝 Not', a.notlar),
+        satir('📣 Reklam', a.kaynak),
+        `📞 ${telefonYaz(a.telefon)}`,
     ].filter((x): x is string => Boolean(x));
 }
 
 export function adayBildirimi(a: Aday): Bildirim {
     return {
-        title: `Görüşme ayarlandı: ${gorunenAd(a)}${a.salon_adi ? ` · ${a.salon_adi}` : ''}`,
-        message: adayDokumu(a).join('\n'),
+        title: `Görüşme ayarlandı · ${a.aranma_zamani ?? ''}`.trim(),
+        message: adayDokumu(a, false).join('\n'),
         click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
         priority: 4,
-        tags: ['star'],
+        tags: ['telephone_receiver'],
     };
 }
 
@@ -181,7 +203,7 @@ const SEBEP: Record<string, string> = {
 export function devirBildirimi(a: Aday, sebep: string, ozet: string): Bildirim {
     return {
         title: `${SEBEP[sebep] ?? SEBEP.diger}: ${gorunenAd(a)}`,
-        message: [String(ozet ?? '').trim().slice(0, 300), ...adayDokumu(a)].filter(Boolean).join('\n'),
+        message: [ozet && String(ozet).trim() ? `💬 ${String(ozet).trim().slice(0, 300)}` : null, ...adayDokumu(a)].filter(Boolean).join('\n'),
         click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
         priority: 5,
         tags: ['speech_balloon'],
