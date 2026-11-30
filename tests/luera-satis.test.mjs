@@ -96,7 +96,8 @@ test('eksikAlanlar + bildirimler', () => {
     assert.match(b.message, /📒 Randevuları şu an: defter/);
     assert.match(b.message, /😣 Derdi: gelmeyen müşteri/);
     assert.match(b.message, /📣 Reklam: S2b/);
-    assert.doesNotMatch(b.message, /belirsiz|Sahibi mi|Görüşme:/);
+    assert.doesNotMatch(b.message, /belirsiz|Sahibi mi/);
+    assert.match(b.message, /📅 Görüşme: yarın 14:00/);
     assert.match(adayBildirimi({ ...tam, salon_sahibi: 'evet' }).message, /Salon sahibiyle konuşuldu/);
     assert.match(adayBildirimi({ ...tam, salon_sahibi: 'hayır' }).message, /salon sahibi değil/);
     assert.match(b.message, /\+90 532 123 45 67/);
@@ -193,4 +194,10 @@ test('ekipYaz: kişinin sözünü sadeleştirir', () => {
     assert.equal(ekipYaz('tek başıma çalışıyorum'), 'tek başına');
     assert.equal(ekipYaz('kalabalık'), 'kalabalık');
     assert.equal(ekipYaz(''), null);
+});
+
+test('görüşme zamanı takvim tarihi + gün adı ister', () => {
+    const d = ARACLAR[0].input_schema.properties.aranma_zamani.description;
+    assert.match(d, /takvim tarihine çevir/);
+    assert.match(d, /2 Aralık Çarşamba 14:00/);
 });

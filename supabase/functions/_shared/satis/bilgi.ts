@@ -274,7 +274,7 @@ export const ARACLAR = [
                 salon_sahibi: { type: 'string', enum: ['evet', 'hayır', 'belirsiz'], description: 'Yazan kişi salonun sahibi/yöneticisi mi.' },
                 kullandigi: { type: 'string', description: 'Randevuyu şu an nasıl tutuyor: defter, telefon, başka program.' },
                 dert: { type: 'string', description: 'En büyük derdi: gelmeyen müşteri, susmayan telefon, seans takibi, defter karmaşası, diğer.' },
-                aranma_zamani: { type: 'string', description: 'Kurulum görüşmesinin günü ve saati, net: "2 Aralık 14:00", "yarın 11:00".' },
+                aranma_zamani: { type: 'string', description: 'Kurulum görüşmesinin tarihi, gün adı ve saati; "yarın", "cuma" gibi göreli ifadeyi "Şu an" bilgisine göre takvim tarihine çevir: "2 Aralık Çarşamba 14:00".' },
                 kayip_nedeni: { type: 'string', description: 'İstemediyse nedeni: fiyat, Android, vakit yok, başka program, diğer.' },
                 notlar: { type: 'string', description: 'Satış için önemli kısa not.' },
                 durum: {

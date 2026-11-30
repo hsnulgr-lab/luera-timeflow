@@ -183,7 +183,7 @@ function adayDokumu(a: Aday, gorusmeyiYaz = true): string[] {
 export function adayBildirimi(a: Aday): Bildirim {
     return {
         title: `Görüşme ayarlandı · ${a.aranma_zamani ?? ''}`.trim(),
-        message: adayDokumu(a, false).join('\n'),
+        message: adayDokumu(a).join('\n'),
         click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
         priority: 4,
         tags: ['telephone_receiver'],
