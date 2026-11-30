@@ -263,3 +263,14 @@ test('Meta karşılaması ile Furkan\'ın hazır cevabı ayrılır', () => {
     // Furkan'ın gerçek hazır cevabı da kalıba uyuyor → zaman/bağlam ayırmalı
     assert.equal(otomatikKarsilamaMi('Merhaba, yazdığınız için teşekkürler 🙏 Önce 7 gün ücretsiz deniyorsunuz'), true);
 });
+
+test('gerçek konuşmalardan kurallar: başka sektör, iş birliği, yalnız sahip, S3 demo', () => {
+    assert.match(KURALLAR, /Salon olmayan bir İŞLETME[^\n]*kapatma, potansiyel müşteridir/);
+    assert.match(KURALLAR, /sebep: baska_sektor/);
+    assert.match(KURALLAR, /İŞ BİRLİĞİ teklifi: teşekkür et, furkana_ilet \(sebep: is_birligi\)/);
+    assert.match(KURALLAR, /sebep: demo_istiyor\. Kendin örnek konuşma uydurma/);
+    assert.match(BILGI, /"sadece ben kullanacağım"\) → Tek kişilik/);
+    const sebepler = ARACLAR[1].input_schema.properties.sebep.enum;
+    for (const k of ['demo_istiyor', 'baska_sektor', 'is_birligi']) assert.ok(sebepler.includes(k), k);
+    assert.equal(devirBildirimi({ telefon: '905321234567', whatsapp_adi: 'Naci' }, 'is_birligi', 'Bursa').title, 'İş birliği teklifi: Naci');
+});

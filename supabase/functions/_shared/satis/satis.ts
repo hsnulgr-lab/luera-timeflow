@@ -278,6 +278,9 @@ const SEBEP: Record<string, string> = {
     arama_istiyor: 'Aranmak istiyor',
     satin_almak_istiyor: 'Satın almak / denemek istiyor',
     odeme_fatura: 'Ödeme / fatura sorusu',
+    demo_istiyor: 'Asistanı görmek istiyor',
+    baska_sektor: 'Salon dışı işletme',
+    is_birligi: 'İş birliği teklifi',
     sikayet: 'Şikâyet',
     diger: 'Size iletildi',
 };
