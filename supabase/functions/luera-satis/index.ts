@@ -6,8 +6,8 @@ import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking
 import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
 import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import {
-    adayBildirimi, adayYamasi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    istanbulSaati, kaynakKodu, notEkle, YEDEK_CEVAP,
+    adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
+    istanbulSaati, kaynakKodu, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -193,6 +193,14 @@ Deno.serve(async (req: Request) => {
     // ── Furkan telefondan yazdı mı? ─────────────────────────────────────────
     if (fromMe) {
         if (!text && !hasMedia) return json({ skipped: 'boş' });
+        // Meta'nın reklam karşılaması (Luera hattından kendiliğinden gider):
+        // Furkan yazdı sayılmaz, bot susmaz; modele bilgi olarak verilir.
+        const ekKalip = (await getSecret(admin, 'SATIS_KARSILAMA_KALIBI')) || '';
+        if (text && otomatikKarsilamaMi(text, ekKalip ? [ekKalip] : [])) {
+            await admin.from('satis_mesajlar').insert({ telefon, yon: 'otomatik', metin: text, provider_msg_id: msgId || null });
+            await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
+            return json({ ok: 'otomatik karşılama' });
+        }
         if (await botunMu(admin, telefon, msgId, text)) return json({ skipped: 'bot' });
         await admin.from('satis_mesajlar').insert({ telefon, yon: 'furkan', metin: text || '[medya]', provider_msg_id: msgId || null });
         await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
@@ -361,13 +369,20 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
         return;
     }
 
+    // Meta'nın otomatik karşılaması (son 3 gün): model aynı soruyu tekrar sormasın.
+    const { data: oto } = await admin.from('satis_mesajlar').select('metin')
+        .eq('telefon', telefon).eq('yon', 'otomatik')
+        .gte('created_at', new Date(Date.now() - 3 * 86400_000).toISOString())
+        .order('id', { ascending: false }).limit(1).maybeSingle();
+    const karsilama: string | null = oto?.metin ?? null;
+
     const model = (await getSecret(admin, 'SATIS_MODEL')) || DEFAULT_MODEL;
     const effort = (await getSecret(admin, 'SATIS_EFFORT')) || DEFAULT_EFFORT;
     const client = new Anthropic({ apiKey, maxRetries: 1 });
     const system = [
         { type: 'text', text: KURALLAR },
         { type: 'text', text: BILGI, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati())}` },
+        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati(), karsilama)}` },
     ];
     // deno-lint-ignore no-explicit-any
     const messages: any[] = [
@@ -467,11 +482,11 @@ async function arac(
         let yeni: Aday = { ...aday, ...yama };
         const patch: Record<string, unknown> = { ...yama, updated_at: nowIso() };
         const eksik = eksikAlanlar(yeni);
-        // Bilgiler tamamlandı → Furkan'a bir kez "yeni aday" bildirimi.
-        if (eksik.length === 0 && !aday.aday_bildirildi_at && yeni.durum !== 'ilgisiz') {
+        // Görüşme saati alındı → Furkan'a bir kez bildirim (belge §7).
+        if (bildirimeHazir(yeni) && !aday.aday_bildirildi_at) {
             await bildir(admin, adayBildirimi(yeni));
             patch.aday_bildirildi_at = nowIso();
-            if (!yama.durum && (!aday.durum || aday.durum === 'yeni')) patch.durum = 'bilgi_tamam';
+            if (!yama.durum && ['yeni', 'bilgi_tamam', 'devredildi', ''].includes(String(aday.durum ?? ''))) patch.durum = 'gorusme';
             yeni = { ...yeni, aday_bildirildi_at: patch.aday_bildirildi_at as string, durum: (patch.durum as string) ?? yeni.durum };
         }
         await admin.from('satis_adaylari').update(patch).eq('telefon', aday.telefon);
@@ -492,7 +507,8 @@ async function devret(admin: Admin, aday: Aday, sebep: string, ozet: string): Pr
         await bildir(admin, devirBildirimi(aday, sebep, ozet));
         patch.devir_bildirildi_at = nowIso();
     }
-    if (aday.durum !== 'musteri' && aday.durum !== 'ilgisiz') patch.durum = 'devredildi';
+    // Yalnız erken aşamadaysa "devredildi"; görüşme/deneme/kayıp gibi aşama korunur.
+    if (['yeni', 'bilgi_tamam', ''].includes(String(aday.durum ?? ''))) patch.durum = 'devredildi';
     await admin.from('satis_adaylari').update(patch).eq('telefon', aday.telefon);
     return { ...aday, ...(patch as Partial<Aday>) };
 }

@@ -8,10 +8,10 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PLANS, TRIAL_DAYS } from '../src/lib/plans.ts';
 import { APP_STORE_URL } from '../src/lib/uygulamaBaglantisi.ts';
-import { APP_STORE, ARACLAR, BILGI, FIYATLAR, KUPON, KURALLAR, satinAlLinki } from '../supabase/functions/_shared/satis/bilgi.ts';
+import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR, satinAlLinki } from '../supabase/functions/_shared/satis/bilgi.ts';
 import {
-    adayBildirimi, adayYamasi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    kaynakKodu, notEkle, telefonYaz,
+    adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
+    kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz,
 } from '../supabase/functions/_shared/satis/satis.ts';
 
 test('fiyatlar plans.ts ile aynı', () => {
@@ -34,44 +34,66 @@ test('bağlantılar: aylıkta kupon var, yıllıkta yok', () => {
     for (const id of ['baslangic', 'pro', 'isletme']) assert.ok(BILGI.includes(satinAlLinki(id)), id);
 });
 
-test('vaat edilmeyecekler bilgi bankasında devir listesinde', () => {
-    const yasak = BILGI.split('## BİLMEDİĞİN')[1];
-    for (const k of ['SMS', 'kapora', 'şube', 'otomatik cevap veren asistan']) assert.ok(yasak.includes(k), k);
-    // Özellik bölümünde bunlar "var" diye geçmesin; SMS yalnız "YOK" diye geçer.
-    const ozellik = BILGI.split('## Paketler')[0];
-    assert.doesNotMatch(ozellik, /kapora|şube|otomatik cevap/i);
-    assert.match(ozellik, /SMS YOK/);
+test('olmayanlar ayrı listede, var olanlar listesinde geçmiyor', () => {
+    const var_ = BILGI.split('## Neler var')[1].split('## Olmayanlar')[0];
+    const yok = BILGI.split('## Olmayanlar')[1].split('## Paketler')[0];
+    for (const k of ['Android uygulaması', 'SMS', 'Kapora', 'Şube', 'takvim bağlantısı', 'Ücretsiz paket', 'Instagram DM']) assert.ok(yok.includes(k), k);
+    assert.doesNotMatch(var_, /kapora|SMS|Android uygulaması|Google \/ Apple takvim/i);
+    assert.match(var_, /Dijital sekreter/);
+    assert.match(yok, /TARİH VERME/);
+});
+
+test('kurallar: tek soru, tekrar yok, Furkan Bey, görüşme önce', () => {
     assert.match(KURALLAR, /EN ÇOK BİR soru/);
     assert.match(KURALLAR, /TEKRAR SORMA/);
-    assert.match(KURALLAR, /furkana_ilet/);
+    assert.match(KURALLAR, /Furkan Bey/);
+    assert.doesNotMatch(KURALLAR, /Furkan(?! Bey)(?! Ülger)[ '’,.]/);
+    assert.match(KURALLAR, /TELEFON KURULUM GÖRÜŞMESİ/);
+    assert.match(KURALLAR, /Bağlantıyı kendiliğinden, istenmeden gönderme/);
+    assert.ok(KURALLAR.includes(GORUSME_SAATLERI));
+    assert.equal(GORUSME_SAATLERI, 'her gün 10:00–22:00');
+    assert.match(KURALLAR, /başına "ben" koyma/);
+    assert.match(KURALLAR, /aylık paketlerde · 31 Aralık 2026'ya kadar/);
+    assert.doesNotMatch(BILGI + KURALLAR, /2026'a /);
     assert.deepEqual(ARACLAR.map((a) => a.name), ['aday_kaydet', 'furkana_ilet']);
 });
 
 test('kaynakKodu: reklamın ön mesajı', () => {
     assert.equal(kaynakKodu('Kod: A1'), 'A1');
     assert.equal(kaynakKodu('Merhaba bilgi alabilir miyim? Kod: h2'), 'H2');
-    assert.equal(kaynakKodu('kod:D1 v2'), 'D1V2');
+    assert.equal(kaynakKodu('kod:D1 v2'), 'D1v2');
+    assert.equal(kaynakKodu('Kod: A1v2'), 'A1v2');
+    assert.equal(kaynakKodu('Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)'), 'S2b');
+    assert.equal(kaynakKodu('… alabilir miyim? (Kod: S2+)'), 'S2+');
+    assert.equal(kaynakKodu('(Kod: S3)'), 'S3');
     assert.equal(kaynakKodu('Merhaba'), null);
     assert.equal(kaynakKodu('kodlama biliyor musunuz'), null);
+    assert.equal(kaynakKodu('Kod: S2bx'), null);
 });
 
 test('adayYamasi: yalnız izinli alanlar, boşlar düşer', () => {
-    const y = adayYamasi({ salon_adi: '  Ayşe  Güzellik ', sektor: '', telefon: '1', durum: 'musteri', x: 1 });
-    assert.deepEqual(y, { salon_adi: 'Ayşe Güzellik', durum: 'musteri' });
+    const y = adayYamasi({ salon_adi: '  Ayşe  Güzellik ', sektor: '', telefon: '1', durum: 'gorusme', dert: 'gelmeyen müşteri', x: 1 });
+    assert.deepEqual(y, { salon_adi: 'Ayşe Güzellik', dert: 'gelmeyen müşteri', durum: 'gorusme' });
     assert.deepEqual(adayYamasi({ durum: 'devredildi' }), {});
+    assert.deepEqual(adayYamasi({ durum: 'salon_sahibi_degil' }), { durum: 'salon_sahibi_degil' });
     assert.equal(notEkle('a', 'a'), 'a');
     assert.equal(notEkle('a', 'b'), 'a · b');
     assert.equal(notEkle(null, 'b'), 'b');
 });
 
 test('eksikAlanlar + bildirimler', () => {
-    const a = { telefon: '905321234567', whatsapp_adi: 'Ayşe', salon_adi: 'Lila', sektor: 'nail bar', kaynak: 'A1' };
-    assert.deepEqual(eksikAlanlar(a), ['aranma_zamani']);
-    const tam = { ...a, aranma_zamani: 'yarın 14:00' };
-    assert.deepEqual(eksikAlanlar(tam), []);
+    const a = { telefon: '905321234567', whatsapp_adi: 'Ayşe', salon_adi: 'Lila', sektor: 'nail bar', kaynak: 'S2b' };
+    assert.deepEqual(eksikAlanlar(a), ['sehir', 'ekip', 'aranma_zamani']);
+    assert.equal(bildirimeHazir(a), false);
+    const tam = { ...a, aranma_zamani: 'yarın 14:00', dert: 'gelmeyen müşteri' };
+    assert.equal(bildirimeHazir(tam), true);
+    assert.equal(bildirimeHazir({ ...tam, durum: 'kayip' }), false);
+    assert.equal(bildirimeHazir({ telefon: '1', aranma_zamani: 'yarın 11:00' }), true);
     const b = adayBildirimi(tam);
-    assert.equal(b.title, 'Yeni aday: Ayşe · Lila');
-    assert.match(b.message, /Aranma: yarın 14:00/);
+    assert.equal(b.title, 'Görüşme ayarlandı: Ayşe · Lila');
+    assert.match(b.message, /Görüşme: yarın 14:00/);
+    assert.match(b.message, /Dert: gelmeyen müşteri/);
+    assert.match(b.message, /Reklam: S2b/);
     assert.match(b.message, /\+90 532 123 45 67/);
     assert.equal(b.click, 'https://wa.me/905321234567');
     const d = devirBildirimi(a, 'insan_istiyor', 'Kurulum için konuşmak istiyor');
@@ -84,8 +106,13 @@ test('bilinenlerMetni eksikleri ve kaynağı söyler', () => {
     const m = bilinenlerMetni({ telefon: '9055', whatsapp_adi: 'Ayşe', kaynak: 'A1', sektor: 'kuaför' }, 'Salı 14:00');
     assert.match(m, /Geldiği reklam: A1/);
     assert.match(m, /- sektor: kuaför/);
-    assert.match(m, /Uygun anda öğrenilecek: salon_adi, aranma_zamani/);
-    assert.doesNotMatch(bilinenlerMetni({ telefon: '1', durum: 'ilgisiz' }, 'x'), /öğrenilecek/);
+    assert.match(m, /Uygun anda öğrenilecek: sehir, ekip, salon_adi, aranma_zamani/);
+    assert.doesNotMatch(m, /karşılama/);
+    assert.match(bilinenlerMetni({ telefon: '1' }, 'x'), /Reklam kodu yok/);
+    assert.doesNotMatch(bilinenlerMetni({ telefon: '1', durum: 'kayip' }, 'x'), /öğrenilecek/);
+    const k = bilinenlerMetni({ telefon: '1' }, 'x', 'Merhaba, ben Furkan, yazdığınız için teşekkürler. Salonunuz hangi semtte?');
+    assert.match(k, /otomatik karşılama mesajı bu kişiye GÖNDERİLDİ/);
+    assert.match(k, /tekrar sorma/);
 });
 
 test('gecmisiDuzenle: birleştirir, kullanıcıyla başlar, kırpar', () => {
@@ -109,4 +136,12 @@ test('fonksiyon salon tablolarına yazmaz, kendi instance\'ını denetler', () =
     for (const t of tablolar) assert.match(t, /^satis_/, t);
     assert.match(src, /SATIS_WEBHOOK_SECRET/);
     assert.match(src, /instance !== a\.instance/);
+});
+
+test('Meta karşılaması "Furkan yazdı" sayılmaz', () => {
+    assert.equal(otomatikKarsilamaMi('Merhaba, ben Furkan, yazdığınız için teşekkürler. Salonunuz hangi semtte ve kaç kişi çalışıyorsunuz?'), true);
+    assert.equal(otomatikKarsilamaMi('YAZDIĞINIZ İÇİN TEŞEKKÜRLER'), true);
+    assert.equal(otomatikKarsilamaMi('Merhaba, sizi 14:00te arıyorum'), false);
+    assert.equal(otomatikKarsilamaMi('Hoş geldiniz! Size nasıl yardımcı olabiliriz?', ['hoş geldiniz']), true);
+    assert.equal(otomatikKarsilamaMi('', ['']), false);
 });

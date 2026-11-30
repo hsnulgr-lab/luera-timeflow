@@ -12,6 +12,10 @@ export interface Aday {
     aranma_zamani?: string | null;
     kaynak?: string | null;
     notlar?: string | null;
+    salon_sahibi?: string | null;
+    kullandigi?: string | null;
+    dert?: string | null;
+    kayip_nedeni?: string | null;
     durum?: string | null;
     aday_bildirildi_at?: string | null;
     devir_bildirildi_at?: string | null;
@@ -23,8 +27,15 @@ export interface Tur {
 }
 
 /** aday_kaydet'in yazabileceği alanlar — başka anahtar veritabanına gitmez. */
-export const YAZILABILIR = ['ad', 'salon_adi', 'sektor', 'sehir', 'ekip', 'aranma_zamani', 'notlar', 'durum'] as const;
-const DURUMLAR = new Set(['ilgisiz', 'musteri']);
+export const YAZILABILIR = [
+    'ad', 'salon_adi', 'sektor', 'sehir', 'ekip', 'salon_sahibi', 'kullandigi', 'dert',
+    'aranma_zamani', 'kayip_nedeni', 'notlar', 'durum',
+] as const;
+/** Modelin yazabileceği aşamalar (göç 147). */
+export const DURUMLAR_MODEL = ['gorusme', 'deneme', 'musteri', 'kayip', 'salon_sahibi_degil'] as const;
+const DURUMLAR = new Set<string>(DURUMLAR_MODEL);
+/** Bu aşamalardaki kişi için Furkan'a "yeni aday" bildirimi gitmez. */
+const KAPALI = new Set(['kayip', 'ilgisiz', 'salon_sahibi_degil']);
 
 /**
  * Modelin aday_kaydet girdisini temizler: bilinmeyen anahtar, boş değer ve
@@ -51,19 +62,46 @@ export function notEkle(eski: string | null | undefined, yeni: string): string {
     return `${e} · ${yeni}`.slice(-1000);
 }
 
-/** Furkan'ı aramaya hazır aday: işletme + ne iş + ne zaman aranacak. */
+/** Konuşmada uygun anda öğrenilecekler (form gibi sorulmaz). */
 export function eksikAlanlar(a: Aday): string[] {
     const eksik: string[] = [];
-    if (!a.salon_adi) eksik.push('salon_adi');
+    if (!a.sehir) eksik.push('sehir');
+    if (!a.ekip) eksik.push('ekip');
     if (!a.sektor) eksik.push('sektor');
+    if (!a.salon_adi) eksik.push('salon_adi');
     if (!a.aranma_zamani) eksik.push('aranma_zamani');
     return eksik;
 }
 
-/** Reklamın ön mesajı: "Kod: A1" → "A1". Meta parantezleri silebiliyor. */
+/**
+ * Furkan'a "yeni aday" bildirimi: kurulum görüşmesinin saati alındıysa
+ * (belge §7 "görüşme saati alındı → devret"). Salon adı vb. olmasa da gider.
+ */
+export function bildirimeHazir(a: Aday): boolean {
+    return Boolean(a.aranma_zamani) && !KAPALI.has(String(a.durum ?? ''));
+}
+
+/**
+ * Reklamın ön mesajı: "(Kod: S2b)" → "S2b", "Kod: S2+" → "S2+",
+ * "kod:A1 v2" → "A1v2". Harf kısmı büyük, ek küçük harf.
+ */
 export function kaynakKodu(metin: string): string | null {
-    const m = /\bkod\s*[:：]?\s*([A-Za-z]{1,2}\d{1,2}(?:\s*v\d)?)\b/i.exec(String(metin ?? ''));
-    return m ? m[1].replace(/\s+/g, '').toUpperCase() : null;
+    const m = /\bkod\s*[:：]?\s*([A-Za-z]{1,2})(\d{1,2})(\s*v\d|[A-Za-z]|\+)?(?![A-Za-z0-9])/i.exec(String(metin ?? ''));
+    if (!m) return null;
+    return `${m[1].toUpperCase()}${m[2]}${(m[3] ?? '').replace(/\s+/g, '').toLowerCase()}`;
+}
+
+/**
+ * Meta'nın reklam karşılama mesajı ("Merhaba, ben Furkan, yazdığınız için
+ * teşekkürler…") Luera hattından kendiliğinden gider ve webhook'a "bizden
+ * giden" olarak düşer. Furkan'ın elle yazdığı sanılırsa bot 12 saat susar.
+ */
+export const KARSILAMA_KALIPLARI = ['yazdığınız için teşekkürler', 'yazdiginiz icin tesekkurler'];
+export function otomatikKarsilamaMi(metin: string, ekKaliplar: string[] = []): boolean {
+    const t = String(metin ?? '').toLocaleLowerCase('tr-TR');
+    return [...KARSILAMA_KALIPLARI, ...ekKaliplar]
+        .map((k) => k.trim().toLocaleLowerCase('tr-TR'))
+        .some((k) => k && t.includes(k));
 }
 
 /** Bildirimde görünen ad: kendi söylediği ad, yoksa WhatsApp adı. */
@@ -95,7 +133,11 @@ function adayDokumu(a: Aday): string[] {
         satir('Sektör', a.sektor),
         satir('Yer', a.sehir),
         satir('Ekip', a.ekip),
-        satir('Aranma', a.aranma_zamani),
+        satir('Sahibi mi', a.salon_sahibi),
+        satir('Şu an', a.kullandigi),
+        satir('Dert', a.dert),
+        satir('Görüşme', a.aranma_zamani),
+        satir('Kayıp nedeni', a.kayip_nedeni),
         satir('Reklam', a.kaynak),
         satir('Not', a.notlar),
         telefonYaz(a.telefon),
@@ -104,7 +146,7 @@ function adayDokumu(a: Aday): string[] {
 
 export function adayBildirimi(a: Aday): Bildirim {
     return {
-        title: `Yeni aday: ${gorunenAd(a)}${a.salon_adi ? ` · ${a.salon_adi}` : ''}`,
+        title: `Görüşme ayarlandı: ${gorunenAd(a)}${a.salon_adi ? ` · ${a.salon_adi}` : ''}`,
         message: adayDokumu(a).join('\n'),
         click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
         priority: 4,
@@ -116,6 +158,8 @@ const SEBEP: Record<string, string> = {
     bilinmeyen_soru: 'Cevaplayamadığı soru',
     insan_istiyor: 'Sizinle konuşmak istiyor',
     arama_istiyor: 'Aranmak istiyor',
+    satin_almak_istiyor: 'Satın almak / denemek istiyor',
+    odeme_fatura: 'Ödeme / fatura sorusu',
     sikayet: 'Şikâyet',
     diger: 'Size iletildi',
 };
@@ -131,18 +175,22 @@ export function devirBildirimi(a: Aday, sebep: string, ozet: string): Bildirim {
 }
 
 /** Modele her turda giden "bildiklerin" bloğu. */
-export function bilinenlerMetni(a: Aday, saat: string): string {
+export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null): string {
     const satirlar = [
         `Şu an (İstanbul): ${saat}`,
         a.whatsapp_adi ? `WhatsApp adı: ${a.whatsapp_adi}` : null,
-        a.kaynak ? `Geldiği reklam: ${a.kaynak}` : null,
+        a.kaynak ? `Geldiği reklam: ${a.kaynak}` : 'Reklam kodu yok.',
+        karsilama
+            ? `Meta'nın otomatik karşılama mesajı bu kişiye GÖNDERİLDİ: «${karsilama.slice(0, 300)}» — içindeki soruyu tekrar sorma.`
+            : null,
     ].filter(Boolean) as string[];
     const kayit = YAZILABILIR
         .filter((k) => k !== 'durum' && (a as Record<string, unknown>)[k])
         .map((k) => `- ${k}: ${(a as Record<string, unknown>)[k]}`);
     satirlar.push(kayit.length ? `Kaydettiklerin:\n${kayit.join('\n')}` : 'Henüz kayıtlı bilgi yok.');
     const eksik = eksikAlanlar(a);
-    if (eksik.length && a.durum !== 'ilgisiz') satirlar.push(`Uygun anda öğrenilecek: ${eksik.join(', ')}`);
+    if (a.durum) satirlar.push(`Aşama: ${a.durum}`);
+    if (eksik.length && !KAPALI.has(String(a.durum ?? ''))) satirlar.push(`Uygun anda öğrenilecek: ${eksik.join(', ')}`);
     if (a.devir_bildirildi_at) satirlar.push('Bu konuşma daha önce Furkan Bey\'e iletildi.');
     return satirlar.join('\n');
 }
