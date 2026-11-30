@@ -54,9 +54,9 @@ const FURKAN_SESSIZ_MS = 12 * 3600_000;
 const DEVIR_ARALIK_MS = 6 * 3600_000;
 /** Döngü sigortası: bu pencerede bu kadar cevaptan sonra bot o kişiye susar. */
 const DONGU_PENCERE_MS = 10 * 60_000;
-const DONGU_SINIRI = 8;
+const DONGU_SINIRI = 15;
 /** Bir numara saatte bundan fazla yazarsa modele gitmez (para). */
-const SAATLIK_SINIR = 30;
+const SAATLIK_SINIR = 60;
 /** 24 saatlik toplam model harcaması tavanı (USD); aşılırsa yedek cevap. */
 const VARSAYILAN_GUNLUK_USD = 3;
 
@@ -329,6 +329,8 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
     const { count: saatlik } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
         .eq('telefon', telefon).eq('yon', 'in').gte('created_at', new Date(Date.now() - 3600_000).toISOString());
     if ((saatlik ?? 0) > SAATLIK_SINIR) {
+        // Sessizce düşürme: Furkan bilsin (devret 6 saatte bir bildirir).
+        await devret(admin, aday, 'diger', 'Bu kişi bir saatte çok fazla mesaj yazdı, bot durdu. Konuşmaya bakın.');
         await turKaydi({ hata: 'taskin' });
         return;
     }
@@ -339,7 +341,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
     const { count: sonCevap } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
         .eq('telefon', telefon).eq('yon', 'out').gte('created_at', new Date(Date.now() - DONGU_PENCERE_MS).toISOString());
     if ((sonCevap ?? 0) >= DONGU_SINIRI) {
-        await devret(admin, aday, 'diger', 'Bot 10 dakikada çok cevap verdi, durdu (karşıdaki de bot olabilir). Konuşmaya bakın.');
+        await devret(admin, aday, 'diger', 'Bot 10 dakikada 15 cevap verdi, durdu (karşıdaki de bot olabilir). Konuşmaya bakın.');
         await turKaydi({ hata: 'dongu' });
         return;
     }
