@@ -34,7 +34,9 @@ export const YAZILABILIR = [
     'ad', 'salon_adi', 'sektor', 'sehir', 'ekip', 'salon_sahibi', 'kullandigi', 'dert',
     'aranma_zamani', 'kayip_nedeni', 'onerilen_paket', 'ozet', 'notlar', 'durum',
 ] as const;
-const UZUN = new Set(['notlar', 'ozet']);
+const UZUN = new Set(['notlar']);
+/** Özet bildirimde tek satır kalsın. */
+const KISA_OZET = 140;
 /** Modelin yazabileceği aşamalar (göç 147). */
 export const DURUMLAR_MODEL = ['gorusme', 'deneme', 'musteri', 'kayip', 'salon_sahibi_degil'] as const;
 const DURUMLAR = new Set<string>(DURUMLAR_MODEL);
@@ -50,7 +52,7 @@ export function adayYamasi(girdi: Record<string, unknown>): Record<string, strin
     for (const k of YAZILABILIR) {
         const v = girdi?.[k];
         if (typeof v !== 'string') continue;
-        const t = v.trim().replace(/\s+/g, ' ').slice(0, UZUN.has(k) ? 400 : 120);
+        const t = v.trim().replace(/\s+/g, ' ').slice(0, UZUN.has(k) ? 400 : k === 'ozet' ? KISA_OZET : 120);
         if (!t) continue;
         if (k === 'durum' && !DURUMLAR.has(t)) continue;
         out[k] = t;

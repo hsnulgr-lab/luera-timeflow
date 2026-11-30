@@ -243,3 +243,10 @@ test('bot görüşme saatini yazarken iso + özet de verir', () => {
     assert.ok(p.gorusme_iso && p.onerilen_paket && p.ozet);
     assert.match(KURALLAR, /aranma_zamani \+ gorusme_iso \+ ozet/);
 });
+
+test('gece "yarın" teyidi ve kısa özet', () => {
+    assert.match(KURALLAR, /Gece 00:00–05:00 arasında "yarın" denirse belirsizdir/);
+    assert.match(ARACLAR[0].input_schema.properties.ozet.description, /EN ÇOK 12 kelimelik/);
+    assert.match(ARACLAR[0].input_schema.properties.ozet.description, /TEKRARLAMA/);
+    assert.equal(adayYamasi({ ozet: 'x'.repeat(300) }).ozet.length, 140);
+});
