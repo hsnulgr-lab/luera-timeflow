@@ -274,3 +274,12 @@ test('gerçek konuşmalardan kurallar: başka sektör, iş birliği, yalnız sah
     for (const k of ['demo_istiyor', 'baska_sektor', 'is_birligi']) assert.ok(sebepler.includes(k), k);
     assert.equal(devirBildirimi({ telefon: '905321234567', whatsapp_adi: 'Naci' }, 'is_birligi', 'Bursa').title, 'İş birliği teklifi: Naci');
 });
+
+test('karşılama koda göre: A1, S2, S3 eski; S2b/S2+ Aralık', () => {
+    assert.match(karsilamaMetni(null, 'A1'), /hangi alanda ve kaç kişi/);
+    assert.match(karsilamaMetni(null, 'A1v2'), /hangi alanda ve kaç kişi/);
+    assert.match(karsilamaMetni(null, 'S2'), /randevuları şu an nerede/);
+    assert.match(karsilamaMetni(null, 'S3'), /asistanın gerçek bir konuşmasını/);
+    assert.equal(karsilamaMetni(null, 'S2+'), VARSAYILAN_KARSILAMA);
+    assert.equal(karsilamaMetni(null, 'S2b'), VARSAYILAN_KARSILAMA);
+});

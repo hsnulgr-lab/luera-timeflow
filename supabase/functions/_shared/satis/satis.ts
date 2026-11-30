@@ -137,10 +137,23 @@ export function metaKarsilamasiMi(o: {
     return (o.simdi ?? Date.now()) - o.ilkGelen <= 3 * 60_000;
 }
 
-/** Modele verilecek karşılama: hatta düşen gerçek metin, yoksa reklamdan geldiyse şablon. */
+/** Reklam şablonlarındaki karşılamalar (Furkan'ın ekran görüntülerinden, 2026-12-01). */
+export const KOD_KARSILAMA: Record<string, string> = {
+    A1: 'Merhaba, yazdığınız için teşekkürler! Ben Furkan, TimeFlow\'u ben yapıyorum. Salonunuz hangi alanda ve kaç kişi çalışıyorsunuz? Birazdan döneceğim.',
+    S2: 'Merhaba, yazdığınız için teşekkürler. Salonunuzda kaç kişi çalışıyor, randevuları şu an nerede tutuyorsunuz? Size uygun paketi ve indirimli fiyatı hemen söyleyeyim.',
+    S3: 'Merhaba, yazdığınız için teşekkürler. Salonunuzda kaç kişi çalışıyor, randevuları şu an nerede tutuyorsunuz? Size asistanın gerçek bir konuşmasını göstereyim.',
+};
+
+/**
+ * Modele verilecek karşılama: hatta düşen gerçek metin; yoksa reklamdan
+ * geldiyse o kodun şablonu (bilinmeyen kodda S2b/S2+ Aralık şablonu).
+ * `sablon` verilirse (SATIS_KARSILAMA_METNI) bilinmeyen kodlar için o kullanılır.
+ */
 export function karsilamaMetni(dusen: string | null | undefined, kaynak: string | null | undefined, sablon = VARSAYILAN_KARSILAMA): string | null {
     if (dusen && dusen.trim()) return dusen.trim();
-    return kaynak && sablon ? sablon : null;
+    if (!kaynak) return null;
+    const kok = String(kaynak).replace(/v\d+$/i, '');
+    return KOD_KARSILAMA[kok] ?? sablon ?? null;
 }
 export function otomatikKarsilamaMi(metin: string, ekKaliplar: string[] = []): boolean {
     const t = String(metin ?? '').toLocaleLowerCase('tr-TR');
