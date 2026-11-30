@@ -7,7 +7,7 @@ import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
 import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    istanbulSaati, karsilamaMetni, kaynakKodu, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
+    istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -193,15 +193,27 @@ Deno.serve(async (req: Request) => {
     // ── Furkan telefondan yazdı mı? ─────────────────────────────────────────
     if (fromMe) {
         if (!text && !hasMedia) return json({ skipped: 'boş' });
+        if (await botunMu(admin, telefon, msgId, text)) return json({ skipped: 'bot' });
         // Meta'nın reklam karşılaması (Luera hattından kendiliğinden gider):
         // Furkan yazdı sayılmaz, bot susmaz; modele bilgi olarak verilir.
+        // Aynı sözlerle başlayan ama sonradan gelen mesaj Furkan'ın hazır cevabıdır.
         const ekKalip = (await getSecret(admin, 'SATIS_KARSILAMA_KALIBI')) || '';
-        if (text && otomatikKarsilamaMi(text, ekKalip ? [ekKalip] : [])) {
-            await admin.from('satis_mesajlar').insert({ telefon, yon: 'otomatik', metin: text, provider_msg_id: msgId || null });
-            await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
-            return json({ ok: 'otomatik karşılama' });
+        const kalibaUyuyor = Boolean(text) && otomatikKarsilamaMi(text, ekKalip ? [ekKalip] : []);
+        if (kalibaUyuyor) {
+            const { count: oncekiGiden } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
+                .eq('telefon', telefon).in('yon', ['out', 'furkan', 'otomatik']);
+            const { data: ilk } = await admin.from('satis_mesajlar').select('created_at')
+                .eq('telefon', telefon).eq('yon', 'in').order('id', { ascending: true }).limit(1).maybeSingle();
+            const reklamBaglami = /externalAdReply|conversionSource|ctwa/i.test(JSON.stringify(d.message ?? {}) + JSON.stringify(d.contextInfo ?? {}));
+            if (metaKarsilamasiMi({
+                kalibaUyuyor, reklamBaglami, oncekiGiden: oncekiGiden ?? 0,
+                ilkGelen: ilk?.created_at ? Date.parse(ilk.created_at) : null,
+            })) {
+                await admin.from('satis_mesajlar').insert({ telefon, yon: 'otomatik', metin: text, provider_msg_id: msgId || null });
+                await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
+                return json({ ok: 'otomatik karşılama' });
+            }
         }
-        if (await botunMu(admin, telefon, msgId, text)) return json({ skipped: 'bot' });
         await admin.from('satis_mesajlar').insert({ telefon, yon: 'furkan', metin: text || '[medya]', provider_msg_id: msgId || null });
         await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
         // Bot 12 saat sonra döndüğünde Furkan'ın ne dediğini bilsin.

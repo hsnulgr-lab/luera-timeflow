@@ -11,7 +11,7 @@ import { APP_STORE_URL } from '../src/lib/uygulamaBaglantisi.ts';
 import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR, satinAlLinki } from '../supabase/functions/_shared/satis/bilgi.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    karsilamaMetni, ekipYaz, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
+    karsilamaMetni, ekipYaz, gorusmeAni, metaKarsilamasiMi, hatirlatmaBildirimi, saatDegistiBildirimi, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
 } from '../supabase/functions/_shared/satis/satis.ts';
 
 test('fiyatlar plans.ts ile aynı', () => {
@@ -249,4 +249,17 @@ test('gece "yarın" teyidi ve kısa özet', () => {
     assert.match(ARACLAR[0].input_schema.properties.ozet.description, /EN ÇOK 12 kelimelik/);
     assert.match(ARACLAR[0].input_schema.properties.ozet.description, /TEKRARLAMA/);
     assert.equal(adayYamasi({ ozet: 'x'.repeat(300) }).ozet.length, 140);
+});
+
+test('Meta karşılaması ile Furkan\'ın hazır cevabı ayrılır', () => {
+    const simdi = Date.parse('2026-12-01T20:00:00Z');
+    const temel = { kalibaUyuyor: true, reklamBaglami: false, oncekiGiden: 0, ilkGelen: null, simdi };
+    assert.equal(metaKarsilamasiMi(temel), true);                                         // ilk mesajdan önce
+    assert.equal(metaKarsilamasiMi({ ...temel, ilkGelen: simdi - 20_000 }), true);         // ilk mesajla aynı anda
+    assert.equal(metaKarsilamasiMi({ ...temel, ilkGelen: simdi - 40 * 60_000 }), false);   // 40 dk sonra = Furkan
+    assert.equal(metaKarsilamasiMi({ ...temel, oncekiGiden: 2 }), false);                  // bot zaten cevap vermiş
+    assert.equal(metaKarsilamasiMi({ ...temel, oncekiGiden: 2, reklamBaglami: true }), true);
+    assert.equal(metaKarsilamasiMi({ ...temel, kalibaUyuyor: false }), false);
+    // Furkan'ın gerçek hazır cevabı da kalıba uyuyor → zaman/bağlam ayırmalı
+    assert.equal(otomatikKarsilamaMi('Merhaba, yazdığınız için teşekkürler 🙏 Önce 7 gün ücretsiz deniyorsunuz'), true);
 });

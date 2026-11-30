@@ -112,6 +112,31 @@ export const KARSILAMA_KALIPLARI = ['yazdığınız için teşekkürler', 'yazdi
  */
 export const VARSAYILAN_KARSILAMA = 'Merhaba, ben Furkan, yazdığınız için teşekkürler. Salonunuz hangi semtte ve kaç kişi çalışıyorsunuz?';
 
+/**
+ * Bizden giden ve karşılama kalıbına uyan mesaj gerçekten Meta'nın otomatik
+ * karşılaması mı, yoksa Furkan'ın aynı sözlerle başlayan hazır cevabı mı?
+ * Meta karşılaması sohbetin EN BAŞINDA, kişinin ilk mesajıyla neredeyse aynı
+ * anda düşer. Furkan'ın elle yazdığı (hazır cevap dahil) sonradan gelir ve
+ * bot susmalıdır (2026-12-01: Furkan "Merhaba, yazdığınız için teşekkürler 🙏
+ * Önce 7 gün…" diye cevaplıyordu).
+ */
+export function metaKarsilamasiMi(o: {
+    kalibaUyuyor: boolean;
+    /** Mesajda reklam bağlamı (externalAdReply / conversionSource) var mı. */
+    reklamBaglami: boolean;
+    /** Bu kişiye daha önce bizden giden (bot/Furkan/otomatik) mesaj sayısı. */
+    oncekiGiden: number;
+    /** Kişinin ilk mesajının zamanı (ms); hiç yazmadıysa null. */
+    ilkGelen: number | null;
+    simdi?: number;
+}): boolean {
+    if (!o.kalibaUyuyor) return false;
+    if (o.reklamBaglami) return true;
+    if (o.oncekiGiden > 0) return false;
+    if (o.ilkGelen == null) return true;
+    return (o.simdi ?? Date.now()) - o.ilkGelen <= 3 * 60_000;
+}
+
 /** Modele verilecek karşılama: hatta düşen gerçek metin, yoksa reklamdan geldiyse şablon. */
 export function karsilamaMetni(dusen: string | null | undefined, kaynak: string | null | undefined, sablon = VARSAYILAN_KARSILAMA): string | null {
     if (dusen && dusen.trim()) return dusen.trim();
