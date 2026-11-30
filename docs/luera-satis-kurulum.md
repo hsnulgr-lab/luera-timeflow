@@ -21,15 +21,15 @@ Yanlış/eksik bir cümle varsa söyle, düzeltelim. (Özellikle: "kart istenir,
 ## 1 · Kodu main'e gönder
 Yükleme betiği yalnız main'den, temiz ve GitHub'la eşit dalda çalışır. Commit + push.
 
-## 2 · Göç 146 (yalnız yeni tablolar açar)
+## 2 · Göç 146 (yalnız yeni tablolar açar) — proje klasöründen çalıştır (`cd ~/Projects/luera-timeflow`)
 ```bash
-ssh root@76.13.4.164 "docker exec -i -u postgres supabase-db-t6yi63jbebvj6c7oo7yjofnt psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f -" < supabase/146_luera_satis.sql
+ssh -i ~/.ssh/luera_vps root@76.13.4.164 "docker exec -i -u postgres supabase-db-t6yi63jbebvj6c7oo7yjofnt psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f -" < supabase/146_luera_satis.sql
 ```
 **Görmen gereken:** `BEGIN`, birkaç `CREATE TABLE` / `CREATE INDEX` / `GRANT`, sonda `COMMIT`.
 
 ## 3 · Sırlar
 ```bash
-ssh root@76.13.4.164 "docker exec -i -u postgres supabase-db-t6yi63jbebvj6c7oo7yjofnt psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f -" < ~/.luera-satis-sirlar.sql
+ssh -i ~/.ssh/luera_vps root@76.13.4.164 "docker exec -i -u postgres supabase-db-t6yi63jbebvj6c7oo7yjofnt psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f -" < ~/.luera-satis-sirlar.sql
 ```
 **Görmen gereken:** `INSERT 0 3`.
 
