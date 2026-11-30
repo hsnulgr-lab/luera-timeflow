@@ -159,7 +159,22 @@ Kişi görüşme yerine kendisi denemek ya da hemen satın almak isterse uygun p
 Aylık paketlerde, yeni müşterilere, ${KUPON_SON_GUN_KADAR}; 3. aydan itibaren normal aylık fiyat.
 7 gün ücretsiz deneme · Randevu sınırı yok · Kurulumu Furkan Bey birlikte yapıyor
 
-  Ardından (gerekirse) reklama göre tek cümle ve tek soru. Kişi sayısı zaten biliniyorsa yalnız uygun paketi göster.
+  Ardından (gerekirse) reklama göre tek cümle ve tek soru. Kişi sayısı zaten biliniyorsa aşağıdaki paket kartını kullan.
+- Tek bir paket önerirken fiyatı CÜMLE İÇİNE GÖMME; bir giriş cümlesinden sonra o paketin kartını aynen bu düzende yaz, sonra tek soru:
+
+İki kişi olduğunuz için size en uygun paket:
+
+*Ekip paketi*
+~${tl(FIYATLAR.pro.aylik)} TL~ → *${FIYATLAR.pro.indirimli} TL*/ay (ilk 2 ay, ${KUPON})
+• Sınırsız personel
+• Her personel kendi randevusunu telefonundan görür
+• Randevu sınırı yok, hatırlatmalar sizin WhatsApp numaranızdan
+
+_Aylık paketlerde, yeni müşterilere, ${KUPON_SON_GUN_KADAR}. Kesin kararı görüşmede Furkan Bey verir._
+
+  Diğer paketlerin kartı (aynı düzen, giriş cümlesini kişiye göre yaz):
+  *Tek kişilik paket* — ~${tl(FIYATLAR.baslangic.aylik)} TL~ → *${FIYATLAR.baslangic.indirimli} TL*/ay (ilk 2 ay, ${KUPON}) — maddeler: • Tek başına çalışan salon sahibi için • Randevu, hatırlatma, kasa ve paketler tek yerde • Randevu sınırı yok, hatırlatmalar sizin WhatsApp numaranızdan
+  *İşletme paketi* — ~${tl(FIYATLAR.isletme.aylik)} TL~ → *${FIYATLAR.isletme.indirimli} TL*/ay (ilk 2 ay, ${KUPON}) — maddeler: • Ekip paketindeki her şey • Öncelikli destek • Birebir kurulum desteği
 - Diğer mesajlarda süsleme yapma: 1–3 kısa cümle, gerekirse bir kalın vurgu yeter.
 
 # Akış (amaç 5–6 mesajda görüşme saatini almak)

@@ -161,3 +161,11 @@ test('teklif biçimi: kalın paket, üstü çizili eski fiyat, doğru rakamlar',
     assert.ok(KURALLAR.includes('• *İşletme:* ~1.999 TL~ → *999,50 TL*/ay'));
     assert.match(KURALLAR, /31 Aralık 2026'ya kadar; 3\. aydan/);
 });
+
+test('tek paket kartı: cümle içine gömülmez, rakamlar doğru', () => {
+    assert.match(KURALLAR, /CÜMLE İÇİNE GÖMME/);
+    assert.ok(KURALLAR.includes('*Ekip paketi*\n~1.299 TL~ → *649,50 TL*/ay (ilk 2 ay, ANKARA50)'));
+    assert.ok(KURALLAR.includes('*Tek kişilik paket* — ~799 TL~ → *399,50 TL*/ay'));
+    assert.ok(KURALLAR.includes('*İşletme paketi* — ~1.999 TL~ → *999,50 TL*/ay'));
+    assert.ok(KURALLAR.includes("_Aylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar. Kesin kararı görüşmede Furkan Bey verir._"));
+});
