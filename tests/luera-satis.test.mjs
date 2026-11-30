@@ -37,9 +37,12 @@ test('bağlantılar: aylıkta kupon var, yıllıkta yok', () => {
 test('vaat edilmeyecekler bilgi bankasında devir listesinde', () => {
     const yasak = BILGI.split('## BİLMEDİĞİN')[1];
     for (const k of ['SMS', 'kapora', 'şube', 'otomatik cevap veren asistan']) assert.ok(yasak.includes(k), k);
-    // Özellik bölümünde bu sözler geçmesin.
+    // Özellik bölümünde bunlar "var" diye geçmesin; SMS yalnız "YOK" diye geçer.
     const ozellik = BILGI.split('## Paketler')[0];
-    assert.doesNotMatch(ozellik, /SMS|kapora|şube|otomatik cevap/i);
+    assert.doesNotMatch(ozellik, /kapora|şube|otomatik cevap/i);
+    assert.match(ozellik, /SMS YOK/);
+    assert.match(KURALLAR, /EN ÇOK BİR soru/);
+    assert.match(KURALLAR, /TEKRAR SORMA/);
     assert.match(KURALLAR, /furkana_ilet/);
     assert.deepEqual(ARACLAR.map((a) => a.name), ['aday_kaydet', 'furkana_ilet']);
 });
