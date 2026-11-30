@@ -158,9 +158,9 @@ function sahiplikSatiri(v: string | null | undefined): string | null {
     return null; // belirsiz / boş → gösterme
 }
 
-/** Salon · tür · yer · ekip tek satırda. */
+/** Salon · tür · yer tek satırda (çalışan sayısı ayrı satırda). */
 function salonSatiri(a: Aday): string | null {
-    const parcalar = [a.salon_adi, a.sektor, a.sehir, ekipYaz(a.ekip)].map((x) => String(x ?? '').trim()).filter(Boolean);
+    const parcalar = [a.salon_adi, a.sektor, a.sehir].map((x) => String(x ?? '').trim()).filter(Boolean);
     return parcalar.length ? parcalar.join(' · ') : null;
 }
 
@@ -169,6 +169,7 @@ function adayDokumu(a: Aday, gorusmeyiYaz = true): string[] {
     return [
         `👤 ${gorunenAd(a)}`,
         salonSatiri(a) ? `🏠 ${salonSatiri(a)}` : null,
+        satir('👥 Çalışan', ekipYaz(a.ekip)),
         gorusmeyiYaz ? satir('📅 Görüşme', a.aranma_zamani) : null,
         satir('📒 Randevuları şu an', a.kullandigi),
         satir('😣 Derdi', a.dert),

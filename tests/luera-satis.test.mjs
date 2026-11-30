@@ -92,7 +92,8 @@ test('eksikAlanlar + bildirimler', () => {
     const b = adayBildirimi({ ...tam, ekip: '2 kişiyiz', sehir: 'Çankaya', kullandigi: 'defter', salon_sahibi: 'belirsiz' });
     assert.equal(b.title, 'Görüşme ayarlandı · yarın 14:00');
     assert.equal(b.message.split('\n')[0], '👤 Ayşe');
-    assert.match(b.message, /🏠 Lila · nail bar · Çankaya · 2 kişi/);
+    assert.match(b.message, /🏠 Lila · nail bar · Çankaya\n/);
+    assert.match(b.message, /👥 Çalışan: 2 kişi/);
     assert.match(b.message, /📒 Randevuları şu an: defter/);
     assert.match(b.message, /😣 Derdi: gelmeyen müşteri/);
     assert.match(b.message, /📣 Reklam: S2b/);
