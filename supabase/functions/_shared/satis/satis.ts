@@ -1,0 +1,183 @@
+// Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
+// tests/luera-satis.test.mjs doğrudan import eder.
+
+export interface Aday {
+    telefon: string;
+    whatsapp_adi?: string | null;
+    ad?: string | null;
+    salon_adi?: string | null;
+    sektor?: string | null;
+    sehir?: string | null;
+    ekip?: string | null;
+    aranma_zamani?: string | null;
+    kaynak?: string | null;
+    notlar?: string | null;
+    durum?: string | null;
+    aday_bildirildi_at?: string | null;
+    devir_bildirildi_at?: string | null;
+}
+
+export interface Tur {
+    role: 'user' | 'assistant';
+    content: string;
+}
+
+/** aday_kaydet'in yazabileceği alanlar — başka anahtar veritabanına gitmez. */
+export const YAZILABILIR = ['ad', 'salon_adi', 'sektor', 'sehir', 'ekip', 'aranma_zamani', 'notlar', 'durum'] as const;
+const DURUMLAR = new Set(['ilgisiz', 'musteri']);
+
+/**
+ * Modelin aday_kaydet girdisini temizler: bilinmeyen anahtar, boş değer ve
+ * izinsiz durum düşer; metinler kırpılır.
+ */
+export function adayYamasi(girdi: Record<string, unknown>): Record<string, string> {
+    const out: Record<string, string> = {};
+    for (const k of YAZILABILIR) {
+        const v = girdi?.[k];
+        if (typeof v !== 'string') continue;
+        const t = v.trim().replace(/\s+/g, ' ').slice(0, k === 'notlar' ? 400 : 120);
+        if (!t) continue;
+        if (k === 'durum' && !DURUMLAR.has(t)) continue;
+        out[k] = t;
+    }
+    return out;
+}
+
+/** Notlar birikir; aynı not ikinci kez eklenmez. */
+export function notEkle(eski: string | null | undefined, yeni: string): string {
+    const e = String(eski ?? '').trim();
+    if (!e) return yeni;
+    if (e.includes(yeni)) return e;
+    return `${e} · ${yeni}`.slice(-1000);
+}
+
+/** Furkan'ı aramaya hazır aday: işletme + ne iş + ne zaman aranacak. */
+export function eksikAlanlar(a: Aday): string[] {
+    const eksik: string[] = [];
+    if (!a.salon_adi) eksik.push('salon_adi');
+    if (!a.sektor) eksik.push('sektor');
+    if (!a.aranma_zamani) eksik.push('aranma_zamani');
+    return eksik;
+}
+
+/** Reklamın ön mesajı: "Kod: A1" → "A1". Meta parantezleri silebiliyor. */
+export function kaynakKodu(metin: string): string | null {
+    const m = /\bkod\s*[:：]?\s*([A-Za-z]{1,2}\d{1,2}(?:\s*v\d)?)\b/i.exec(String(metin ?? ''));
+    return m ? m[1].replace(/\s+/g, '').toUpperCase() : null;
+}
+
+/** Bildirimde görünen ad: kendi söylediği ad, yoksa WhatsApp adı. */
+export function gorunenAd(a: Aday): string {
+    return (a.ad || a.whatsapp_adi || '').trim() || 'İsimsiz';
+}
+
+/** +90 532 123 45 67 */
+export function telefonYaz(t: string): string {
+    const d = String(t).replace(/\D/g, '');
+    if (d.length === 12 && d.startsWith('90')) {
+        return `+90 ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10)}`;
+    }
+    return `+${d}`;
+}
+
+export interface Bildirim {
+    title: string;
+    message: string;
+    click: string;
+    priority: number;
+    tags: string[];
+}
+
+function adayDokumu(a: Aday): string[] {
+    const satir = (etiket: string, v?: string | null) => (v ? `${etiket}: ${v}` : null);
+    return [
+        satir('Salon', a.salon_adi),
+        satir('Sektör', a.sektor),
+        satir('Yer', a.sehir),
+        satir('Ekip', a.ekip),
+        satir('Aranma', a.aranma_zamani),
+        satir('Reklam', a.kaynak),
+        satir('Not', a.notlar),
+        telefonYaz(a.telefon),
+    ].filter((x): x is string => Boolean(x));
+}
+
+export function adayBildirimi(a: Aday): Bildirim {
+    return {
+        title: `Yeni aday: ${gorunenAd(a)}${a.salon_adi ? ` · ${a.salon_adi}` : ''}`,
+        message: adayDokumu(a).join('\n'),
+        click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
+        priority: 4,
+        tags: ['star'],
+    };
+}
+
+const SEBEP: Record<string, string> = {
+    bilinmeyen_soru: 'Cevaplayamadığı soru',
+    insan_istiyor: 'Sizinle konuşmak istiyor',
+    arama_istiyor: 'Aranmak istiyor',
+    sikayet: 'Şikâyet',
+    diger: 'Size iletildi',
+};
+
+export function devirBildirimi(a: Aday, sebep: string, ozet: string): Bildirim {
+    return {
+        title: `${SEBEP[sebep] ?? SEBEP.diger}: ${gorunenAd(a)}`,
+        message: [String(ozet ?? '').trim().slice(0, 300), ...adayDokumu(a)].filter(Boolean).join('\n'),
+        click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
+        priority: 5,
+        tags: ['speech_balloon'],
+    };
+}
+
+/** Modele her turda giden "bildiklerin" bloğu. */
+export function bilinenlerMetni(a: Aday, saat: string): string {
+    const satirlar = [
+        `Şu an (İstanbul): ${saat}`,
+        a.whatsapp_adi ? `WhatsApp adı: ${a.whatsapp_adi}` : null,
+        a.kaynak ? `Geldiği reklam: ${a.kaynak}` : null,
+    ].filter(Boolean) as string[];
+    const kayit = YAZILABILIR
+        .filter((k) => k !== 'durum' && (a as Record<string, unknown>)[k])
+        .map((k) => `- ${k}: ${(a as Record<string, unknown>)[k]}`);
+    satirlar.push(kayit.length ? `Kaydettiklerin:\n${kayit.join('\n')}` : 'Henüz kayıtlı bilgi yok.');
+    const eksik = eksikAlanlar(a);
+    if (eksik.length && a.durum !== 'ilgisiz') satirlar.push(`Uygun anda öğrenilecek: ${eksik.join(', ')}`);
+    if (a.devir_bildirildi_at) satirlar.push('Bu konuşma daha önce Furkan Bey\'e iletildi.');
+    return satirlar.join('\n');
+}
+
+/**
+ * Geçmişi modele uygun hâle getirir: ardışık aynı rolleri birleştirir, ilk
+ * mesaj kullanıcı olacak şekilde baştan kırpar, en çok `enCok` tur tutar.
+ */
+export function gecmisiDuzenle(gecmis: Tur[], enCok = 30): Tur[] {
+    const birlesik: Tur[] = [];
+    for (const t of gecmis) {
+        if (!t || (t.role !== 'user' && t.role !== 'assistant')) continue;
+        const c = String(t.content ?? '').trim();
+        if (!c) continue;
+        const son = birlesik[birlesik.length - 1];
+        if (son && son.role === t.role) son.content = `${son.content}\n${c}`;
+        else birlesik.push({ role: t.role, content: c });
+    }
+    let kirp = birlesik.slice(-enCok);
+    while (kirp.length && kirp[0].role !== 'user') kirp = kirp.slice(1);
+    return kirp;
+}
+
+/** Gelen mesaj satırlarını modelin göreceği tek kullanıcı metnine çevirir. */
+export function gelenMetni(satirlar: { metin: string | null }[]): string {
+    return satirlar.map((s) => String(s.metin ?? '').trim()).filter(Boolean).join('\n');
+}
+
+/** İstanbul saatiyle "Salı 1 Aralık 2026, 14:05". */
+export function istanbulSaati(d = new Date()): string {
+    return new Intl.DateTimeFormat('tr-TR', {
+        timeZone: 'Europe/Istanbul', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
+        hour: '2-digit', minute: '2-digit',
+    }).format(d);
+}
+
+/** Model metni boş/bozuksa ve hata olduysa kişiye giden tek cümle. */
+export const YEDEK_CEVAP = 'Mesajınızı aldım. Furkan Bey en kısa sürede size buradan dönecek.';

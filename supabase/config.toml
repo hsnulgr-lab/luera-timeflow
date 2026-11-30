@@ -44,3 +44,8 @@ verify_jwt = false
 # açar ve dönüşte hesabını alır (göç 127). Kimlik gizli talep jetonuyla.
 [functions.dodo-satin-al]
 verify_jwt = false
+
+# luera-satis'i Evolution çağırır (Luera'nın kendi satış hattı, göç 146) —
+# Supabase JWT taşımaz; kimlik ?s=SATIS_WEBHOOK_SECRET ile fonksiyon içinde.
+[functions.luera-satis]
+verify_jwt = false

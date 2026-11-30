@@ -1,0 +1,90 @@
+# Luera satış botu · kurulum (2026-12-01)
+
+Reklamdan Luera'nın WhatsApp hattına yazan salon sahiplerine cevap veren bot.
+Kod: `supabase/functions/luera-satis/`, bilgi bankası `supabase/functions/_shared/satis/bilgi.ts`,
+göç `supabase/146_luera_satis.sql`, test `tests/luera-satis.test.mjs`.
+
+**Salon asistanına dokunmaz:** Evolution'da ayrı instance (`luera_satis`), ayrı fonksiyon,
+ayrı tablolar (`satis_*`). `whatsapp-booking` / `wa-agent` / org_whatsapp değişmedi; kilit testi yeşil.
+Evolution'a **Restart basılmaz**; yeni instance açmak sunucuyu yeniden başlatmaz.
+
+Sırlar Mac'te hazır (yalnız sende, izin 600):
+`~/.luera-satis-sirlar.sql` · `~/.luera-satis-webhook` · `~/.luera-satis-ntfy-konu`
+
+---
+
+## 0 · Önce: bilgi bankasını oku
+`supabase/functions/_shared/satis/bilgi.ts` → bot salon sahiplerine **yalnız bunu** anlatır.
+Yanlış/eksik bir cümle varsa söyle, düzeltelim. (Özellikle: "kart istenir, 7 gün dolmadan ücret
+çekilmez" cümlesi reklam belgesinden alındı.)
+
+## 1 · Kodu main'e gönder
+Yükleme betiği yalnız main'den, temiz ve GitHub'la eşit dalda çalışır. Commit + push.
+
+## 2 · Göç 146 (yalnız yeni tablolar açar)
+```bash
+ssh root@76.13.4.164 "docker exec -i -u postgres supabase-db-t6yi63jbebvj6c7oo7yjofnt psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f -" < supabase/146_luera_satis.sql
+```
+**Görmen gereken:** `BEGIN`, birkaç `CREATE TABLE` / `CREATE INDEX` / `GRANT`, sonda `COMMIT`.
+
+## 3 · Sırlar
+```bash
+ssh root@76.13.4.164 "docker exec -i -u postgres supabase-db-t6yi63jbebvj6c7oo7yjofnt psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f -" < ~/.luera-satis-sirlar.sql
+```
+**Görmen gereken:** `INSERT 0 3`.
+
+## 4 · Fonksiyonu yükle
+```bash
+scripts/deploy-functions.sh luera-satis
+```
+Yalnız `luera-satis` klasörü + main'deki `_shared` gider (sunucudakiyle aynı + yeni `satis/`).
+
+## 5 · Telefonda bildirim kanalı (ntfy)
+Konu adı: `cat ~/.luera-satis-ntfy-konu` (yalnız küçük harf, rakam yok → O/0 karışmaz).
+Telefondaki ntfy → **+** → konu adını yaz → abone ol. Deneme:
+```bash
+curl -d "Satış kanalı deneme" "ntfy.sh/$(cat ~/.luera-satis-ntfy-konu)"
+```
+**Görmen gereken:** telefona "Satış kanalı deneme" bildirimi.
+
+## 6 · Luera hattını bağla
+```bash
+open "https://supabase.timeflow.lueratech.com/functions/v1/luera-satis?s=$(cat ~/.luera-satis-webhook)"
+```
+Tarayıcıda **QR** açılır (fonksiyon `luera_satis` instance'ını açtı ve webhook'u yazdı).
+Luera telefonunda **WhatsApp Business → Ayarlar → Bağlı cihazlar → Cihaz bağla** → QR'ı okut.
+QR'ın süresi geçtiyse sayfayı yenile. Bağlanınca sayfayı bir kez daha yenile:
+**Görmen gereken:** `Bağlı ✅ (instance: luera_satis · webhook kayıtlı)`.
+
+Telefondaki WhatsApp Business çalışmaya devam eder; mesajları orada da görürsün.
+
+## 7 · WhatsApp Business'ın kendi otomatik mesajlarını kapat
+İşletme araçları → **Karşılama mesajı** ve **Uzakta mesajı** → kapalı. Yoksa iki cevap gider.
+
+## 8 · Deneme
+Başka bir telefondan Luera hattına yaz: `Merhaba Kod: A1`, sonra birkaç soru
+(fiyat, Android, "kurulumu siz mi yapıyorsunuz", salon adı/sektör/arama saati).
+Bana söyle: cevaplar nasıl, bildirim geldi mi. Konuşmayı birlikte okuyup üslubu ayarlarız.
+
+---
+
+## Nasıl çalışır (kısaca)
+- Bot **asla ilk mesajı atmaz**; yalnız yazana cevap verir.
+- Art arda yazılan mesajları ~3 sn bekleyip tek seferde cevaplar.
+- Salon adı + sektör + aranma zamanı tamamlanınca → ntfy "Yeni aday".
+- Bilmediği soru / insan isteği / şikâyet → "Furkan Bey dönecek" + ntfy (kişi başı 6 saatte bir).
+- Sen o hattan **elle yazarsan** bot o kişi için 12 saat susar.
+- Model: Sonnet 5.5, efor düşük. Günlük tavan 3 $ (`SATIS_GUNLUK_USD` ile değişir);
+  tavan dolarsa bot "Furkan Bey dönecek" der ve sana bildirir.
+
+## Adaylara bakmak
+Studio → SQL:
+```sql
+select telefon, whatsapp_adi, salon_adi, sektor, aranma_zamani, kaynak, durum, son_mesaj_at
+from satis_adaylari order by son_mesaj_at desc nulls last;
+```
+
+## Kapatmak / geri almak
+- Botu durdurmak: `app_secrets`'tan `SATIS_WEBHOOK_SECRET`'i sil → gelen mesaj 401 alır, cevap gitmez.
+- Hattı ayırmak: WhatsApp Business → Bağlı cihazlar → cihazı çıkar.
+- Tabloları silmek: göç dosyasının sonundaki not.

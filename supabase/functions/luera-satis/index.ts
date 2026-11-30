@@ -1,0 +1,538 @@
+import Anthropic from 'npm:@anthropic-ai/sdk@0.137.0';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getSecret, lidToPhone, type Admin, type OrgWa } from '../_shared/wa.ts';
+import { normalizePhone } from '../_shared/phone.ts';
+import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking/intent.ts';
+import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
+import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
+import {
+    adayBildirimi, adayYamasi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
+    istanbulSaati, kaynakKodu, notEkle, YEDEK_CEVAP,
+    type Aday, type Bildirim, type Tur,
+} from '../_shared/satis/satis.ts';
+
+// ============================================================
+// luera-satis — Luera'nın kendi WhatsApp hattındaki satış botu (göç 146)
+// ------------------------------------------------------------
+// Reklamdan yazan salon sahiplerine cevap verir, bilgilerini toplar, gerekince
+// Furkan'a telefonuna (ntfy) bildirim atar.
+//
+// Salon asistanından (whatsapp-booking → wa-agent) TAMAMEN AYRI:
+//   • Evolution'da ayrı instance (SATIS_INSTANCE, varsayılan `luera_satis`),
+//     webhook'u yalnız buraya gelir. org_whatsapp'ta satırı yok.
+//   • Ayrı tablolar (satis_*). Salon tablolarına yazmaz.
+//   • _shared'dan yalnız OKUR (wa.ts, intent.ts, guard.ts saf yardımcıları);
+//     o dosyalarda hiçbir şey değişmedi.
+// Gönderim wa.ts/sendWA'dan geçmez: sendWA işletmeye (org) bağlı log/kota
+// tutar, burada işletme yok. Tek gönderim noktası aşağıdaki `gonder`.
+//
+// Bot hiçbir zaman ilk mesajı atmaz; yalnız kendisine yazana cevap verir.
+//
+// Bir mesaj:
+//   1. Doğrula (?s=SATIS_WEBHOOK_SECRET + instance adı), numarayı çöz.
+//   2. Kaydet (aynı mesaj iki kez gelirse düşer), 200 dön.
+//   3. Arka planda: ~3 sn bekle (art arda yazılanlar tek tur), kirayı al,
+//      bekleyen mesajları tek tur olarak Claude'a ver, cevabı gönder.
+// Furkan telefondan elle yazarsa o kişi için bot 12 saat susar.
+// ============================================================
+
+const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const DEBOUNCE_MS = 3000;
+const LEASE_SEC = 90;
+const RUN_BUDGET_MS = 45_000;
+const MAX_CALLS = 4;
+const MAX_TOKENS = 2048;
+const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const DEFAULT_EFFORT = 'low';
+/** Furkan elle yazınca bot bu kadar susar. */
+const FURKAN_SESSIZ_MS = 12 * 3600_000;
+/** Aynı kişi için devir bildirimi en sık bu aralıkla tekrar gider. */
+const DEVIR_ARALIK_MS = 6 * 3600_000;
+/** Bir numara saatte bundan fazla yazarsa modele gitmez (para). */
+const SAATLIK_SINIR = 30;
+/** 24 saatlik toplam model harcaması tavanı (USD); aşılırsa yedek cevap. */
+const VARSAYILAN_GUNLUK_USD = 3;
+
+const nowIso = () => new Date().toISOString();
+
+// deno-lint-ignore no-explicit-any
+type AnyMsg = any;
+
+interface Ayarlar {
+    evoUrl: string;
+    evoKey: string;
+    instance: string;
+}
+
+async function ayarlar(admin: Admin): Promise<Ayarlar | null> {
+    const [evoUrl, evoKey, instance] = await Promise.all([
+        getSecret(admin, 'EVOLUTION_API_URL'),
+        getSecret(admin, 'EVOLUTION_API_KEY'),
+        getSecret(admin, 'SATIS_INSTANCE'),
+    ]);
+    if (!evoUrl || !evoKey) return null;
+    return { evoUrl, evoKey, instance: instance || 'luera_satis' };
+}
+
+// ── Evolution ───────────────────────────────────────────────────────────────
+
+async function gonder(admin: Admin, a: Ayarlar, telefon: string, metin: string): Promise<boolean> {
+    try {
+        const res = await fetch(`${a.evoUrl}/message/sendText/${a.instance}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: a.evoKey },
+            body: JSON.stringify({ number: telefon, text: metin }),
+            signal: AbortSignal.timeout(15_000),
+        });
+        const j = res.ok ? await res.json().catch(() => null) : null;
+        if (!res.ok) console.error('luera-satis gönderim', res.status, (await res.text().catch(() => '')).slice(0, 200));
+        await admin.from('satis_mesajlar').insert({
+            telefon, yon: 'out', metin, provider_msg_id: j?.key?.id ?? null,
+        });
+        return res.ok;
+    } catch (e) {
+        console.error('luera-satis gönderim hata', e);
+        await admin.from('satis_mesajlar').insert({ telefon, yon: 'out', metin: `[gitmedi] ${metin}` });
+        return false;
+    }
+}
+
+/** Mavi tik + "yazıyor…" — en iyi çaba, beklenmez. */
+function okunduYaziyor(a: Ayarlar, remoteJid: string, msgId: string, telefon: string): void {
+    const headers = { 'Content-Type': 'application/json', apikey: a.evoKey };
+    (async () => {
+        if (msgId && remoteJid) {
+            await fetch(`${a.evoUrl}/chat/markMessageAsRead/${a.instance}`, {
+                method: 'POST', headers,
+                body: JSON.stringify({ readMessages: [{ remoteJid, fromMe: false, id: msgId }] }),
+            }).catch(() => {});
+        }
+        await fetch(`${a.evoUrl}/chat/sendPresence/${a.instance}`, {
+            method: 'POST', headers, body: JSON.stringify({ number: telefon, presence: 'composing', delay: 12000 }),
+        }).catch(() => {});
+    })().catch(() => {});
+}
+
+// ── Bildirim (ntfy) ─────────────────────────────────────────────────────────
+
+async function bildir(admin: Admin, b: Bildirim): Promise<boolean> {
+    const topic = await getSecret(admin, 'SATIS_NTFY_TOPIC');
+    if (!topic) { console.error('luera-satis: SATIS_NTFY_TOPIC yok, bildirim gitmedi'); return false; }
+    const server = (await getSecret(admin, 'SATIS_NTFY_URL')) || 'https://ntfy.sh';
+    try {
+        const res = await fetch(server, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ topic, title: b.title, message: b.message, click: b.click, priority: b.priority, tags: b.tags }),
+            signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) console.error('luera-satis ntfy', res.status);
+        return res.ok;
+    } catch (e) {
+        console.error('luera-satis ntfy hata', e);
+        return false;
+    }
+}
+
+// ── Webhook ─────────────────────────────────────────────────────────────────
+
+Deno.serve(async (req: Request) => {
+    if (req.method !== 'POST' && req.method !== 'GET') return json({ ok: true });
+    const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
+
+    const secret = await getSecret(admin, 'SATIS_WEBHOOK_SECRET');
+    const given = new URL(req.url).searchParams.get('s') || '';
+    if (!secret || given !== secret) return json({ error: 'unauthorized' }, 401);
+
+    const a = await ayarlar(admin);
+    if (!a) return json({ skipped: 'evolution ayarı yok' });
+
+    // Tarayıcıdan tek seferlik kurulum: instance + webhook + QR (aşağıda).
+    if (req.method === 'GET') return kurulum(admin, a, secret);
+
+    const payload = await req.json().catch(() => ({}));
+    const instance: string = payload.instance || payload.data?.instance || '';
+    if (instance !== a.instance) return json({ skipped: 'başka instance' });
+
+    const d = payload.data || {};
+    const event = String(payload.event || '').toLowerCase();
+    if (event && !event.includes('messages.upsert') && !event.includes('messages_upsert')) {
+        return json({ skipped: event });
+    }
+    const fromMe = d.key?.fromMe === true;
+    const remoteJid: string = d.key?.remoteJid || '';
+    const msgId: string = d.key?.id || '';
+    const msg = unwrapMessage(d.message);
+    const text: string = (msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '').trim();
+    const isAudio = Boolean(msg?.audioMessage);
+    const hasMedia = Boolean(msg?.audioMessage || msg?.imageMessage || msg?.videoMessage || msg?.documentMessage || msg?.stickerMessage);
+
+    if (!remoteJid || remoteJid.includes('@g.us') || remoteJid.includes('@broadcast') || remoteJid.includes('@newsletter')) {
+        return json({ skipped: 'grup/yayın' });
+    }
+
+    // Numara: düz jid ya da gizli kimlik (…@lid) → Evolution'dan çöz.
+    const jid = senderJid(d.key, d);
+    let telefon = jid ? (normalizePhone(jid.split('@')[0]) || jid.split('@')[0]) : '';
+    if (!telefon) {
+        const lid = lidOf(remoteJid);
+        if (lid) telefon = (await lidToPhone(admin, { instance: a.instance } as OrgWa, lid)) || '';
+    }
+    if (!telefon) {
+        console.log('luera-satis numara çözülemedi');
+        return json({ skipped: 'numara yok' });
+    }
+
+    // ── Furkan telefondan yazdı mı? ─────────────────────────────────────────
+    if (fromMe) {
+        if (!text && !hasMedia) return json({ skipped: 'boş' });
+        if (await botunMu(admin, telefon, msgId, text)) return json({ skipped: 'bot' });
+        await admin.from('satis_mesajlar').insert({ telefon, yon: 'furkan', metin: text || '[medya]', provider_msg_id: msgId || null });
+        await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
+        // Bot 12 saat sonra döndüğünde Furkan'ın ne dediğini bilsin.
+        const { data: g } = await admin.from('satis_adaylari').select('gecmis_json').eq('telefon', telefon).maybeSingle();
+        let gecmis: Tur[] = [];
+        try { gecmis = JSON.parse(g?.gecmis_json || '[]'); } catch { gecmis = []; }
+        gecmis.push({ role: 'assistant', content: `[Furkan Bey telefondan yazdı] ${text || '[medya]'}` });
+        await admin.from('satis_adaylari').update({
+            gecmis_json: JSON.stringify(gecmisiDuzenle(gecmis, 40)),
+            sessiz_bitis: new Date(Date.now() + FURKAN_SESSIZ_MS).toISOString(), updated_at: nowIso(),
+        }).eq('telefon', telefon);
+        return json({ ok: 'furkan devraldı' });
+    }
+
+    const kind = inboundKind({ fromMe, remoteJid, text, hasMedia });
+    if (kind === 'skip') return json({ skipped: 'okunamadı' });
+    const metin = text || (isAudio ? '[sesli mesaj]' : '[görsel]');
+
+    // ── Kaydet (tekrar gelen mesaj düşer) ───────────────────────────────────
+    const { error: insErr } = await admin.from('satis_mesajlar').insert({
+        telefon, yon: 'in', metin, provider_msg_id: msgId || null,
+    });
+    if (insErr?.code === '23505') return json({ skipped: 'tekrar' });
+    if (insErr) { console.error('luera-satis kayıt', insErr); return json({ error: 'kayıt' }, 500); }
+
+    await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
+    const yama: Record<string, unknown> = { son_mesaj_at: nowIso(), updated_at: nowIso() };
+    if (d.pushName) yama.whatsapp_adi = String(d.pushName).slice(0, 80);
+    const kod = kaynakKodu(text);
+    if (kod) {
+        const { data: mevcut } = await admin.from('satis_adaylari').select('kaynak').eq('telefon', telefon).maybeSingle();
+        if (!mevcut?.kaynak) yama.kaynak = kod;
+    }
+    await admin.from('satis_adaylari').update(yama).eq('telefon', telefon);
+
+    okunduYaziyor(a, remoteJid, msgId, telefon);
+
+    const is = isle(admin, a, telefon).catch((e) => console.error('luera-satis işle', e));
+    // deno-lint-ignore no-explicit-any
+    const rt = (globalThis as any).EdgeRuntime;
+    if (rt?.waitUntil) rt.waitUntil(is);
+    else await is;
+    return json({ ok: true });
+});
+
+/**
+ * fromMe gelen mesaj botun kendi gönderdiği mi? Gönderim kaydı Evolution
+ * cevap verdikten SONRA yazıldığı için webhook ondan önce gelebilir: bir kez
+ * bekleyip tekrar bakılır.
+ */
+async function botunMu(admin: Admin, telefon: string, msgId: string, text: string): Promise<boolean> {
+    const bak = async () => {
+        if (msgId) {
+            const { count } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
+                .eq('provider_msg_id', msgId);
+            if ((count ?? 0) > 0) return true;
+        }
+        if (text) {
+            const { count } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
+                .eq('telefon', telefon).eq('yon', 'out').eq('metin', text)
+                .gte('created_at', new Date(Date.now() - 120_000).toISOString());
+            if ((count ?? 0) > 0) return true;
+        }
+        return false;
+    };
+    if (await bak()) return true;
+    await sleep(2000);
+    return bak();
+}
+
+// ── Tur ─────────────────────────────────────────────────────────────────────
+
+async function isle(admin: Admin, a: Ayarlar, telefon: string): Promise<void> {
+    await sleep(DEBOUNCE_MS);
+
+    // Kira: aynı kişi için tek tur. Koşan bir tur varsa bekleyip yeniden
+    // dener: o tur son kontrolünü bu mesajdan önce yapmış olabilir.
+    let aldik = false;
+    for (let deneme = 0; deneme < 10 && !aldik; deneme++) {
+        if (deneme > 0) await sleep(4000);
+        const { data: kira } = await admin.from('satis_adaylari')
+            .update({ kilit_bitis: new Date(Date.now() + LEASE_SEC * 1000).toISOString() })
+            .eq('telefon', telefon)
+            .or(`kilit_bitis.is.null,kilit_bitis.lt.${nowIso()}`)
+            .select('telefon');
+        aldik = Boolean(kira && kira.length > 0);
+    }
+    if (!aldik) return;
+
+    try {
+        // Tur sürerken yeni mesaj geldiyse onu da cevapla (en çok 3 tur).
+        for (let i = 0; i < 3; i++) {
+            const { data: bekleyen } = await admin.from('satis_mesajlar')
+                .select('id, metin').eq('telefon', telefon).eq('yon', 'in').is('islendi_at', null)
+                .order('id', { ascending: true }).limit(20);
+            if (!bekleyen || bekleyen.length === 0) break;
+            const ids = bekleyen.map((r: { id: number }) => r.id);
+            await tur(admin, a, telefon, gelenMetni(bekleyen));
+            await admin.from('satis_mesajlar').update({ islendi_at: nowIso() }).in('id', ids);
+            if (i < 2) await sleep(500);
+        }
+    } finally {
+        await admin.from('satis_adaylari').update({ kilit_bitis: null }).eq('telefon', telefon);
+    }
+}
+
+async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Promise<void> {
+    const t0 = Date.now();
+    const { data: row } = await admin.from('satis_adaylari').select('*').eq('telefon', telefon).maybeSingle();
+    if (!row) return;
+    let aday = row as Aday & { gecmis_json: string; sessiz_bitis: string | null; tur: number; maliyet_usd: number };
+
+    // Furkan devraldıysa sus (mesaj yine kayıtlı; o WhatsApp'tan görüyor).
+    if (aday.sessiz_bitis && Date.parse(aday.sessiz_bitis) > Date.now()) return;
+
+    let gecmis: Tur[] = [];
+    try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
+
+    const turKaydi = async (patch: Record<string, unknown>) => {
+        await admin.from('satis_turlar').insert({ telefon, sure_ms: Date.now() - t0, ...patch });
+    };
+    const gecmisYaz = async (cevap: string, ekMaliyet = 0) => {
+        const yeni = gecmisiDuzenle([...gecmis, { role: 'user', content: gelen }, { role: 'assistant', content: cevap }], 40);
+        await admin.from('satis_adaylari').update({
+            gecmis_json: JSON.stringify(yeni),
+            tur: (aday.tur ?? 0) + 1,
+            maliyet_usd: Number(aday.maliyet_usd ?? 0) + ekMaliyet,
+            updated_at: nowIso(),
+        }).eq('telefon', telefon);
+    };
+
+    // Taşkın: aynı numara saatte çok yazıyorsa modele gitme.
+    const { count: saatlik } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
+        .eq('telefon', telefon).eq('yon', 'in').gte('created_at', new Date(Date.now() - 3600_000).toISOString());
+    if ((saatlik ?? 0) > SAATLIK_SINIR) {
+        await turKaydi({ hata: 'taskin' });
+        return;
+    }
+
+    // Günlük harcama tavanı.
+    const tavan = Number(await getSecret(admin, 'SATIS_GUNLUK_USD')) || VARSAYILAN_GUNLUK_USD;
+    const { data: harcanan } = await admin.from('satis_turlar').select('maliyet_usd')
+        .gte('created_at', new Date(Date.now() - 24 * 3600_000).toISOString());
+    const gunluk = (harcanan ?? []).reduce((s: number, r: { maliyet_usd: number }) => s + Number(r.maliyet_usd || 0), 0);
+    const apiKey = await getSecret(admin, 'ANTHROPIC_API_KEY');
+    if (gunluk >= tavan || !apiKey) {
+        await gonder(admin, a, telefon, YEDEK_CEVAP);
+        await gecmisYaz(YEDEK_CEVAP);
+        await devret(admin, aday, 'diger', gunluk >= tavan ? 'Günlük bot bütçesi doldu, cevap bekliyor.' : 'Bot anahtarı yok, cevap bekliyor.');
+        await turKaydi({ hata: gunluk >= tavan ? 'butce' : 'anahtar_yok' });
+        return;
+    }
+
+    const model = (await getSecret(admin, 'SATIS_MODEL')) || DEFAULT_MODEL;
+    const effort = (await getSecret(admin, 'SATIS_EFFORT')) || DEFAULT_EFFORT;
+    const client = new Anthropic({ apiKey, maxRetries: 1 });
+    const system = [
+        { type: 'text', text: KURALLAR },
+        { type: 'text', text: BILGI, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati())}` },
+    ];
+    // deno-lint-ignore no-explicit-any
+    const messages: any[] = [
+        ...gecmisiDuzenle(gecmis, 30).map((t) => ({ role: t.role, content: t.content })),
+        { role: 'user', content: gelen },
+    ];
+    // Geçmiş "user" ile bitmişse (yarım kalmış tur) yeni mesajla birleşir.
+    for (let i = messages.length - 1; i > 0; i--) {
+        if (messages[i].role === 'user' && messages[i - 1].role === 'user') {
+            messages[i - 1].content = `${messages[i - 1].content}\n${messages[i].content}`;
+            messages.splice(i, 1);
+        }
+    }
+
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    let calls = 0;
+    let finalText = '';
+    let error: string | null = null;
+    const deadline = t0 + RUN_BUDGET_MS;
+
+    try {
+        while (calls < MAX_CALLS) {
+            const remaining = deadline - Date.now();
+            if (remaining < 4000) { error = 'deadline'; break; }
+            const resp: AnyMsg = await client.beta.messages.create({
+                model,
+                max_tokens: MAX_TOKENS,
+                betas: ['thinking-binding-controls-2026-08-01'],
+                thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+                output_config: { effort },
+                system,
+                tools: ARACLAR,
+                messages,
+            } as never, { timeout: remaining });
+            calls++;
+            usage.input += resp.usage?.input_tokens ?? 0;
+            usage.output += resp.usage?.output_tokens ?? 0;
+            usage.cacheRead += resp.usage?.cache_read_input_tokens ?? 0;
+            usage.cacheWrite += resp.usage?.cache_creation_input_tokens ?? 0;
+            messages.push({
+                role: 'assistant',
+                content: (resp.content as AnyMsg[]).filter((b) => !(b.type === 'text' && !String(b.text ?? '').trim())),
+            });
+
+            if (resp.stop_reason === 'tool_use') {
+                const results: unknown[] = [];
+                for (const block of resp.content as AnyMsg[]) {
+                    if (block.type !== 'tool_use') continue;
+                    let out: unknown;
+                    try {
+                        const r = await arac(admin, aday, String(block.name), (block.input ?? {}) as Record<string, unknown>);
+                        aday = r.aday;
+                        out = r.out;
+                    } catch (e) {
+                        console.error('luera-satis araç', block.name, e);
+                        out = { ok: false };
+                    }
+                    results.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) });
+                }
+                messages.push({ role: 'user', content: results });
+                continue;
+            }
+            if (resp.stop_reason === 'pause_turn') continue;
+            if (resp.stop_reason === 'refusal') { error = 'refusal'; break; }
+            finalText = (resp.content as AnyMsg[])
+                .filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n').trim();
+            break;
+        }
+        if (calls >= MAX_CALLS && !finalText && !error) error = 'max_calls';
+    } catch (e) {
+        const status = e instanceof Anthropic.APIError ? (e as { status?: number }).status : undefined;
+        const credit = status === 400 && /credit balance/i.test(String((e as Error)?.message ?? ''));
+        error = e instanceof Anthropic.APIError ? (credit ? 'api_credit' : `api_${status ?? 'error'}`) : 'exception';
+        console.error('luera-satis model', e);
+    }
+
+    const maliyet = costUsd(model, usage);
+    let cevap = sanitizeForWhatsApp(finalText);
+    if (!cevap) {
+        cevap = YEDEK_CEVAP;
+        await devret(admin, aday, 'diger', `Bot cevap üretemedi (${error ?? 'boş'}). Son mesaj: ${gelen.slice(0, 200)}`);
+    }
+    await gonder(admin, a, telefon, cevap);
+    await gecmisYaz(cevap, maliyet);
+    await turKaydi({ model, cagri: calls, maliyet_usd: maliyet, hata: error });
+}
+
+// ── Araçlar ─────────────────────────────────────────────────────────────────
+
+async function arac(
+    admin: Admin, aday: Aday, ad: string, girdi: Record<string, unknown>,
+): Promise<{ aday: Aday; out: unknown }> {
+    if (ad === 'aday_kaydet') {
+        const yama = adayYamasi(girdi);
+        if (yama.notlar) yama.notlar = notEkle(aday.notlar, yama.notlar);
+        if (Object.keys(yama).length === 0) return { aday, out: { ok: true, degisen: 0 } };
+        let yeni: Aday = { ...aday, ...yama };
+        const patch: Record<string, unknown> = { ...yama, updated_at: nowIso() };
+        const eksik = eksikAlanlar(yeni);
+        // Bilgiler tamamlandı → Furkan'a bir kez "yeni aday" bildirimi.
+        if (eksik.length === 0 && !aday.aday_bildirildi_at && yeni.durum !== 'ilgisiz') {
+            await bildir(admin, adayBildirimi(yeni));
+            patch.aday_bildirildi_at = nowIso();
+            if (!yama.durum && (!aday.durum || aday.durum === 'yeni')) patch.durum = 'bilgi_tamam';
+            yeni = { ...yeni, aday_bildirildi_at: patch.aday_bildirildi_at as string, durum: (patch.durum as string) ?? yeni.durum };
+        }
+        await admin.from('satis_adaylari').update(patch).eq('telefon', aday.telefon);
+        return { aday: yeni, out: { ok: true, eksik } };
+    }
+    if (ad === 'furkana_ilet') {
+        const r = await devret(admin, aday, String(girdi.sebep ?? 'diger'), String(girdi.ozet ?? ''));
+        return { aday: r, out: { ok: true, iletildi: true } };
+    }
+    return { aday, out: { ok: false, reason: 'bilinmeyen_arac' } };
+}
+
+/** Furkan'a devir: bildirim (6 saatte en çok bir) + durum. */
+async function devret(admin: Admin, aday: Aday, sebep: string, ozet: string): Promise<Aday> {
+    const son = aday.devir_bildirildi_at ? Date.parse(aday.devir_bildirildi_at) : 0;
+    const patch: Record<string, unknown> = { devir_sebebi: `${sebep}: ${ozet}`.slice(0, 400), updated_at: nowIso() };
+    if (Date.now() - son > DEVIR_ARALIK_MS) {
+        await bildir(admin, devirBildirimi(aday, sebep, ozet));
+        patch.devir_bildirildi_at = nowIso();
+    }
+    if (aday.durum !== 'musteri' && aday.durum !== 'ilgisiz') patch.durum = 'devredildi';
+    await admin.from('satis_adaylari').update(patch).eq('telefon', aday.telefon);
+    return { ...aday, ...(patch as Partial<Aday>) };
+}
+
+// ── Kurulum (GET ?s=…) ──────────────────────────────────────────────────────
+// Tarayıcıda açılınca:
+//   1. `luera_satis` instance'ı yoksa açar (yalnız BU ad; başka instance'a
+//      dokunmaz, Evolution'ı yeniden başlatmaz),
+//   2. webhook'unu bu fonksiyona yazar (yalnız MESSAGES_UPSERT),
+//   3. bağlı değilse QR'ı RESİM olarak döner (sayfayı yenile = yeni QR),
+//      bağlıysa "Bağlı" yazar.
+async function kurulum(admin: Admin, a: Ayarlar, secret: string): Promise<Response> {
+    const headers = { 'Content-Type': 'application/json', apikey: a.evoKey };
+    const metin = (t: string, status = 200) =>
+        new Response(t, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+    const durum = async (): Promise<string> => {
+        try {
+            const r = await fetch(`${a.evoUrl}/instance/connectionState/${a.instance}`, { headers, signal: AbortSignal.timeout(10_000) });
+            if (r.status === 404) return 'yok';
+            const j = await r.json().catch(() => null);
+            return j?.instance?.state || (r.ok ? 'close' : 'yok');
+        } catch { return 'hata'; }
+    };
+
+    let st = await durum();
+    if (st === 'yok') {
+        const r = await fetch(`${a.evoUrl}/instance/create`, {
+            method: 'POST', headers, signal: AbortSignal.timeout(15_000),
+            body: JSON.stringify({
+                instanceName: a.instance, qrcode: true, integration: 'WHATSAPP-BAILEYS',
+                groupsIgnore: true, alwaysOnline: false, readMessages: false, readStatus: false, syncFullHistory: false,
+            }),
+        }).catch(() => null);
+        if (!r?.ok) return metin(`Instance açılamadı (HTTP ${r?.status ?? '-'}). Evolution çalışıyor mu?`, 502);
+        await sleep(1500);
+        st = await durum();
+    }
+
+    const fnBase = (await getSecret(admin, 'FUNCTIONS_BASE_URL'))
+        || `${(Deno.env.get('SUPABASE_PUBLIC_URL') || Deno.env.get('SUPABASE_URL') || '').replace(/\/$/, '')}/functions/v1`;
+    const hook = { enabled: true, url: `${fnBase.replace(/\/$/, '')}/luera-satis?s=${secret}`, webhookByEvents: false, base64: false, events: ['MESSAGES_UPSERT'] };
+    const wh = await fetch(`${a.evoUrl}/webhook/set/${a.instance}`, {
+        method: 'POST', headers, body: JSON.stringify({ webhook: hook, ...hook }), signal: AbortSignal.timeout(10_000),
+    }).catch(() => null);
+    const whNot = wh?.ok ? 'webhook kayıtlı' : `webhook KAYDEDİLEMEDİ (HTTP ${wh?.status ?? '-'})`;
+
+    if (st === 'open') return metin(`Bağlı ✅  (instance: ${a.instance} · ${whNot})`);
+
+    try {
+        const r = await fetch(`${a.evoUrl}/instance/connect/${a.instance}`, { headers, signal: AbortSignal.timeout(10_000) });
+        const j = await r.json().catch(() => null);
+        const raw = String(j?.base64 ?? j?.qrcode?.base64 ?? '');
+        const b64 = raw.replace(/^data:image\/png;base64,/, '');
+        if (!b64) return metin(`QR alınamadı, sayfayı yenileyin. (durum: ${st} · ${whNot})`, 502);
+        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+        return new Response(bytes, { headers: { 'Content-Type': 'image/png', 'Cache-Control': 'no-store' } });
+    } catch {
+        return metin(`QR alınamadı, sayfayı yenileyin. (durum: ${st} · ${whNot})`, 502);
+    }
+}
