@@ -480,5 +480,24 @@ export function istanbulSaati(d = new Date()): string {
     }).format(d);
 }
 
+/**
+ * Kaydetme aracından sonra model sık sık kişiye cevap yazmak yerine "Kaydı
+ * güncelledim", "Mesajınızı aldım" deyip geçiyordu (Işıl 2 Aralık + deneme
+ * 2026-12-03). Araç sonucu modele bunu hatırlatır.
+ */
+export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Şimdi kişinin SON mesajına cevabını yaz: derdine özel çözüm (katalog) + tek adım. "Kaydettim", "kaydı güncelledim", "mesajınızı aldım" gibi cümleler YAZMA.';
+
+/** İçi boş / iç işi sızdıran cevap: gönderilmeden bir kez yeniden yazdırılır. */
+export function bosCevapMi(metin: string): boolean {
+    const t = String(metin ?? '').toLocaleLowerCase('tr-TR').trim();
+    if (!t) return true;
+    if (/kayd[ıi] güncelle|kaydettim|kaydedildi|bilgileri(nizi)? (kaydett|not ett)|not aldım/.test(t)) return true;
+    if (/^(mesaj[ıi]n[ıi]z[ıi]? (ald[ıi]m|bana ula[şs]t[ıi])|anlad[ıi]m)[.!]?/.test(t) && t.length < 180) return true;
+    return false;
+}
+
+/** Boş cevaptan sonra modele giden düzeltme notu (kişi görmez). */
+export const BOS_CEVAP_NOTU = '[Sistem notu, kişi görmez] Son cevabın içi boştu ya da iç işini anlatıyordu. Kişinin son mesajına şimdi gerçek cevabını yaz: önce derdine özel tek çözüm (katalogdan), sonra tek adım. "Mesajınızı aldım", "kaydettim" deme.';
+
 /** Model metni boş/bozuksa ve hata olduysa kişiye giden tek cümle. */
 export const YEDEK_CEVAP = 'Mesajınızı aldım. Furkan Bey en kısa sürede size buradan dönecek.';

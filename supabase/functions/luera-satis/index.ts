@@ -8,7 +8,7 @@ import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
+    istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -46,7 +46,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const DEBOUNCE_MS = 6000;
 const LEASE_SEC = 90;
 const RUN_BUDGET_MS = 45_000;
-const MAX_CALLS = 4;
+const MAX_CALLS = 5;
 const MAX_TOKENS = 2048;
 const DEFAULT_MODEL = 'claude-sonnet-5-5';
 const DEFAULT_EFFORT = 'low';
@@ -506,7 +506,7 @@ async function arac(
             await hatirlat();
         }
         await admin.from('satis_adaylari').update(patch).eq('telefon', aday.telefon);
-        return { aday: yeni, out: { ok: true, eksik } };
+        return { aday: yeni, out: { ok: true, eksik, not: ARAC_SONRASI_NOT } };
     }
     if (ad === 'furkana_ilet') {
         const r = await devret(admin, aday, String(girdi.sebep ?? 'diger'), String(girdi.ozet ?? ''));
@@ -655,6 +655,7 @@ async function modelDongusu(o: {
     let calls = 0;
     let finalText = '';
     let error: string | null = null;
+    let duzeltildi = false;
     try {
         while (calls < MAX_CALLS) {
             const remaining = deadline - Date.now();
@@ -701,6 +702,14 @@ async function modelDongusu(o: {
             if (resp.stop_reason === 'refusal') { error = 'refusal'; break; }
             finalText = (resp.content as AnyMsg[])
                 .filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n').trim();
+            // Emniyet: "Mesajınızı aldım" / "Kaydı güncelledim" gibi boş cevap
+            // gönderilmez; model bir kez düzgün cevap yazmaya zorlanır.
+            if (bosCevapMi(finalText) && !duzeltildi && calls < MAX_CALLS && deadline - Date.now() > 8000) {
+                duzeltildi = true;
+                messages.push({ role: 'user', content: BOS_CEVAP_NOTU });
+                finalText = '';
+                continue;
+            }
             break;
         }
         if (calls >= MAX_CALLS && !finalText && !error) error = 'max_calls';
@@ -734,7 +743,7 @@ async function denemeTuru(admin: Admin): Promise<unknown> {
         ];
         const r = await modelDongusu({
             client, model, effort, system, messages, deadline: t0 + 55_000,
-            aracFn: async () => ({ ok: true, eksik: [] }),
+            aracFn: async () => ({ ok: true, eksik: [], not: ARAC_SONRASI_NOT }),
         });
         const cevap = sanitizeForWhatsApp(r.finalText);
         return {

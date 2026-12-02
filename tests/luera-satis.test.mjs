@@ -380,3 +380,19 @@ test('dert kataloğu: kurallarda kapsamlı katalog, teyitli özellikler bilgide,
     assert.equal(denetle(nail, 'Nail müşteriniz 3 hafta sonra dolguya gelsin diye hatırlatma gider, sıradaki randevu daveti de.').gecti, false);
     assert.equal(denetle(nail, 'Nail\'de işlem bitince sıradaki randevu daveti kendiliğinden gidiyor, randevudan önce de hatırlatma.').gecti, true);
 });
+
+import { ARAC_SONRASI_NOT, bosCevapMi } from '../supabase/functions/_shared/satis/satis.ts';
+
+test('boş cevap emniyeti: "Mesajınızı aldım", "Kaydı güncelledim" yeniden yazdırılır', () => {
+    assert.equal(bosCevapMi("Mesajınız bana ulaştı. Furkan Bey'le görüşmek için bugün ya da yarın hangi saat size uygun?"), true);
+    assert.equal(bosCevapMi("Mesajınızı aldım. Furkan Bey'le görüşme için size uygun gün ve saati yazabilirsiniz."), true);
+    assert.equal(bosCevapMi('Kaydı güncelledim. Görüşme için hangi gün ve saat uygun olur?'), true);
+    assert.equal(bosCevapMi(''), true);
+    assert.equal(bosCevapMi('Bu aramaları TimeFlow sizin yerinize otomatik yapıyor. Furkan Bey sizi arasın mı?'), false);
+    assert.equal(bosCevapMi("Bunu Furkan Bey'e ilettim, en kısa sürede size buradan dönecek."), false);
+    assert.equal(bosCevapMi('Anladım, her sabah 6 kişinin size sorması yorucu. TimeFlow\'da her personelin kendi uygulaması var; kendi gününü telefonundan görür, size sormaz. Furkan Bey\'le 10 dakikalık görüşmede hesabınızı birlikte açalım mı, hangi gün uygun?'), false);
+    assert.match(ARAC_SONRASI_NOT, /YAZMA/);
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /out: \{ ok: true, eksik, not: ARAC_SONRASI_NOT \}/);
+    assert.match(src, /bosCevapMi\(finalText\) && !duzeltildi/);
+});
