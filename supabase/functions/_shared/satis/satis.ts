@@ -494,13 +494,20 @@ export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Kişiye cevab�
  * (Işıl 2 Aralık "Mesajınız bana ulaştı", deneme "Not: …"). Aynı parça iki kez
  * yazıldıysa bir kez alınır; "Not:" öneki atılır.
  */
+/** Modelin iç işini anlatan cümleler (kişiye gitmemeli). */
+const IC_CUMLE = /yukar[ıi]da|cevab[ıi]m|ekleyecek|eklenecek|başka bir şey yok|kay[ıi]t|kayd|güncelle|not (ald|ett)|tamamlad|bilgileri(nizi)? (ald|kaydett)/i;
+
 export function turMetni(parcalar: string[]): string {
     const temiz: string[] = [];
     for (const p of parcalar) {
         const t = String(p ?? '').trim().replace(/^not:\s*/i, '');
         if (!t) continue;
-        // Modelin iç notlara verdiği cevap ("Cevabım yukarıda.") kişiye gitmez.
-        if (temiz.length > 0 && t.length < 60 && /yukar[ıi]da|cevab[ıi]m|ekleyecek|eklenecek|başka bir şey yok/i.test(t)) continue;
+        // Araçtan sonra gelen ek parça: iç işini anlatıyorsa ("Kaydı tamamladım.",
+        // "Cevabım yukarıda.") ya da kısa ve soru değilse kişiye gitmez.
+        if (temiz.length > 0) {
+            if (IC_CUMLE.test(t) && t.length < 120) continue;
+            if (t.length < 60 && !t.includes('?')) continue;
+        }
         if (temiz.some((x) => x === t || x.includes(t))) continue;
         temiz.push(t);
     }
@@ -511,7 +518,7 @@ export function turMetni(parcalar: string[]): string {
 export function bosCevapMi(metin: string): boolean {
     const t = String(metin ?? '').toLocaleLowerCase('tr-TR').trim();
     if (!t) return true;
-    if (/kayd[ıi] güncelle|kaydettim|kaydedildi|bilgileri(nizi)? (kaydett|not ett)|not aldım/.test(t)) return true;
+    if (/kayd[ıi] (güncelle|tamamla)|kaydettim|kaydedildi|bilgileri(nizi)? (kaydett|not ett)|not aldım|cevab[ıi]m yukar[ıi]da/.test(t) && t.length < 120) return true;
     if (/^(mesaj[ıi]n[ıi]z[ıi]? (ald[ıi]m|bana ula[şs]t[ıi])|anlad[ıi]m)[.!]?/.test(t) && t.length < 180) return true;
     return false;
 }

@@ -420,3 +420,15 @@ test('tur metni: "Cevabım yukarıda." gibi iç cümleler atılır', () => {
     const p = SENARYOLAR.find((s) => s.ad === 'personel_soru_soruyor');
     assert.equal(denetle(p, 'Her personelin kendi uygulaması var, size soru sormuyor.').gecti, true);
 });
+
+test('tur metni: araç sonrası kısa ekler atılır, soru eki kalır', () => {
+    const asil = "Her sabah tek tek soruyorlar, 6 kişilik ekipte bu epey yorucu olur. TimeFlow'da her personelin kendi uygulaması var. Bugün ya da yarın hangi saat size uygun?";
+    assert.equal(turMetni([asil, 'Kaydı tamamladım.']), asil);
+    assert.equal(turMetni([asil, 'Not aldım.']), asil);
+    assert.equal(turMetni([asil, 'Tamam.']), asil);
+    assert.equal(turMetni([asil, 'Bilgilerinizi kaydettim, teşekkürler.']), asil);
+    assert.equal(turMetni([asil, 'Salonunuzun adı nedir?']), `${asil}\n\nSalonunuzun adı nedir?`);
+    assert.equal(bosCevapMi('Kaydı tamamladım.'), true);
+    // Tek parçalı uzun, gerçek cevap etkilenmez
+    assert.equal(turMetni([asil]), asil);
+});
