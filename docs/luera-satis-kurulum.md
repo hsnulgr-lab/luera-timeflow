@@ -77,6 +77,25 @@ Bana söyle: cevaplar nasıl, bildirim geldi mi. Konuşmayı birlikte okuyup üs
 - Model: Sonnet 5.5, efor düşük. Anahtar: `SATIS_ANTHROPIC_API_KEY` (yoksa ortak `ANTHROPIC_API_KEY`). Günlük tavan 3 $ (`SATIS_GUNLUK_USD` ile değişir);
   tavan dolarsa bot "Furkan Bey dönecek" der ve sana bildirir.
 
+## Sonradan eklenenler (göç 147–149)
+Göçler sırayla: `147_luera_satis_alanlar.sql`, `148_luera_satis_gorusme.sql`, `149_luera_satis_takip.sql`
+(her biri yukarıdaki göç komutuyla, dosya adı değiştirilerek).
+
+**Bildirimler (ntfy):** Yeni konuşma (sessiz) · Sıcak aday (2+ bilgi, bir kez, dokununca arar) ·
+Görüşme ayarlandı (+ 15 dk önce hatırlatma) · Sizinle konuşmak istiyor / devirler.
+
+**Takip zamanlayıcısı (VPS 1, 10 dk'da bir):** `/root/luera-satis-takip.sh` → `POST luera-satis {"islem":"takip"}`,
+log `/var/log/luera-satis-takip.log`. Cevapsız kalana tek, derde dayalı mesaj: son mesajından 16–23,5 saat
+sonra, 10:00–19:00; sabah susana aynı gün ≥4 saat. Kurulum 2026-12-03'te yapıldı (betik root'ta, 700;
+webhook anahtarı Mac'teki `~/.luera-satis-webhook` dosyasından yazıldı; crontab yedeği `/root/crontab.yedek.*`).
+Takibi durdurmak: crontab'dan `luera-satis-takip` satırını sil.
+
+**Deneme (model cevaplarını görmek, ~25 sent, hiçbir şey göndermez/yazmaz):**
+```bash
+curl -s -X POST "https://supabase.timeflow.lueratech.com/functions/v1/luera-satis?s=$(cat ~/.luera-satis-webhook)" -H 'Content-Type: application/json' -d '{"islem":"deneme"}'
+```
+Senaryolar: `supabase/functions/_shared/satis/denemeler.ts` (Işıl'ın gerçek konuşması + 4 durum).
+
 ## Adaylara bakmak
 Studio → SQL:
 ```sql
