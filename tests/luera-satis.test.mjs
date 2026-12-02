@@ -448,3 +448,13 @@ test('ürün dili (2026-12-03): "akıllı asistan", hatırlatma "otomatik gönde
         '[Sektör: lazer]', '[Sektör: nail]', '[Sektör: cilt bakımı]']) assert.ok(KURALLAR.includes(k), k);
     assert.match(takipMesaji({ telefon: '1', dert: 'telefon susmuyor' }), /akıllı asistanı/);
 });
+
+test('tur metni: asıl cevap soruyla bitiyorsa sonraki sorusuz ek atılır', () => {
+    const asil = "Gelmeyen müşteri o saati boşa yakıyor. TimeFlow hatırlatmayı otomatik gönderir.\n\nİkisini de Furkan Bey'le birlikte kurabiliriz. Bugün ya da yarın hangi saat size uygun?";
+    assert.equal(turMetni([asil, "Tamam, görüşme saatini söylediğinizde Furkan Bey'e not ederim."]), asil);
+    assert.equal(turMetni([asil, 'Bu arada salonunuzun adı nedir?']), `${asil}\n\nBu arada salonunuzun adı nedir?`);
+    // Asıl cevap soruyla bitmiyorsa uzun gerçek ek korunur
+    const soru_yok = 'Bu aramaları TimeFlow sizin yerinize otomatik yapıyor.';
+    const ek = "Furkan Bey'le 10 dakikalık bir görüşmede hesabınızı birlikte açalım, ilk hatırlatmayı kendi telefonunuzda görün.";
+    assert.equal(turMetni([soru_yok, ek]), `${soru_yok}\n\n${ek}`);
+});

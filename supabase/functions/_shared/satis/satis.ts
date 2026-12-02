@@ -495,7 +495,7 @@ export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Kişiye cevab�
  * yazıldıysa bir kez alınır; "Not:" öneki atılır.
  */
 /** Modelin iç işini anlatan cümleler (kişiye gitmemeli). */
-const IC_CUMLE = /yukar[ıi]da|cevab[ıi]m|ekleyecek|eklenecek|başka bir şey yok|kay[ıi]t|kayd|güncelle|not (ald|ett)|tamamlad|bilgileri(nizi)? (ald|kaydett)/i;
+const IC_CUMLE = /yukar[ıi]da|cevab[ıi]m|ekleyecek|eklenecek|başka bir şey yok|kay[ıi]t|kayd|güncelle|not (ald|ett|eder)|tamamlad|bilgileri(nizi)? (ald|kaydett)|furkan bey'e (iletirim|not)/i;
 
 export function turMetni(parcalar: string[]): string {
     const temiz: string[] = [];
@@ -505,8 +505,11 @@ export function turMetni(parcalar: string[]): string {
         // Araçtan sonra gelen ek parça: iç işini anlatıyorsa ("Kaydı tamamladım.",
         // "Cevabım yukarıda.") ya da kısa ve soru değilse kişiye gitmez.
         if (temiz.length > 0) {
-            if (IC_CUMLE.test(t) && t.length < 120) continue;
+            if (IC_CUMLE.test(t) && t.length < 160) continue;
             if (t.length < 60 && !t.includes('?')) continue;
+            // Asıl cevap zaten soruyla bitiyorsa sonradan gelen, soru içermeyen
+            // ek iç nottur ("Tamam, görüşme saatini söylediğinizde Furkan Bey'e not ederim.").
+            if (temiz[temiz.length - 1].trim().endsWith('?') && !t.includes('?')) continue;
         }
         if (temiz.some((x) => x === t || x.includes(t))) continue;
         temiz.push(t);
