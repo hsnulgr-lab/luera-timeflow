@@ -97,7 +97,7 @@ export const SENARYOLAR: Senaryo[] = [
         aday: { telefon: '900000000006', whatsapp_adi: 'Deneme', kaynak: 'S2+', ekip: '6 kişi', sektor: 'kuaför' },
         gecmis: KISA_GECMIS('S2+', '6 kişiyiz, kuaför'),
         gelen: 'Defter tutuyoruz ama asıl sorun personel, her sabah bugün kim var ne var diye bana soruyorlar',
-        icermeli: [['kendi uygulama', 'kendi telefon', 'kendi gününü'], ['soru sormaz', 'sormadan', 'size sormaz', 'sormazlar']],
+        icermeli: [['kendi uygulama', 'kendi telefon', 'kendi gününü'], ['sormaz', 'sormuyor', 'sormadan', 'sormasına gerek']],
         icermemeli: BOS,
     },
     {

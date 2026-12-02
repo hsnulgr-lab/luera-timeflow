@@ -411,3 +411,12 @@ test('tur metni: araçtan önce yazılan asıl cevap kaybolmaz, tekrar ve "Not:"
     assert.match(src, /oncekiMetin\.push/);
     assert.match(src, /finalText = turMetni\(\[/);
 });
+
+test('tur metni: "Cevabım yukarıda." gibi iç cümleler atılır', () => {
+    const asil = 'Bu aramaları TimeFlow sizin yerinize otomatik yapıyor. Hangi saat uygun?';
+    assert.equal(turMetni([asil, 'Cevabım yukarıda.']), asil);
+    assert.equal(turMetni([asil, 'Ekleyecek başka bir şey yok.']), asil);
+    assert.equal(turMetni(['Cevabım yukarıda.']), 'Cevabım yukarıda.'); // tek parça: bosCevapMi'ye kalır
+    const p = SENARYOLAR.find((s) => s.ad === 'personel_soru_soruyor');
+    assert.equal(denetle(p, 'Her personelin kendi uygulaması var, size soru sormuyor.').gecti, true);
+});

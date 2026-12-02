@@ -499,6 +499,8 @@ export function turMetni(parcalar: string[]): string {
     for (const p of parcalar) {
         const t = String(p ?? '').trim().replace(/^not:\s*/i, '');
         if (!t) continue;
+        // Modelin iç notlara verdiği cevap ("Cevabım yukarıda.") kişiye gitmez.
+        if (temiz.length > 0 && t.length < 60 && /yukar[ıi]da|cevab[ıi]m|ekleyecek|eklenecek|başka bir şey yok/i.test(t)) continue;
         if (temiz.some((x) => x === t || x.includes(t))) continue;
         temiz.push(t);
     }
