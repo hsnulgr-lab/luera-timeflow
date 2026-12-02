@@ -396,3 +396,18 @@ test('boş cevap emniyeti: "Mesajınızı aldım", "Kaydı güncelledim" yeniden
     assert.match(src, /out: \{ ok: true, eksik, not: ARAC_SONRASI_NOT \}/);
     assert.match(src, /bosCevapMi\(finalText\) && !duzeltildi/);
 });
+
+import { turMetni } from '../supabase/functions/_shared/satis/satis.ts';
+
+test('tur metni: araçtan önce yazılan asıl cevap kaybolmaz, tekrar ve "Not:" atılır', () => {
+    const asil = 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor.';
+    assert.equal(turMetni([asil, "Not: Furkan Bey'in görüşme saatleri her gün 10:00-22:00 arası. Size hangi saat uygun olur?"]),
+        `${asil}\n\nFurkan Bey'in görüşme saatleri her gün 10:00-22:00 arası. Size hangi saat uygun olur?`);
+    assert.equal(turMetni([asil, asil]), asil);
+    assert.equal(turMetni(['', asil, '  ']), asil);
+    assert.equal(turMetni([]), '');
+    assert.equal(bosCevapMi(turMetni([asil, 'Mesajınızı aldım.'])), false);
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /oncekiMetin\.push/);
+    assert.match(src, /finalText = turMetni\(\[/);
+});

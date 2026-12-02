@@ -8,7 +8,7 @@ import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
+    istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -656,6 +656,8 @@ async function modelDongusu(o: {
     let finalText = '';
     let error: string | null = null;
     let duzeltildi = false;
+    /** Araç çağrısıyla aynı adımda yazılan metinler (asıl cevap çoğu zaman burada). */
+    let oncekiMetin: string[] = [];
     try {
         while (calls < MAX_CALLS) {
             const remaining = deadline - Date.now();
@@ -681,6 +683,7 @@ async function modelDongusu(o: {
             });
 
             if (resp.stop_reason === 'tool_use') {
+                oncekiMetin.push(...(resp.content as AnyMsg[]).filter((b) => b.type === 'text').map((b) => String(b.text ?? '')));
                 const results: unknown[] = [];
                 for (const block of resp.content as AnyMsg[]) {
                     if (block.type !== 'tool_use') continue;
@@ -700,14 +703,17 @@ async function modelDongusu(o: {
             }
             if (resp.stop_reason === 'pause_turn') continue;
             if (resp.stop_reason === 'refusal') { error = 'refusal'; break; }
-            finalText = (resp.content as AnyMsg[])
-                .filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n').trim();
+            finalText = turMetni([
+                ...oncekiMetin,
+                ...(resp.content as AnyMsg[]).filter((b) => b.type === 'text').map((b) => String(b.text ?? '')),
+            ]);
             // Emniyet: "Mesajınızı aldım" / "Kaydı güncelledim" gibi boş cevap
             // gönderilmez; model bir kez düzgün cevap yazmaya zorlanır.
             if (bosCevapMi(finalText) && !duzeltildi && calls < MAX_CALLS && deadline - Date.now() > 8000) {
                 duzeltildi = true;
                 messages.push({ role: 'user', content: BOS_CEVAP_NOTU });
                 finalText = '';
+                oncekiMetin = [];
                 continue;
             }
             break;

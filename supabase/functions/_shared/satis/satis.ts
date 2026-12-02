@@ -485,7 +485,25 @@ export function istanbulSaati(d = new Date()): string {
  * güncelledim", "Mesajınızı aldım" deyip geçiyordu (Işıl 2 Aralık + deneme
  * 2026-12-03). Araç sonucu modele bunu hatırlatır.
  */
-export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Şimdi kişinin SON mesajına cevabını yaz: derdine özel çözüm (katalog) + tek adım. "Kaydettim", "kaydı güncelledim", "mesajınızı aldım" gibi cümleler YAZMA.';
+export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Kişiye cevabını bu araçtan ÖNCE yazdıysan TEKRAR ETME: yalnız eksikse tek bir soru ekle, eksik değilse hiçbir şey yazma. Henüz yazmadıysan şimdi yaz: derdine özel çözüm (katalog) + tek adım. "Kaydettim", "kaydı güncelledim", "mesajınızı aldım", "Not:" gibi ifadeler YAZMA.';
+
+/**
+ * Bir turdaki metin parçalarını birleştirir: model asıl cevabı araç
+ * çağrısıyla aynı adımda yazıp, araçtan sonra yalnız kısa bir ek yazabiliyor;
+ * eskiden yalnız son parça gönderiliyordu ve asıl cevap kayboluyordu
+ * (Işıl 2 Aralık "Mesajınız bana ulaştı", deneme "Not: …"). Aynı parça iki kez
+ * yazıldıysa bir kez alınır; "Not:" öneki atılır.
+ */
+export function turMetni(parcalar: string[]): string {
+    const temiz: string[] = [];
+    for (const p of parcalar) {
+        const t = String(p ?? '').trim().replace(/^not:\s*/i, '');
+        if (!t) continue;
+        if (temiz.some((x) => x === t || x.includes(t))) continue;
+        temiz.push(t);
+    }
+    return temiz.join('\n\n');
+}
 
 /** İçi boş / iç işi sızdıran cevap: gönderilmeden bir kez yeniden yazdırılır. */
 export function bosCevapMi(metin: string): boolean {
