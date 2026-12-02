@@ -39,7 +39,7 @@ test('olmayanlar ayrı listede, var olanlar listesinde geçmiyor', () => {
     const yok = BILGI.split('## Olmayanlar')[1].split('## Paketler')[0];
     for (const k of ['Android uygulaması', 'SMS', 'Kapora', 'Şube', 'takvim bağlantısı', 'Ücretsiz paket', 'Instagram DM']) assert.ok(yok.includes(k), k);
     assert.doesNotMatch(var_, /kapora|SMS|Android uygulaması|Google \/ Apple takvim/i);
-    assert.match(var_, /Dijital sekreter/);
+    assert.match(var_, /Akıllı asistan/);
     assert.match(yok, /TARİH VERME/);
 });
 
@@ -342,7 +342,7 @@ test('takip: tek, 16–23,5 saat, gündüz, bot son sözü söylemiş, Furkan ya
 
 test('takip mesajı derde dayalı', () => {
     assert.match(dertCozumu(ISIL), /Hatırlatma aramalarını elle yaptığınızı/);
-    assert.match(dertCozumu({ telefon: '1', dert: 'telefon susmuyor' }), /Dijital sekreter/);
+    assert.match(dertCozumu({ telefon: '1', dert: 'telefon susmuyor' }), /akıllı asistanı/);
     assert.match(dertCozumu({ telefon: '1', dert: 'paket seans takibi' }), /seans kendiliğinden düşüyor/);
     assert.match(dertCozumu({ telefon: '1', kullandigi: 'defter' }), /defterde tuttuğunuzu/);
     assert.match(dertCozumu({ telefon: '1' }), /1 gün ve 2 saat önce/);
@@ -431,4 +431,20 @@ test('tur metni: araç sonrası kısa ekler atılır, soru eki kalır', () => {
     assert.equal(bosCevapMi('Kaydı tamamladım.'), true);
     // Tek parçalı uzun, gerçek cevap etkilenmez
     assert.equal(turMetni([asil]), asil);
+});
+
+test('ürün dili (2026-12-03): "akıllı asistan", hatırlatma "otomatik gönderir", onaylı örnekler', () => {
+    const urun = KURALLAR + BILGI;
+    // "dijital sekreter" yalnız yasak olarak anılır
+    for (const m of urun.matchAll(/dijital sekreter/gi)) {
+        const cevre = urun.slice(Math.max(0, m.index - 80), m.index + 60);
+        assert.match(cevre, /KULLANMA|deme/, cevre);
+    }
+    assert.doesNotMatch(urun, /hatırlatma (kendiliğinden|otomatik) gider/);
+    assert.match(KURALLAR, /TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir/);
+    assert.match(KURALLAR, /ONAYLI ÖRNEK CEVAPLAR/);
+    for (const k of ['[Elle hatırlatma araması]', '[Gelmeyen müşteri]', '[İşlem sırasında telefon]', '[Gece mesajı]', '[Defter]', '[Paket seans]',
+        '[Başka program]', '[Personel numara götürüyor]', '[Bilgisayardan anlamam]', '[Personel sürekli soruyor]', '[Boya formülü]', '[Kasa]',
+        '[Sektör: lazer]', '[Sektör: nail]', '[Sektör: cilt bakımı]']) assert.ok(KURALLAR.includes(k), k);
+    assert.match(takipMesaji({ telefon: '1', dert: 'telefon susmuyor' }), /akıllı asistanı/);
 });

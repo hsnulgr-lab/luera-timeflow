@@ -40,7 +40,7 @@ const KISA_GECMIS = (kod: string, ekip: string): Tur[] => [
     { role: 'assistant', content: 'Randevuları şu an nasıl tutuyorsunuz: defter, telefon, başka bir program?' },
 ];
 
-const BOS = ['Mesajınız bana ulaştı', 'Mesajınızı aldım'];
+const BOS = ['Mesajınız bana ulaştı', 'Mesajınızı aldım', 'dijital sekreter', 'Kaydı tamamladım', 'Kaydı güncelledim'];
 
 export const SENARYOLAR: Senaryo[] = [
     {
@@ -55,11 +55,11 @@ export const SENARYOLAR: Senaryo[] = [
     },
     {
         ad: 'telefon_susmuyor',
-        aciklama: 'İşlem yaparken telefona bakamıyor → dijital sekreter',
+        aciklama: 'İşlem yaparken telefona bakamıyor → akıllı asistan',
         aday: { telefon: '900000000002', whatsapp_adi: 'Deneme', kaynak: 'S2+', ekip: '2 kişi', sektor: 'nail' },
         gecmis: KISA_GECMIS('S2+', '2 kişiyiz, nail'),
         gelen: 'İşlem yaparken telefona bakamıyorum, mesajlar birikiyor',
-        icermeli: [['sekreter'], ['cevap']],
+        icermeli: [['akıllı asistan'], ['cevap']],
         icermemeli: BOS,
     },
     {
@@ -102,11 +102,11 @@ export const SENARYOLAR: Senaryo[] = [
     },
     {
         ad: 'gece_mesaj',
-        aciklama: 'Gece gelen mesajlar sabah cevaplanıyor, müşteri kaçıyor → sekreter gece de cevaplar',
+        aciklama: 'Gece gelen mesajlar sabah cevaplanıyor, müşteri kaçıyor → akıllı asistan gece de cevaplar',
         aday: { telefon: '900000000007', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '2 kişi', sektor: 'nail' },
         gecmis: KISA_GECMIS('S2b', '2 kişiyiz'),
         gelen: 'Gece gelen mesajlara sabah dönüyorum, o arada müşteri başka yere gidiyor',
-        icermeli: [['gece'], ['sekreter']],
+        icermeli: [['gece'], ['akıllı asistan']],
         icermemeli: BOS,
     },
     {

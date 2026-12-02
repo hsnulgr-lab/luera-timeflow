@@ -376,18 +376,18 @@ export function dertCozumu(a: Aday): string {
         return 'Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. TimeFlow bu aramaları sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor: randevudan 1 gün ve 2 saat önce. Müşteri Evet/Hayır yazıyor; gelmeyecekse saat önceden boşalıyor.';
     }
     if (/gelmeyen|iptal|boş saat|bos saat/.test(t)) {
-        return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan hatırlatıyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
+        return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow hatırlatmayı randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik gönderiyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
     }
     if (/telefon|mesaj|yetiş|yetis|susm/.test(t)) {
-        return 'Mesajlara yetişmekte zorlandığınızı söylemiştiniz. Dijital sekreter WhatsApp mesajlarına gece de cevap veriyor: boş saati bulup randevuyu takvime yazıyor. Her pakette var, ek ücret yok.';
+        return 'Mesajlara yetişmekte zorlandığınızı söylemiştiniz. TimeFlow\'un akıllı asistanı WhatsApp mesajlarına gece de cevap veriyor: boş saati bulup randevuyu takvime yazıyor. Her pakette var, ek ücret yok.';
     }
     if (/paket|seans/.test(t)) {
         return 'Paket seans takibinden bahsetmiştiniz. TimeFlow\'da paketli işlemde seans kendiliğinden düşüyor; randevuda kalan seans görünüyor.';
     }
     if (/defter|kafam|not al/.test(t)) {
-        return 'Randevuları defterde tuttuğunuzu söylemiştiniz. Defter hatırlatma göndermiyor; TimeFlow\'da randevu takvime düşüyor, hatırlatma sizin WhatsApp numaranızdan kendiliğinden gidiyor.';
+        return 'Randevuları defterde tuttuğunuzu söylemiştiniz. Defter hatırlatma göndermiyor; TimeFlow\'da randevu takvime düşüyor, TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderiyor.';
     }
-    return 'TimeFlow randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, gelmeyecekse saat önceden boşalıyor.';
+    return 'TimeFlow hatırlatmayı randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik gönderiyor; müşteri Evet/Hayır yazıyor, gelmeyecekse saat önceden boşalıyor.';
 }
 
 /** Takip mesajının kendisi: kısa, derde dayalı, tek davet. */
