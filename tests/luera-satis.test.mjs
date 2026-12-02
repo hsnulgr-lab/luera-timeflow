@@ -366,3 +366,17 @@ test('çift mesaj: model düşünürken yeni mesaj gelirse cevap atılır; bekle
     assert.match(src, /if \(payload\?\.islem === 'takip'\)/);
     assert.match(src, /if \(payload\?\.islem === 'deneme'\)/);
 });
+
+test('dert kataloğu: kurallarda kapsamlı katalog, teyitli özellikler bilgide, senaryolar', () => {
+    for (const k of ['Randevu ve zaman', 'Ekip', 'Para', 'Müşteri', 'Çekinceler', 'Sektöre göre açı']) assert.ok(KURALLAR.includes(k), k);
+    assert.match(KURALLAR, /derdi kişinin KENDİ kelimeleriyle kısaca geri yansıt/);
+    assert.match(KURALLAR, /Katalogda olmayan bir çözüm UYDURMA/);
+    assert.match(KURALLAR, /Nail → [^\n]*Hafta sayısı VERME/);
+    assert.match(BILGI, /Bekleme listesi: saat boşalınca listede bekleyen müşteriye kendiliğinden teklif edilir/);
+    assert.match(BILGI, /Sıradaki randevu daveti: [^\n]*Her salonda açık/);
+    assert.match(BILGI, /Personel raporları \(Ekip ve İşletme\)/);
+    assert.ok(SENARYOLAR.length >= 11);
+    const nail = SENARYOLAR.find((s) => s.ad === 'nail_sektor');
+    assert.equal(denetle(nail, 'Nail müşteriniz 3 hafta sonra dolguya gelsin diye hatırlatma gider, sıradaki randevu daveti de.').gecti, false);
+    assert.equal(denetle(nail, 'Nail\'de işlem bitince sıradaki randevu daveti kendiliğinden gidiyor, randevudan önce de hatırlatma.').gecti, true);
+});
