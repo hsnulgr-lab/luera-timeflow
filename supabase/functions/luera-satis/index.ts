@@ -5,8 +5,9 @@ import { normalizePhone } from '../_shared/phone.ts';
 import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking/intent.ts';
 import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
 import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
+import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
-    adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
+    adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
@@ -41,7 +42,8 @@ const json = (body: unknown, status = 200) =>
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-const DEBOUNCE_MS = 3000;
+/** Art arda yazılanları tek tur saymak için bekleme (Işıl: iki mesaj 5 sn arayla, 2026-12-02). */
+const DEBOUNCE_MS = 6000;
 const LEASE_SEC = 90;
 const RUN_BUDGET_MS = 45_000;
 const MAX_CALLS = 4;
@@ -158,6 +160,10 @@ Deno.serve(async (req: Request) => {
     if (req.method === 'GET') return kurulum(admin, a, secret);
 
     const payload = await req.json().catch(() => ({}));
+    // Zamanlayıcı (VPS cron, 10 dk'da bir): cevapsız kalana tek takip mesajı.
+    if (payload?.islem === 'takip') return json(await takipTuru(admin, a));
+    // Deneme: senaryoları modele yeniden oynatır, hiçbir şey yazmaz/göndermez.
+    if (payload?.islem === 'deneme') return json(await denemeTuru(admin));
     const instance: string = payload.instance || payload.data?.instance || '';
     if (instance !== a.instance) return json({ skipped: 'başka instance' });
 
@@ -249,6 +255,14 @@ Deno.serve(async (req: Request) => {
     }
     await admin.from('satis_adaylari').update(yama).eq('telefon', telefon);
 
+    // Reklamdan biri ilk kez yazdı → Furkan'a sessiz bildirim (yalnız ilk mesajda).
+    const { count: gelenSayisi } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
+        .eq('telefon', telefon).eq('yon', 'in');
+    if ((gelenSayisi ?? 0) === 1) {
+        const { data: yeniAday } = await admin.from('satis_adaylari').select('telefon, whatsapp_adi, kaynak').eq('telefon', telefon).maybeSingle();
+        bildir(admin, yeniKonusmaBildirimi((yeniAday ?? { telefon }) as Aday, metin)).catch(() => {});
+    }
+
     okunduYaziyor(a, remoteJid, msgId, telefon);
 
     const is = isle(admin, a, telefon).catch((e) => console.error('luera-satis işle', e));
@@ -304,30 +318,38 @@ async function isle(admin: Admin, a: Ayarlar, telefon: string): Promise<void> {
     if (!aldik) return;
 
     try {
-        // Tur sürerken yeni mesaj geldiyse onu da cevapla (en çok 3 tur).
-        for (let i = 0; i < 3; i++) {
+        // Tur sürerken yeni mesaj geldiyse: cevap gönderilmeden atılır ve
+        // eskilerle birlikte yeniden düşünülür (çift mesaj olmasın). Son turda
+        // her hâlükârda gönderilir (sonsuz bekleme olmasın).
+        const ENCOK = 4;
+        for (let i = 0; i < ENCOK; i++) {
             const { data: bekleyen } = await admin.from('satis_mesajlar')
                 .select('id, metin').eq('telefon', telefon).eq('yon', 'in').is('islendi_at', null)
                 .order('id', { ascending: true }).limit(20);
             if (!bekleyen || bekleyen.length === 0) break;
             const ids = bekleyen.map((r: { id: number }) => r.id);
-            await tur(admin, a, telefon, gelenMetni(bekleyen));
-            await admin.from('satis_mesajlar').update({ islendi_at: nowIso() }).in('id', ids);
-            if (i < 2) await sleep(500);
+            const bitti = await tur(admin, a, telefon, gelenMetni(bekleyen), Math.max(...ids), i === ENCOK - 1);
+            if (bitti) await admin.from('satis_mesajlar').update({ islendi_at: nowIso() }).in('id', ids);
+            if (i < ENCOK - 1) await sleep(bitti ? 500 : 2500);
         }
     } finally {
         await admin.from('satis_adaylari').update({ kilit_bitis: null }).eq('telefon', telefon);
     }
 }
 
-async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Promise<void> {
+/**
+ * Bir tur. Döner: true = bu mesajlar işlendi (cevap gitti ya da bilerek
+ * susuldu); false = model düşünürken kişi yeni mesaj yazdı, cevap ATILDI,
+ * mesajlar yenisiyle birlikte yeniden işlenecek.
+ */
+async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, sonId = 0, zorla = true): Promise<boolean> {
     const t0 = Date.now();
     const { data: row } = await admin.from('satis_adaylari').select('*').eq('telefon', telefon).maybeSingle();
-    if (!row) return;
+    if (!row) return true;
     let aday = row as Aday & { gecmis_json: string; sessiz_bitis: string | null; tur: number; maliyet_usd: number };
 
     // Furkan devraldıysa sus (mesaj yine kayıtlı; o WhatsApp'tan görüyor).
-    if (aday.sessiz_bitis && Date.parse(aday.sessiz_bitis) > Date.now()) return;
+    if (aday.sessiz_bitis && Date.parse(aday.sessiz_bitis) > Date.now()) return true;
 
     let gecmis: Tur[] = [];
     try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
@@ -352,7 +374,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
         // Sessizce düşürme: Furkan bilsin (devret 6 saatte bir bildirir).
         await devret(admin, aday, 'diger', 'Bu kişi bir saatte çok fazla mesaj yazdı, bot durdu. Konuşmaya bakın.');
         await turKaydi({ hata: 'taskin' });
-        return;
+        return true;
     }
 
     // Döngü sigortası: karşıdaki de bir botsa (ör. bir salonun WhatsApp
@@ -363,7 +385,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
     if ((sonCevap ?? 0) >= DONGU_SINIRI) {
         await devret(admin, aday, 'diger', 'Bot 10 dakikada 15 cevap verdi, durdu (karşıdaki de bot olabilir). Konuşmaya bakın.');
         await turKaydi({ hata: 'dongu' });
-        return;
+        return true;
     }
 
     // Günlük harcama tavanı.
@@ -378,7 +400,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
         await gecmisYaz(YEDEK_CEVAP);
         await devret(admin, aday, 'diger', gunluk >= tavan ? 'Günlük bot bütçesi doldu, cevap bekliyor.' : 'Bot anahtarı yok, cevap bekliyor.');
         await turKaydi({ hata: gunluk >= tavan ? 'butce' : 'anahtar_yok' });
-        return;
+        return true;
     }
 
     // Meta'nın otomatik karşılaması (son 3 gün): model aynı soruyu tekrar sormasın.
@@ -411,70 +433,28 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
         }
     }
 
-    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
-    let calls = 0;
-    let finalText = '';
-    let error: string | null = null;
-    const deadline = t0 + RUN_BUDGET_MS;
-
-    try {
-        while (calls < MAX_CALLS) {
-            const remaining = deadline - Date.now();
-            if (remaining < 4000) { error = 'deadline'; break; }
-            const resp: AnyMsg = await client.beta.messages.create({
-                model,
-                max_tokens: MAX_TOKENS,
-                betas: ['thinking-binding-controls-2026-08-01'],
-                thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
-                output_config: { effort },
-                system,
-                tools: ARACLAR,
-                messages,
-            } as never, { timeout: remaining });
-            calls++;
-            usage.input += resp.usage?.input_tokens ?? 0;
-            usage.output += resp.usage?.output_tokens ?? 0;
-            usage.cacheRead += resp.usage?.cache_read_input_tokens ?? 0;
-            usage.cacheWrite += resp.usage?.cache_creation_input_tokens ?? 0;
-            messages.push({
-                role: 'assistant',
-                content: (resp.content as AnyMsg[]).filter((b) => !(b.type === 'text' && !String(b.text ?? '').trim())),
-            });
-
-            if (resp.stop_reason === 'tool_use') {
-                const results: unknown[] = [];
-                for (const block of resp.content as AnyMsg[]) {
-                    if (block.type !== 'tool_use') continue;
-                    let out: unknown;
-                    try {
-                        const r = await arac(admin, aday, String(block.name), (block.input ?? {}) as Record<string, unknown>);
-                        aday = r.aday;
-                        out = r.out;
-                    } catch (e) {
-                        console.error('luera-satis araç', block.name, e);
-                        out = { ok: false };
-                    }
-                    results.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) });
-                }
-                messages.push({ role: 'user', content: results });
-                continue;
-            }
-            if (resp.stop_reason === 'pause_turn') continue;
-            if (resp.stop_reason === 'refusal') { error = 'refusal'; break; }
-            finalText = (resp.content as AnyMsg[])
-                .filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n').trim();
-            break;
-        }
-        if (calls >= MAX_CALLS && !finalText && !error) error = 'max_calls';
-    } catch (e) {
-        const status = e instanceof Anthropic.APIError ? (e as { status?: number }).status : undefined;
-        const credit = status === 400 && /credit balance/i.test(String((e as Error)?.message ?? ''));
-        error = e instanceof Anthropic.APIError ? (credit ? 'api_credit' : `api_${status ?? 'error'}`) : 'exception';
-        console.error('luera-satis model', e);
-    }
+    const sonuc = await modelDongusu({
+        client, model, effort, system, messages, deadline: t0 + RUN_BUDGET_MS,
+        aracFn: async (ad, girdi) => {
+            const r = await arac(admin, aday, ad, girdi);
+            aday = r.aday;
+            return r.out;
+        },
+    });
+    const { usage, calls, finalText, error } = sonuc;
 
     const maliyet = costUsd(model, usage);
     let cevap = sanitizeForWhatsApp(finalText);
+    // Model düşünürken kişi yeni bir şey yazdıysa bu cevabı gönderme: yeni
+    // mesajla birlikte yeniden düşünülsün (Işıl: 3 sn arayla iki cevap gitmişti).
+    if (!zorla && sonId) {
+        const { count: yeniGelen } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
+            .eq('telefon', telefon).eq('yon', 'in').is('islendi_at', null).gt('id', sonId);
+        if ((yeniGelen ?? 0) > 0) {
+            await turKaydi({ model, cagri: calls, maliyet_usd: maliyet, hata: 'yeni_mesaj_geldi' });
+            return false;
+        }
+    }
     if (!cevap) {
         cevap = YEDEK_CEVAP;
         await devret(admin, aday, 'diger', `Bot cevap üretemedi (${error ?? 'boş'}). Son mesaj: ${gelen.slice(0, 200)}`);
@@ -482,6 +462,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string): Pr
     await gonder(admin, a, telefon, cevap);
     await gecmisYaz(cevap, maliyet);
     await turKaydi({ model, cagri: calls, maliyet_usd: maliyet, hata: error });
+    return true;
 }
 
 // ── Araçlar ─────────────────────────────────────────────────────────────────
@@ -504,7 +485,15 @@ async function arac(
             if (h) await bildir(admin, h);
         };
         // Görüşme saati alındı → Furkan'a bir kez bildirim (belge §7) + 15 dk önce hatırlatma.
-        if (bildirimeHazir(yeni) && !aday.aday_bildirildi_at) {
+        const gorusmeBildirimi = bildirimeHazir(yeni) && !aday.aday_bildirildi_at;
+        // Sıcak aday (2+ bilgi) → görüşme vermeden susabilir; Furkan hemen bilsin.
+        // Aynı anda görüşme bildirimi gidiyorsa ayrıca gönderilmez (o zaten daha dolu).
+        if (sicakMi(yeni) && !aday.sicak_bildirildi_at) {
+            if (!gorusmeBildirimi) await bildir(admin, sicakBildirimi(yeni));
+            patch.sicak_bildirildi_at = nowIso();
+            yeni = { ...yeni, sicak_bildirildi_at: patch.sicak_bildirildi_at as string };
+        }
+        if (gorusmeBildirimi) {
             await bildir(admin, adayBildirimi(yeni));
             await hatirlat();
             patch.aday_bildirildi_at = nowIso();
@@ -595,4 +584,169 @@ async function kurulum(admin: Admin, a: Ayarlar, secret: string): Promise<Respon
     } catch {
         return metin(`QR alınamadı, sayfayı yenileyin. (durum: ${st} · ${whNot})`, 502);
     }
+}
+
+// ── Takip turu (POST ?s=… {"islem":"takip"}) ────────────────────────────────
+// Kullanıcı kararı 2026-12-03: botun sorusuna cevap vermeyen kişiye, son
+// mesajından 16–23,5 saat sonra (WhatsApp 24 saat penceresi), gündüz
+// 10:00–19:00, derdine dayalı TEK mesaj. Sabah susana (pencere geceye düşer)
+// aynı gün, en erken 4 saat sonra. Kurallar satis.ts/takipUygunMu.
+async function takipTuru(admin: Admin, a: Ayarlar): Promise<Record<string, number>> {
+    const simdi = Date.now();
+    const { data: adaylar } = await admin.from('satis_adaylari').select('*')
+        .is('takip_at', null).is('aranma_zamani', null)
+        .gte('son_mesaj_at', new Date(simdi - TAKIP_EN_GEC_MS).toISOString())
+        .lte('son_mesaj_at', new Date(simdi - TAKIP_AYNI_GUN_MS).toISOString())
+        .limit(50);
+    let gonderilen = 0;
+    let atlanan = 0;
+    for (const aday of (adaylar ?? []) as (Aday & { gecmis_json: string; sessiz_bitis: string | null })[]) {
+        const son = async (yon: string): Promise<number | null> => {
+            const { data } = await admin.from('satis_mesajlar').select('created_at')
+                .eq('telefon', aday.telefon).eq('yon', yon).order('id', { ascending: false }).limit(1).maybeSingle();
+            return data?.created_at ? Date.parse(data.created_at) : null;
+        };
+        const { count: furkan } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
+            .eq('telefon', aday.telefon).eq('yon', 'furkan');
+        const uygun = takipUygunMu({
+            aday, sonGelen: await son('in'), sonGiden: await son('out'), furkanYazdi: (furkan ?? 0) > 0, simdi,
+        });
+        if (!uygun) { atlanan++; continue; }
+        // Önce damga: iki zamanlayıcı aynı anda koşsa da tek mesaj gitsin.
+        const { data: kilit } = await admin.from('satis_adaylari').update({ takip_at: nowIso() })
+            .eq('telefon', aday.telefon).is('takip_at', null).select('telefon');
+        if (!kilit || kilit.length === 0) continue;
+        const metin = takipMesaji(aday);
+        await gonder(admin, a, aday.telefon, metin);
+        let gecmis: Tur[] = [];
+        try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
+        gecmis.push({ role: 'assistant', content: metin });
+        await admin.from('satis_adaylari').update({ gecmis_json: JSON.stringify(gecmisiDuzenle(gecmis, 40)), updated_at: nowIso() })
+            .eq('telefon', aday.telefon);
+        await admin.from('satis_turlar').insert({ telefon: aday.telefon, hata: 'takip' });
+        gonderilen++;
+    }
+    return { takip: gonderilen, atlanan };
+}
+
+// ── Model döngüsü (gerçek tur + deneme aynı yolu kullanır) ──────────────────
+interface DonguSonucu {
+    finalText: string;
+    error: string | null;
+    calls: number;
+    usage: { input: number; output: number; cacheRead: number; cacheWrite: number };
+    /** Çağrılan araçlar ve girdileri (deneme çıktısı için). */
+    araclar: { ad: string; girdi: Record<string, unknown> }[];
+}
+
+async function modelDongusu(o: {
+    client: Anthropic;
+    model: string;
+    effort: string;
+    system: unknown[];
+    // deno-lint-ignore no-explicit-any
+    messages: any[];
+    deadline: number;
+    aracFn: (ad: string, girdi: Record<string, unknown>) => Promise<unknown>;
+}): Promise<DonguSonucu> {
+    const { client, model, effort, system, messages, deadline } = o;
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+    const araclar: DonguSonucu['araclar'] = [];
+    let calls = 0;
+    let finalText = '';
+    let error: string | null = null;
+    try {
+        while (calls < MAX_CALLS) {
+            const remaining = deadline - Date.now();
+            if (remaining < 4000) { error = 'deadline'; break; }
+            const resp: AnyMsg = await client.beta.messages.create({
+                model,
+                max_tokens: MAX_TOKENS,
+                betas: ['thinking-binding-controls-2026-08-01'],
+                thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
+                output_config: { effort },
+                system,
+                tools: ARACLAR,
+                messages,
+            } as never, { timeout: remaining });
+            calls++;
+            usage.input += resp.usage?.input_tokens ?? 0;
+            usage.output += resp.usage?.output_tokens ?? 0;
+            usage.cacheRead += resp.usage?.cache_read_input_tokens ?? 0;
+            usage.cacheWrite += resp.usage?.cache_creation_input_tokens ?? 0;
+            messages.push({
+                role: 'assistant',
+                content: (resp.content as AnyMsg[]).filter((b) => !(b.type === 'text' && !String(b.text ?? '').trim())),
+            });
+
+            if (resp.stop_reason === 'tool_use') {
+                const results: unknown[] = [];
+                for (const block of resp.content as AnyMsg[]) {
+                    if (block.type !== 'tool_use') continue;
+                    const girdi = (block.input ?? {}) as Record<string, unknown>;
+                    araclar.push({ ad: String(block.name), girdi });
+                    let out: unknown;
+                    try {
+                        out = await o.aracFn(String(block.name), girdi);
+                    } catch (e) {
+                        console.error('luera-satis araç', block.name, e);
+                        out = { ok: false };
+                    }
+                    results.push({ type: 'tool_result', tool_use_id: block.id, content: JSON.stringify(out) });
+                }
+                messages.push({ role: 'user', content: results });
+                continue;
+            }
+            if (resp.stop_reason === 'pause_turn') continue;
+            if (resp.stop_reason === 'refusal') { error = 'refusal'; break; }
+            finalText = (resp.content as AnyMsg[])
+                .filter((b) => b.type === 'text').map((b) => String(b.text ?? '')).join('\n').trim();
+            break;
+        }
+        if (calls >= MAX_CALLS && !finalText && !error) error = 'max_calls';
+    } catch (e) {
+        const status = e instanceof Anthropic.APIError ? (e as { status?: number }).status : undefined;
+        const credit = status === 400 && /credit balance/i.test(String((e as Error)?.message ?? ''));
+        error = e instanceof Anthropic.APIError ? (credit ? 'api_credit' : `api_${status ?? 'error'}`) : 'exception';
+        console.error('luera-satis model', e);
+    }
+    return { finalText, error, calls, usage, araclar };
+}
+
+// ── Deneme (POST ?s=… {"islem":"deneme"}) ───────────────────────────────────
+// _shared/satis/denemeler.ts senaryolarını gerçek kurallar + bilgi bankasıyla
+// modele oynatır. Araçlar sahte (veritabanına yazmaz), mesaj gönderilmez.
+async function denemeTuru(admin: Admin): Promise<unknown> {
+    const apiKey = (await getSecret(admin, 'SATIS_ANTHROPIC_API_KEY')) || (await getSecret(admin, 'ANTHROPIC_API_KEY'));
+    if (!apiKey) return { hata: 'anahtar yok' };
+    const model = (await getSecret(admin, 'SATIS_MODEL')) || DEFAULT_MODEL;
+    const effort = (await getSecret(admin, 'SATIS_EFFORT')) || DEFAULT_EFFORT;
+    const client = new Anthropic({ apiKey, maxRetries: 1 });
+    const t0 = Date.now();
+    const sonuclar = await Promise.all(SENARYOLAR.map(async (sen) => {
+        const system = [
+            { type: 'text', text: KURALLAR },
+            { type: 'text', text: BILGI, cache_control: { type: 'ephemeral' } },
+            { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(sen.aday, istanbulSaati(), sen.karsilama ?? null)}` },
+        ];
+        const messages = [
+            ...gecmisiDuzenle([...sen.gecmis, { role: 'user', content: sen.gelen }], 30).map((t) => ({ role: t.role, content: t.content })),
+        ];
+        const r = await modelDongusu({
+            client, model, effort, system, messages, deadline: t0 + 55_000,
+            aracFn: async () => ({ ok: true, eksik: [] }),
+        });
+        const cevap = sanitizeForWhatsApp(r.finalText);
+        return {
+            ad: sen.ad, aciklama: sen.aciklama, gelen: sen.gelen,
+            ...denetle(sen, cevap),
+            cevap, araclar: r.araclar, hata: r.error, maliyet_usd: costUsd(model, r.usage),
+        };
+    }));
+    return {
+        model, sure_ms: Date.now() - t0,
+        gecen: sonuclar.filter((x) => x.gecti).length, toplam: sonuclar.length,
+        maliyet_usd: Math.round(sonuclar.reduce((t, x) => t + x.maliyet_usd, 0) * 1e5) / 1e5,
+        sonuclar,
+    };
 }

@@ -19,6 +19,8 @@ export interface Aday {
     onerilen_paket?: string | null;
     ozet?: string | null;
     gorusme_at?: string | null;
+    sicak_bildirildi_at?: string | null;
+    takip_at?: string | null;
     durum?: string | null;
     aday_bildirildi_at?: string | null;
     devir_bildirildi_at?: string | null;
@@ -278,6 +280,123 @@ export function adayBildirimi(a: Aday): Bildirim {
         priority: 4,
         tags: ['telephone_receiver'],
     };
+}
+
+/**
+ * Sıcak aday: salonu tanıyacak bilgilerden (sektör, çalışan sayısı, şu an ne
+ * kullandığı, dert) en az ikisi belli. Görüşme saati vermeden susabilir;
+ * Furkan sıcağı sıcağına arayabilsin (Işıl, 2 Aralık: 7 saat sonra fark edildi).
+ */
+export function sicakMi(a: Aday): boolean {
+    if (KAPALI.has(String(a.durum ?? ''))) return false;
+    const bilinen = [a.sektor, a.ekip, a.kullandigi, a.dert].filter((x) => x && String(x).trim()).length;
+    return bilinen >= 2;
+}
+
+export function sicakBildirimi(a: Aday): Bildirim {
+    return {
+        title: `Sıcak aday: ${gorunenAd(a)}`,
+        message: [...adayDokumu(a), '👉 Öneri: sıcakken hemen arayın'].join('\n'),
+        click: `tel:+${String(a.telefon).replace(/\D/g, '')}`,
+        priority: 4,
+        tags: ['fire'],
+    };
+}
+
+/** Reklamdan biri ilk kez yazdı: sessiz bildirim. */
+export function yeniKonusmaBildirimi(a: Aday, ilkMesaj: string): Bildirim {
+    return {
+        title: `Yeni konuşma: ${gorunenAd(a)}${a.kaynak ? ` · ${a.kaynak}` : ''}`,
+        message: [`💬 ${String(ilkMesaj ?? '').trim().slice(0, 200)}`, `📞 ${telefonYaz(a.telefon)}`].join('\n'),
+        click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
+        priority: 2,
+        tags: ['speech_balloon'],
+    };
+}
+
+// ── Takip (cevapsız kalana TEK mesaj) ────────────────────────────────────────
+// Kullanıcı kararı 2026-12-03: bot cevapsız kalan kişiye bir kez, derdine
+// dayalı yazar; sonra bir daha yazmaz. WhatsApp'ın 24 saatlik penceresi
+// içinde (kişinin son mesajından 16–23,5 saat sonra) ve gündüz 10:00–19:00.
+
+/** Takip mesajı gitmeyecek aşamalar. */
+const TAKIPSIZ = new Set(['gorusme', 'deneme', 'musteri', 'kayip', 'ilgisiz', 'salon_sahibi_degil', 'devredildi']);
+export const TAKIP_EN_ERKEN_MS = 16 * 3600_000;
+export const TAKIP_EN_GEC_MS = 23.5 * 3600_000;
+/** Ertesi gün penceresi gündüze denk gelmezse (sabah susan): aynı gün, en erken bu kadar sonra. */
+export const TAKIP_AYNI_GUN_MS = 4 * 3600_000;
+
+/** İstanbul saatiyle saat (0–23). */
+export function istanbulSaatKac(d = new Date()): number {
+    return Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', hour12: false }).format(d)) % 24;
+}
+
+export function takipUygunMu(o: {
+    aday: Aday & { sessiz_bitis?: string | null };
+    /** Kişinin son mesajı (ms). */
+    sonGelen: number | null;
+    /** Botun son mesajı (ms). */
+    sonGiden: number | null;
+    /** Furkan bu kişiye hiç elle yazdı mı. */
+    furkanYazdi: boolean;
+    simdi?: number;
+}): boolean {
+    const simdi = o.simdi ?? Date.now();
+    const a = o.aday;
+    if (a.takip_at) return false;
+    if (a.aranma_zamani) return false;
+    if (TAKIPSIZ.has(String(a.durum ?? ''))) return false;
+    if (o.furkanYazdi) return false;
+    if (a.sessiz_bitis && Date.parse(a.sessiz_bitis) > simdi) return false;
+    if (o.sonGelen == null || o.sonGiden == null) return false;
+    if (o.sonGiden <= o.sonGelen) return false; // son sözü kişi söylemiş: bot zaten cevaplıyor
+    const gecen = simdi - o.sonGelen;
+    if (gecen > TAKIP_EN_GEC_MS) return false;
+    const saat = istanbulSaatKac(new Date(simdi));
+    if (saat < 10 || saat >= 19) return false;
+    if (gecen >= TAKIP_EN_ERKEN_MS) return true;
+    // Sabah susan (ör. 10:03): 16–23,5 saat penceresi geceye düşer, hiç gitmezdi.
+    // O zaman aynı gün, en erken 4 saat sonra gönderilir.
+    return gecen >= TAKIP_AYNI_GUN_MS && !gunduzKesisir(o.sonGelen + TAKIP_EN_ERKEN_MS, o.sonGelen + TAKIP_EN_GEC_MS);
+}
+
+/** [bas, bit] aralığında İstanbul saatiyle 10:00–19:00'a düşen bir an var mı (30 dk adım). */
+export function gunduzKesisir(bas: number, bit: number): boolean {
+    for (let t = bas; t <= bit; t += 30 * 60_000) {
+        const h = istanbulSaatKac(new Date(t));
+        if (h >= 10 && h < 19) return true;
+    }
+    return false;
+}
+
+/** Kişinin derdine/bugünkü düzenine göre tek cümlelik çözüm. */
+export function dertCozumu(a: Aday): string {
+    const t = `${a.dert ?? ''} ${a.kullandigi ?? ''}`.toLocaleLowerCase('tr-TR');
+    if (/ar[ıi]yor|arama|teyit|telefonla hat[ıi]rlat/.test(t)) {
+        return 'Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. TimeFlow bu aramaları sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor: randevudan 1 gün ve 2 saat önce. Müşteri Evet/Hayır yazıyor; gelmeyecekse saat önceden boşalıyor.';
+    }
+    if (/gelmeyen|iptal|boş saat|bos saat/.test(t)) {
+        return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan hatırlatıyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
+    }
+    if (/telefon|mesaj|yetiş|yetis|susm/.test(t)) {
+        return 'Mesajlara yetişmekte zorlandığınızı söylemiştiniz. Dijital sekreter WhatsApp mesajlarına gece de cevap veriyor: boş saati bulup randevuyu takvime yazıyor. Her pakette var, ek ücret yok.';
+    }
+    if (/paket|seans/.test(t)) {
+        return 'Paket seans takibinden bahsetmiştiniz. TimeFlow\'da paketli işlemde seans kendiliğinden düşüyor; randevuda kalan seans görünüyor.';
+    }
+    if (/defter|kafam|not al/.test(t)) {
+        return 'Randevuları defterde tuttuğunuzu söylemiştiniz. Defter hatırlatma göndermiyor; TimeFlow\'da randevu takvime düşüyor, hatırlatma sizin WhatsApp numaranızdan kendiliğinden gidiyor.';
+    }
+    return 'TimeFlow randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, gelmeyecekse saat önceden boşalıyor.';
+}
+
+/** Takip mesajının kendisi: kısa, derde dayalı, tek davet. */
+export function takipMesaji(a: Aday): string {
+    return [
+        'Merhaba, Luera\'nın dijital asistanıyım; önceki konuşmamızla ilgili kısa bir not:',
+        dertCozumu(a),
+        'Furkan Bey\'le 10 dakikalık bir telefon görüşmesinde hesabınızı birlikte açabilirsiniz; uygun olduğunuz saati yazmanız yeterli. İyi çalışmalar.',
+    ].join('\n\n');
 }
 
 /** Görüşme bildirildikten sonra saat değiştiyse. */

@@ -283,3 +283,86 @@ test('karşılama koda göre: A1, S2, S3 eski; S2b/S2+ Aralık', () => {
     assert.equal(karsilamaMetni(null, 'S2+'), VARSAYILAN_KARSILAMA);
     assert.equal(karsilamaMetni(null, 'S2b'), VARSAYILAN_KARSILAMA);
 });
+
+// ── 2026-12-03 · Işıl konuşmasından ─────────────────────────────────────────
+import {
+    dertCozumu, istanbulSaatKac, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, yeniKonusmaBildirimi,
+} from '../supabase/functions/_shared/satis/satis.ts';
+import { denetle, SENARYOLAR } from '../supabase/functions/_shared/satis/denemeler.ts';
+
+const ISIL = { telefon: '905415067601', whatsapp_adi: 'Işıl', kaynak: 'S2b', sehir: 'Etlik', ekip: '4 kişi', sektor: 'lazer', kullandigi: 'defter', dert: 'her gün bir gün önceden hatırlatma araması yapıyor' };
+
+test('kimlik Luera, ürün TimeFlow; dert → çözüm kuralı ve boş cümle yasağı', () => {
+    assert.match(KURALLAR, /Luera'nın dijital asistanıyım/);
+    assert.doesNotMatch(KURALLAR, /TimeFlow'un dijital asistan/);
+    assert.match(KURALLAR, /Ürünün adı TimeFlow/);
+    assert.match(KURALLAR, /DERT → ÇÖZÜM/);
+    assert.match(KURALLAR, /"Mesajınız bana ulaştı", "Anladım" gibi içi boş cümle kurma/);
+    assert.match(KURALLAR, /Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor/);
+});
+
+test('sıcak aday: iki bilgi yeter, kapalı aşamada değil; bildirim aranabilir', () => {
+    assert.equal(sicakMi({ telefon: '1', sektor: 'lazer' }), false);
+    assert.equal(sicakMi({ telefon: '1', sektor: 'lazer', ekip: '4 kişi' }), true);
+    assert.equal(sicakMi({ ...ISIL, durum: 'salon_sahibi_degil' }), false);
+    const b = sicakBildirimi(ISIL);
+    assert.equal(b.title, 'Sıcak aday: Işıl');
+    assert.equal(b.click, 'tel:+905415067601');
+    assert.match(b.message, /😣 Derdi: her gün bir gün önceden hatırlatma araması yapıyor/);
+    assert.match(b.message, /👉 Öneri: sıcakken hemen arayın$/);
+    const y = yeniKonusmaBildirimi({ telefon: '905415067601', whatsapp_adi: 'Işıl', kaynak: 'S2b' }, 'Merhaba (Kod: S2b)');
+    assert.equal(y.title, 'Yeni konuşma: Işıl · S2b');
+    assert.equal(y.priority, 2);
+});
+
+test('takip: tek, 16–23,5 saat, gündüz, bot son sözü söylemiş, Furkan yazmamış', () => {
+    const sonGelen = Date.parse('2026-12-02T07:03:52Z');   // 10:03 İstanbul
+    const sonGiden = Date.parse('2026-12-02T07:04:01Z');
+    const ertesi = (saatTR) => Date.parse(`2026-12-03T${String(saatTR - 3).padStart(2, '0')}:30:00Z`);
+    const o = { aday: ISIL, sonGelen, sonGiden, furkanYazdi: false };
+    assert.equal(istanbulSaatKac(new Date(ertesi(10))), 10);
+    assert.equal(takipUygunMu({ ...o, simdi: ertesi(10) }), false);   // 24,4 saat: pencere kaçtı
+    // Sabah susan Işıl: ertesi gün penceresi geceye düşüyor → aynı gün, 4 saat sonra
+    assert.equal(takipUygunMu({ ...o, simdi: Date.parse('2026-12-02T09:00:00Z') }), false);  // 12:00, 2 saat
+    assert.equal(takipUygunMu({ ...o, simdi: Date.parse('2026-12-02T11:10:00Z') }), true);   // 14:10, 4 saat
+    assert.equal(takipUygunMu({ ...o, simdi: Date.parse('2026-12-02T16:10:00Z') }), false);  // 19:10, akşam
+    assert.equal(takipUygunMu({ ...o, simdi: Date.parse('2026-12-03T03:30:00Z') }), false); // 06:30: gece
+    const ogle = Date.parse('2026-12-03T00:00:00Z') + 0; // 03:00 TR → gece
+    assert.equal(takipUygunMu({ ...o, simdi: ogle }), false);
+    // Son mesajı 14:00'te olan kişi: ertesi gün 10:00–19:00 arası 20–23,5 saat penceresinde
+    const o2 = { ...o, sonGelen: Date.parse('2026-12-02T11:00:00Z'), sonGiden: Date.parse('2026-12-02T11:00:10Z') };
+    assert.equal(takipUygunMu({ ...o2, simdi: Date.parse('2026-12-03T08:00:00Z') }), true);   // 11:00 TR, 21 saat
+    assert.equal(takipUygunMu({ ...o2, simdi: Date.parse('2026-12-02T16:00:00Z') }), false);  // aynı gün 19:00: ertesi gün penceresi var, beklenir
+    assert.equal(takipUygunMu({ ...o2, furkanYazdi: true, simdi: Date.parse('2026-12-03T08:00:00Z') }), false);
+    assert.equal(takipUygunMu({ ...o2, aday: { ...ISIL, takip_at: '2026-12-03T07:00:00Z' }, simdi: Date.parse('2026-12-03T08:00:00Z') }), false);
+    assert.equal(takipUygunMu({ ...o2, aday: { ...ISIL, aranma_zamani: '3 Aralık 14:00' }, simdi: Date.parse('2026-12-03T08:00:00Z') }), false);
+    assert.equal(takipUygunMu({ ...o2, aday: { ...ISIL, durum: 'kayip' }, simdi: Date.parse('2026-12-03T08:00:00Z') }), false);
+    assert.equal(takipUygunMu({ ...o2, sonGiden: Date.parse('2026-12-02T10:59:00Z'), simdi: Date.parse('2026-12-03T08:00:00Z') }), false); // son söz kişide
+});
+
+test('takip mesajı derde dayalı', () => {
+    assert.match(dertCozumu(ISIL), /Hatırlatma aramalarını elle yaptığınızı/);
+    assert.match(dertCozumu({ telefon: '1', dert: 'telefon susmuyor' }), /Dijital sekreter/);
+    assert.match(dertCozumu({ telefon: '1', dert: 'paket seans takibi' }), /seans kendiliğinden düşüyor/);
+    assert.match(dertCozumu({ telefon: '1', kullandigi: 'defter' }), /defterde tuttuğunuzu/);
+    assert.match(dertCozumu({ telefon: '1' }), /1 gün ve 2 saat önce/);
+    const m = takipMesaji(ISIL);
+    assert.match(m, /^Merhaba, Luera'nın dijital asistanıyım/);
+    assert.ok(m.split('\n\n').length === 3);
+});
+
+test('deneme senaryoları: Işıl\'ın gerçek cevabı kalır, istenen cevap geçer', () => {
+    const isil = SENARYOLAR.find((s) => s.ad === 'isil_hatirlatma_aramasi');
+    assert.equal(denetle(isil, "Mesajınız bana ulaştı. Furkan Bey'le görüşmek için bugün ya da yarın hangi saat size uygun?").gecti, false);
+    assert.equal(denetle(isil, 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor. Furkan Bey\'le kısa bir görüşme yapalım mı?').gecti, true);
+    for (const ad of ['telefon_susmuyor', 'paket_seans', 'baska_program', 'fiyat_kisi_bilinmiyor']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
+});
+
+test('çift mesaj: model düşünürken yeni mesaj gelirse cevap atılır; bekleme 6 sn', () => {
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /const DEBOUNCE_MS = 6000;/);
+    assert.match(src, /hata: 'yeni_mesaj_geldi'/);
+    assert.match(src, /\.gt\('id', sonId\)/);
+    assert.match(src, /if \(payload\?\.islem === 'takip'\)/);
+    assert.match(src, /if \(payload\?\.islem === 'deneme'\)/);
+});

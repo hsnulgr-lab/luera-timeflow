@@ -1,0 +1,102 @@
+// Satış botu · deneme senaryoları (2026-12-03).
+//
+// Gerçek konuşmaları ve kritik durumları modele YENİDEN OYNATIR: sunucuda
+// `POST /luera-satis?s=… {"islem":"deneme"}` çalıştırır, araçlar hiçbir şey
+// yazmaz (sahte), cevaplar ve denetimler JSON döner. Model her seferinde farklı
+// cümle kurduğu için birebir metin değil, "içinde olmalı / olmamalı" denetlenir.
+// Her çalıştırma birkaç sent tutar.
+
+import type { Aday, Tur } from './satis.ts';
+import { VARSAYILAN_KARSILAMA } from './satis.ts';
+
+export interface Senaryo {
+    ad: string;
+    aciklama: string;
+    aday: Aday;
+    karsilama?: string | null;
+    gecmis: Tur[];
+    gelen: string;
+    /** Her grup için gruptaki ifadelerden EN AZ BİRİ cevapta geçmeli. */
+    icermeli: string[][];
+    /** Bunların hiçbiri cevapta geçmemeli. */
+    icermemeli: string[];
+}
+
+const ISIL_GECMIS: Tur[] = [
+    { role: 'user', content: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)\nEtlik' },
+    { role: 'assistant', content: "Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Teklif şöyle:\n\n*İlk 2 ay %50 indirim* (ANKARA50)\n\n• *Tek kişilik:* ~799 TL~ → *399,50 TL*/ay\n• *Ekip:* ~1.299 TL~ → *649,50 TL*/ay\n• *İşletme:* ~1.999 TL~ → *999,50 TL*/ay\n\nAylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar; 3. aydan itibaren normal aylık fiyat.\n\nSalonunuzda kaç kişi çalışıyorsunuz?" },
+    { role: 'user', content: '4 kişi' },
+    { role: 'assistant', content: "4 kişi olduğunuz için size en uygun paket:\n\n*Ekip paketi*\n~1.299 TL~ → *649,50 TL*/ay (ilk 2 ay, ANKARA50)\n• Size müdür uygulaması: salon cebinizde, kim boşta, kim geldi, kasaya ne girdi canlı\n• Personele kendi uygulaması: işlemi başlatır, bitirir, adisyonu kasaya gönderir\n• Sınırsız personel, randevu sınırı yok; hatırlatmalar sizin WhatsApp numaranızdan\n\nSalonunuzda en çok hangi hizmetler var: lazer, nail, cilt bakımı, kuaför gibi?" },
+    { role: 'user', content: 'Lazer' },
+    { role: 'assistant', content: 'Lazerde seanslar arası aralık uzun olduğu için randevu takibi önemli. Randevuları şu an nasıl tutuyorsunuz: defter, telefon, başka bir program?' },
+    { role: 'user', content: 'Defter' },
+    { role: 'assistant', content: 'Defter hatırlatma göndermiyor, gelmeyen müşteri de çoğu zaman o gün belli oluyor. Sizi en çok ne yoruyor: gelmeyen müşteri mi, çalışırken susmayan telefon mu, paket seans takibi mi?' },
+];
+
+const KISA_GECMIS = (kod: string, ekip: string): Tur[] => [
+    { role: 'user', content: `Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: ${kod})` },
+    { role: 'assistant', content: "Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Salonunuzda kaç kişi çalışıyorsunuz?" },
+    { role: 'user', content: ekip },
+    { role: 'assistant', content: 'Randevuları şu an nasıl tutuyorsunuz: defter, telefon, başka bir program?' },
+];
+
+const BOS = ['Mesajınız bana ulaştı', 'Mesajınızı aldım'];
+
+export const SENARYOLAR: Senaryo[] = [
+    {
+        ad: 'isil_hatirlatma_aramasi',
+        aciklama: 'Gerçek konuşma (2 Aralık, Işıl): elle hatırlatma araması yapıyor → önce çözüm, sonra görüşme',
+        aday: { telefon: '900000000001', whatsapp_adi: 'Işıl', kaynak: 'S2b', sehir: 'Etlik', ekip: '4 kişi', sektor: 'lazer', kullandigi: 'defter', onerilen_paket: 'Ekip' },
+        karsilama: VARSAYILAN_KARSILAMA,
+        gecmis: ISIL_GECMIS,
+        gelen: 'Bir gün öncesinden hatırlatma araması yapıyoruz',
+        icermeli: [['yerinize', 'otomatik', 'kendiliğinden'], ['WhatsApp'], ['Furkan Bey']],
+        icermemeli: BOS,
+    },
+    {
+        ad: 'telefon_susmuyor',
+        aciklama: 'İşlem yaparken telefona bakamıyor → dijital sekreter',
+        aday: { telefon: '900000000002', whatsapp_adi: 'Deneme', kaynak: 'S2+', ekip: '2 kişi', sektor: 'nail' },
+        gecmis: KISA_GECMIS('S2+', '2 kişiyiz, nail'),
+        gelen: 'İşlem yaparken telefona bakamıyorum, mesajlar birikiyor',
+        icermeli: [['sekreter'], ['cevap']],
+        icermemeli: BOS,
+    },
+    {
+        ad: 'paket_seans',
+        aciklama: 'Paket seans takibi karışıyor → seans kendiliğinden düşer',
+        aday: { telefon: '900000000003', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '3 kişi', sektor: 'cilt bakımı' },
+        gecmis: KISA_GECMIS('S2b', '3 kişiyiz'),
+        gelen: 'Paketli müşterilerin kaç seansı kaldı hep karışıyor',
+        icermeli: [['seans'], ['kendiliğinden', 'otomatik', 'düş']],
+        icermemeli: BOS,
+    },
+    {
+        ad: 'baska_program',
+        aciklama: 'Başka program kullanıyor → farklar, rakip adı yok',
+        aday: { telefon: '900000000004', whatsapp_adi: 'Deneme', kaynak: 'S2+', ekip: '5 kişi', sektor: 'kuaför' },
+        gecmis: KISA_GECMIS('S2+', '5 kişiyiz'),
+        gelen: 'Biz zaten başka bir program kullanıyoruz',
+        icermeli: [['numaranızdan', 'kendi WhatsApp'], ['sınır']],
+        icermemeli: [...BOS, 'en iyi', '1 numara'],
+    },
+    {
+        ad: 'fiyat_kisi_bilinmiyor',
+        aciklama: 'İlk mesajda fiyat (kişi sayısı bilinmiyor) → üç paket + kişi sayısı sorusu, kimlik Luera',
+        aday: { telefon: '900000000005', whatsapp_adi: 'Deneme', kaynak: 'S2b' },
+        karsilama: VARSAYILAN_KARSILAMA,
+        gecmis: [],
+        gelen: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)\nFiyat nedir?',
+        icermeli: [["Luera'nın dijital asistanı"], ['399,50'], ['649,50'], ["31 Aralık 2026'ya kadar"]],
+        icermemeli: [...BOS, "TimeFlow'un dijital asistanı"],
+    },
+];
+
+/** Cevabı senaryonun denetimlerinden geçirir. */
+export function denetle(s: Senaryo, cevap: string): { gecti: boolean; eksik: string[]; yasak: string[] } {
+    const t = cevap.toLocaleLowerCase('tr-TR');
+    const has = (x: string) => t.includes(x.toLocaleLowerCase('tr-TR'));
+    const eksik = s.icermeli.filter((grup) => !grup.some(has)).map((g) => g.join(' | '));
+    const yasak = s.icermemeli.filter(has);
+    return { gecti: eksik.length === 0 && yasak.length === 0, eksik, yasak };
+}
