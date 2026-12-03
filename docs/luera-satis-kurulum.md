@@ -96,6 +96,13 @@ curl -s -X POST "https://supabase.timeflow.lueratech.com/functions/v1/luera-sati
 ```
 Senaryolar: `supabase/functions/_shared/satis/denemeler.ts` (Işıl'ın gerçek konuşması + 4 durum).
 
+**Numarası gizli kişi + bekçi (göç 150, 2026-12-03 NUR olayı):** WhatsApp kullanıcı adıyla yazan kişinin
+numarası gelmeyebilir. Böyle kişi `lid:<kimlik>` anahtarıyla kaydedilir, cevap gizli kimliğe gider; bot görüşme
+için "hangi numaradan arasın?" diye sorar (`aranacak_telefon`). Bot bir mesaja cevap veremezse
+"⚠️ Bot cevap veremedi" acil bildirimi gelir. Takip zamanlayıcısı her turda bekçiyi de koşturur: Evolution'da
+olup bota ulaşmamış ya da yarıda kalmış mesajı (son 60 dk) işler ve "Kaçan mesaj yakalandı" bildirir.
+Olaylar: `select * from satis_olaylar order by id desc limit 50;`
+
 ## Adaylara bakmak
 Studio → SQL:
 ```sql

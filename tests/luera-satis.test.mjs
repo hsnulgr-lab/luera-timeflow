@@ -12,7 +12,7 @@ import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR,
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     karsilamaMetni, ekipYaz, gorusmeAni, metaKarsilamasiMi, hatirlatmaBildirimi, saatDegistiBildirimi, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
-    gonderimAdresi, kisiAnahtari, numaraGizliMi,
+    gonderimAdresi, kisiAnahtari, numaraGizliMi, aranacakNumara, telefonSatiri, aramaLinki, aksaklikBildirimi, bekciBildirimi, kacanMesajlar,
 } from '../supabase/functions/_shared/satis/satis.ts';
 
 test('fiyatlar plans.ts ile aynı', () => {
@@ -489,4 +489,67 @@ test('numarası gizli kişinin bildirimi: numara yerine "gizli", kırık bağlan
     const acik = { telefon: '905426026048', whatsapp_adi: 'Nisa' };
     assert.equal(yeniKonusmaBildirimi(acik, 'x').click, 'https://wa.me/905426026048');
     assert.equal(sicakBildirimi({ ...acik, sektor: 'kuaför', ekip: '6' }).click, 'tel:+905426026048');
+});
+
+test('numarası gizli kişide görüşme: aranacak numara sorulur, kaydedilir, bildirimde aranır', () => {
+    assert.equal(aranacakNumara('0532 123 45 67'), '905321234567');
+    assert.equal(aranacakNumara('532 123 45 67'), '905321234567');
+    assert.equal(aranacakNumara('+90 (532) 123-45-67'), '905321234567');
+    assert.equal(aranacakNumara('123'), null);
+    assert.equal(aranacakNumara('yarın ararım'), null);
+    assert.deepEqual(adayYamasi({ aranacak_telefon: '0532 123 45 67' }), { aranacak_telefon: '905321234567' });
+    assert.deepEqual(adayYamasi({ aranacak_telefon: 'bilmiyorum' }), {});
+    assert.ok(ARACLAR.find((t) => t.name === 'aday_kaydet').input_schema.properties.aranacak_telefon);
+
+    const gizli = { telefon: 'lid:15630124200189', whatsapp_adi: 'NUR', aranma_zamani: '4 Aralık Perşembe 14:00' };
+    // Numara gelmeden: model sorsun, "bu numaradan" demesin.
+    const once = bilinenlerMetni(gizli, '3 Aralık 2026 Çarşamba 20:00');
+    assert.match(once, /NUMARASI GİZLİ/);
+    assert.match(once, /hangi numaradan arasın/);
+    assert.equal(aramaLinki(gizli), undefined);
+    assert.match(telefonSatiri(gizli), /aranacak numara henüz alınmadı/);
+    // Numara geldi: bildirimde o numara aranır, model o numarayı söyler.
+    const verdi = { ...gizli, aranacak_telefon: '905321234567' };
+    assert.equal(aramaLinki(verdi), 'tel:+905321234567');
+    assert.match(adayBildirimi(verdi).message, /\+90 532 123 45 67 \(WhatsApp'ta numarası gizli/);
+    assert.match(bilinenlerMetni(verdi, 'x'), /\+90 532 123 45 67 numarasından/);
+    // Numarası açık kişide hiçbir şey değişmez.
+    assert.doesNotMatch(bilinenlerMetni({ telefon: '905426026048' }, 'x'), /GİZLİ/);
+    assert.match(KURALLAR, /NUMARASI GİZLİ/);
+});
+
+test('aksaklık bildirimi: bot cevap veremezse acil, sebep ve mesaj görünür', () => {
+    const b = aksaklikBildirimi({ sebep: 'gonderim', telefon: '905426026048', ad: 'Nisa', metin: 'Merhaba (Kod: S2+)' });
+    assert.equal(b.priority, 5);
+    assert.match(b.title, /Bot cevap veremedi: Nisa/);
+    assert.match(b.message, /gönderilemedi/);
+    assert.match(b.message, /Merhaba \(Kod: S2\+\)/);
+    assert.equal(b.click, 'https://wa.me/905426026048');
+    const n = aksaklikBildirimi({ sebep: 'numara_yok', ad: 'NUR', metin: 'Merhaba' });
+    assert.equal(n.click, undefined);
+    assert.match(n.message, /kendiniz cevaplayın/);
+    assert.match(bekciBildirimi({ ad: 'NUR', telefon: 'lid:1', metin: 'Merhaba', gecikmeDk: 12 }).message, /12 dk gecikmeyle/);
+});
+
+test('bekçi: yalnız bize ulaşmamış, gelen, 2–60 dk önceki birebir mesajı yakalar', () => {
+    const simdi = Date.parse('2026-12-03T07:00:00Z');
+    const kayit = (id, dkOnce, ek = {}) => ({ key: { id, fromMe: false, remoteJid: '15630124200189@lid', ...ek }, messageTimestamp: Math.floor((simdi - dkOnce * 60_000) / 1000), pushName: 'NUR' });
+    const liste = [
+        kayit('KACAN', 26),                                   // NUR: 26 dk önce, bizde yok → yakalanır
+        kayit('BIZDE', 20),                                   // zaten kayıtlı
+        kayit('YENI', 1),                                     // 1 dk: webhook'a bırakılır
+        kayit('ESKI', 90),                                    // pencere dışı
+        kayit('BIZDEN', 10, { fromMe: true }),               // bizden giden
+        kayit('GRUP', 10, { remoteJid: '123@g.us' }),         // grup
+    ];
+    const kacan = kacanMesajlar(liste, new Set(['BIZDE']), simdi);
+    assert.deepEqual(kacan.map((r) => r.key.id), ['KACAN']);
+});
+
+test('kaynakta: sessiz düşme yok, gönderim hatası bildirilir, bekçi zamanlayıcıda', () => {
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /sebep: 'numara_yok'/);
+    assert.match(src, /if \(!\(await gonder\(admin, a, telefon, cevap\)\)\) await aksaklik/);
+    assert.match(src, /islem === 'takip'\) return json\(\{ \.\.\.\(await bekciTuru/);
+    assert.match(src, /number: gonderimAdresi\(telefon\)/);
 });

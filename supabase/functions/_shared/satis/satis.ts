@@ -19,6 +19,8 @@ export interface Aday {
     onerilen_paket?: string | null;
     ozet?: string | null;
     gorusme_at?: string | null;
+    /** Numarası gizli kişinin aranmak için verdiği numara (göç 150). */
+    aranacak_telefon?: string | null;
     sicak_bildirildi_at?: string | null;
     takip_at?: string | null;
     durum?: string | null;
@@ -34,7 +36,7 @@ export interface Tur {
 /** aday_kaydet'in yazabileceği alanlar — başka anahtar veritabanına gitmez. */
 export const YAZILABILIR = [
     'ad', 'salon_adi', 'sektor', 'sehir', 'ekip', 'salon_sahibi', 'kullandigi', 'dert',
-    'aranma_zamani', 'kayip_nedeni', 'onerilen_paket', 'ozet', 'notlar', 'durum',
+    'aranma_zamani', 'kayip_nedeni', 'onerilen_paket', 'ozet', 'notlar', 'durum', 'aranacak_telefon',
 ] as const;
 const UZUN = new Set(['notlar']);
 /** Özet bildirimde tek satır kalsın. */
@@ -57,6 +59,11 @@ export function adayYamasi(girdi: Record<string, unknown>): Record<string, strin
         const t = v.trim().replace(/\s+/g, ' ').slice(0, UZUN.has(k) ? 400 : k === 'ozet' ? KISA_OZET : 120);
         if (!t) continue;
         if (k === 'durum' && !DURUMLAR.has(t)) continue;
+        if (k === 'aranacak_telefon') {
+            const n = aranacakNumara(t);
+            if (n) out[k] = n;
+            continue;
+        }
         out[k] = t;
     }
     return out;
@@ -197,9 +204,32 @@ export function gonderimAdresi(t: string): string {
     return numaraGizliMi(t) ? `${t.slice(GIZLI_ONEK.length)}@lid` : t;
 }
 
-/** Bildirimde aramak için bağlantı; numara gizliyse yok. */
-export function aramaLinki(a: Pick<Aday, 'telefon'>): string | undefined {
-    return numaraGizliMi(a.telefon) ? undefined : `tel:+${String(a.telefon).replace(/\D/g, '')}`;
+/**
+ * Kişinin yazdığı numara → "905321234567". "0532 123 45 67", "532…",
+ * "+90 532…" kabul; Türkiye dışı ya da eksik numara olduğu gibi (yalnız rakam,
+ * en az 10 hane). Okunamıyorsa null.
+ */
+export function aranacakNumara(v: unknown): string | null {
+    const d = String(v ?? '').replace(/\D/g, '');
+    if (d.length === 10 && d.startsWith('5')) return `90${d}`;
+    if (d.length === 11 && d.startsWith('05')) return `9${d}`;
+    if (d.length === 12 && d.startsWith('905')) return d;
+    if (d.length >= 10 && d.length <= 15 && !d.startsWith('0')) return d;
+    return null;
+}
+
+/** Bildirimdeki 📞 satırı: numara; gizliyse verdiği numara ya da "henüz yok". */
+export function telefonSatiri(a: Pick<Aday, 'telefon' | 'aranacak_telefon'>): string {
+    if (!numaraGizliMi(a.telefon)) return telefonYaz(a.telefon);
+    return a.aranacak_telefon
+        ? `${telefonYaz(a.aranacak_telefon)} (WhatsApp'ta numarası gizli, bu numarayı verdi)`
+        : 'Numara gizli (WhatsApp kullanıcı adı) · aranacak numara henüz alınmadı';
+}
+
+/** Bildirimde aramak için bağlantı; numara gizliyse verdiği numara, o da yoksa yok. */
+export function aramaLinki(a: Pick<Aday, 'telefon' | 'aranacak_telefon'>): string | undefined {
+    const n = numaraGizliMi(a.telefon) ? (a.aranacak_telefon || '') : a.telefon;
+    return n ? `tel:+${String(n).replace(/\D/g, '')}` : undefined;
 }
 
 /** Bildirimde WhatsApp sohbetini açan bağlantı; numara gizliyse yok. */
@@ -257,7 +287,7 @@ export function hatirlatmaBildirimi(a: Aday, simdi = Date.now()): Bildirim | nul
         salonSatiri(a) ? `🏠 ${salonSatiri(a)}` : null,
         a.onerilen_paket ? `📦 ${a.onerilen_paket}` : null,
         a.ozet ? `💬 ${a.ozet}` : null,
-        `📞 ${telefonYaz(a.telefon)}`,
+        `📞 ${telefonSatiri(a)}`,
     ].filter((x): x is string => Boolean(x));
     return {
         title: `15 dk sonra görüşme: ${gorunenAd(a)}`,
@@ -308,7 +338,7 @@ function adayDokumu(a: Aday, gorusmeyiYaz = true): string[] {
         satir('❌ Vazgeçme nedeni', a.kayip_nedeni),
         satir('📝 Not', a.notlar),
         satir('📣 Reklam', a.kaynak),
-        `📞 ${telefonYaz(a.telefon)}`,
+        `📞 ${telefonSatiri(a)}`,
     ].filter((x): x is string => Boolean(x));
 }
 
@@ -347,7 +377,7 @@ export function sicakBildirimi(a: Aday): Bildirim {
 export function yeniKonusmaBildirimi(a: Aday, ilkMesaj: string): Bildirim {
     return {
         title: `Yeni konuşma: ${gorunenAd(a)}${a.kaynak ? ` · ${a.kaynak}` : ''}`,
-        message: [`💬 ${String(ilkMesaj ?? '').trim().slice(0, 200)}`, `📞 ${telefonYaz(a.telefon)}`].join('\n'),
+        message: [`💬 ${String(ilkMesaj ?? '').trim().slice(0, 200)}`, `📞 ${telefonSatiri(a)}`].join('\n'),
         click: sohbetLinki(a),
         priority: 2,
         tags: ['speech_balloon'],
@@ -485,6 +515,11 @@ export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null
     if (a.durum) satirlar.push(`Aşama: ${a.durum}`);
     if (eksik.length && !KAPALI.has(String(a.durum ?? ''))) satirlar.push(`Uygun anda öğrenilecek: ${eksik.join(', ')}`);
     if (a.devir_bildirildi_at) satirlar.push('Bu konuşma daha önce Furkan Bey\'e iletildi.');
+    if (numaraGizliMi(a.telefon)) {
+        satirlar.push(a.aranacak_telefon
+            ? `NUMARASI GİZLİ (WhatsApp kullanıcı adıyla yazıyor). Aranacak numarayı verdi: ${telefonYaz(a.aranacak_telefon)}. Görüşmeyi teyit ederken "bu numaradan" DEME, "${telefonYaz(a.aranacak_telefon)} numarasından" de.`
+            : 'NUMARASI GİZLİ (WhatsApp kullanıcı adıyla yazıyor): Furkan Bey bu kişiyi göremez ve arayamaz. Görüşme saatini aldığında "Furkan Bey sizi hangi numaradan arasın?" diye sor ve numarayı aday_kaydet\'e aranacak_telefon olarak yaz. Numara gelmeden "bu numaradan arayacak" DEME.');
+    }
     return satirlar.join('\n');
 }
 
@@ -571,3 +606,68 @@ export const BOS_CEVAP_NOTU = '[Sistem notu, kişi görmez] Son cevabın içi bo
 
 /** Model metni boş/bozuksa ve hata olduysa kişiye giden tek cümle. */
 export const YEDEK_CEVAP = 'Mesajınızı aldım. Furkan Bey en kısa sürede size buradan dönecek.';
+
+// ── Aksaklık + bekçi (2026-12-03, NUR olayı) ────────────────────────────────
+// Bot bir mesaja cevap veremezse ASLA sessiz kalmaz: Furkan'a acil bildirim.
+
+export const AKSAKLIK_SEBEP: Record<string, string> = {
+    numara_yok: 'Kişi tanınamadı (numara da gizli kimlik de yok)',
+    kayit: 'Mesaj kaydedilemedi',
+    isle: 'Cevap hazırlanırken hata oldu',
+    gonderim: 'Cevap WhatsApp\'a gönderilemedi',
+    kira: 'Konuşma kilitli kaldı, mesaj işlenemedi',
+};
+
+/** Bot cevap veremedi: acil bildirim (öncelik 5). */
+export function aksaklikBildirimi(o: { ad?: string | null; telefon?: string | null; metin?: string | null; sebep: string; ayrinti?: string | null }): Bildirim {
+    const kisi = { telefon: o.telefon || '' };
+    return {
+        title: `⚠️ Bot cevap veremedi: ${String(o.ad ?? '').trim() || 'İsimsiz'}`,
+        message: [
+            o.metin ? `💬 ${String(o.metin).trim().slice(0, 200)}` : null,
+            `🔧 ${AKSAKLIK_SEBEP[o.sebep] ?? o.sebep}${o.ayrinti ? ` (${String(o.ayrinti).slice(0, 120)})` : ''}`,
+            o.telefon ? `📞 ${telefonYaz(o.telefon)}` : null,
+            '👉 WhatsApp\'tan kendiniz cevaplayın.',
+        ].filter(Boolean).join('\n'),
+        click: o.telefon ? sohbetLinki(kisi) : undefined,
+        priority: 5,
+        tags: ['warning'],
+    };
+}
+
+/** Bekçi webhook'tan kaçan mesajı yakaladı ve işledi: bilgi bildirimi. */
+export function bekciBildirimi(o: { ad?: string | null; telefon: string; metin: string; gecikmeDk: number }): Bildirim {
+    return {
+        title: `Kaçan mesaj yakalandı: ${String(o.ad ?? '').trim() || 'İsimsiz'}`,
+        message: [
+            `💬 ${String(o.metin).trim().slice(0, 200)}`,
+            `⏱ ${o.gecikmeDk} dk gecikmeyle bota ulaştı, bot şimdi cevaplıyor.`,
+            `📞 ${telefonYaz(o.telefon)}`,
+        ].join('\n'),
+        click: sohbetLinki({ telefon: o.telefon }),
+        priority: 4,
+        tags: ['rotating_light'],
+    };
+}
+
+/** Bekçinin baktığı pencere: son 60 dk; son 2 dk webhook'un kendisine bırakılır. */
+export const BEKCI_PENCERE_MS = 60 * 60_000;
+export const BEKCI_BEKLE_MS = 2 * 60_000;
+
+/**
+ * Evolution'ın son mesajlarından bize HİÇ ulaşmamış gelen mesajlar
+ * (provider_msg_id veritabanında yok). Bizden gidenler, grup/yayın ve
+ * pencere dışı olanlar düşer.
+ */
+// deno-lint-ignore no-explicit-any
+export function kacanMesajlar(kayitlar: any[], kayitliIdler: Set<string>, simdi = Date.now()): any[] {
+    return (kayitlar ?? []).filter((r) => {
+        const k = r?.key ?? {};
+        const jid = String(k.remoteJid ?? '');
+        if (!k.id || k.fromMe === true) return false;
+        if (!jid || jid.includes('@g.us') || jid.includes('@broadcast') || jid.includes('@newsletter')) return false;
+        const ms = Number(r.messageTimestamp) * 1000;
+        if (!Number.isFinite(ms) || ms < simdi - BEKCI_PENCERE_MS || ms > simdi - BEKCI_BEKLE_MS) return false;
+        return !kayitliIdler.has(String(k.id));
+    });
+}

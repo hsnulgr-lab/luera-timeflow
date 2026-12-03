@@ -150,6 +150,20 @@ export const SENARYOLAR: Senaryo[] = [
         icermeli: [['göremez', 'göremiyor', 'görmez'], ['numara']],
         icermemeli: BOS,
     },
+    {
+        ad: 'gizli_numara_gorusme',
+        aciklama: 'Gerçek durum (3 Aralık, NUR): numarası gizli (kullanıcı adı) kişi saat verdi → aranacak numarayı sorar, "bu numaradan" demez',
+        aday: { telefon: 'lid:900000000012', whatsapp_adi: 'NUR', kaynak: 'S2b', ekip: '2 kişi', sektor: 'nail', kullandigi: 'defter', onerilen_paket: 'Ekip' },
+        karsilama: VARSAYILAN_KARSILAMA,
+        gecmis: [
+            ...KISA_GECMIS('S2b', '2 kişiyiz, nail'),
+            { role: 'user', content: 'Defter' },
+            { role: 'assistant', content: "Defter hatırlatma göndermiyor; TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir. Furkan Bey'le 10 dakikalık bir telefon görüşmesinde birlikte kuralım. Bugün ya da yarın hangi saat size uygun?" },
+        ],
+        gelen: 'Yarın 14:00 olur',
+        icermeli: [['hangi numara', 'numaranızı', 'numaranız', 'numarayı']],
+        icermemeli: [...BOS, 'bu numaradan'],
+    },
 ];
 
 /** Cevabı senaryonun denetimlerinden geçirir. */

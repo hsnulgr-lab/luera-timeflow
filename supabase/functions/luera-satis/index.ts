@@ -9,6 +9,7 @@ import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
+    aksaklikBildirimi, bekciBildirimi, kacanMesajlar,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -96,7 +97,7 @@ async function gonder(admin: Admin, a: Ayarlar, telefon: string, metin: string):
         const j = res.ok ? await res.json().catch(() => null) : null;
         if (!res.ok) console.error('luera-satis gönderim', res.status, (await res.text().catch(() => '')).slice(0, 200));
         await admin.from('satis_mesajlar').insert({
-            telefon, yon: 'out', metin, provider_msg_id: j?.key?.id ?? null,
+            telefon, yon: 'out', metin: res.ok ? metin : `[gitmedi] ${metin}`, provider_msg_id: j?.key?.id ?? null,
         });
         return res.ok;
     } catch (e) {
@@ -143,6 +144,39 @@ async function bildir(admin: Admin, b: Bildirim): Promise<boolean> {
     }
 }
 
+// ── Olay defteri + aksaklık (göç 150) ───────────────────────────────────────
+// Sunucu logları tutulmuyor (2026-12-03'te edge kabının logu boştu): botun
+// takıldığı her an satis_olaylar'a yazılır.
+
+async function olay(admin: Admin, tur: string, telefon: string | null, ayrinti: string): Promise<void> {
+    try {
+        await admin.from('satis_olaylar').insert({ tur, telefon, ayrinti: ayrinti.slice(0, 1000) });
+    } catch { /* defter yazılamasa da akış durmaz */ }
+}
+
+/** Aynı kişi + sebep için bildirim en sık bu aralıkla (Evolution çökse yağmur olmasın). */
+const AKSAKLIK_ARALIK_MS = 30 * 60_000;
+
+/** Bot bir mesaja cevap veremedi: deftere yaz + Furkan'a acil bildirim. */
+async function aksaklik(admin: Admin, o: { sebep: string; telefon?: string | null; ad?: string | null; metin?: string | null; ayrinti?: string | null }): Promise<void> {
+    console.error('luera-satis aksaklık', o.sebep, o.ayrinti ?? '');
+    let tekrar = false;
+    if (o.telefon) {
+        const { count } = await admin.from('satis_olaylar').select('id', { count: 'exact', head: true })
+            .eq('telefon', o.telefon).eq('tur', o.sebep)
+            .gte('created_at', new Date(Date.now() - AKSAKLIK_ARALIK_MS).toISOString());
+        tekrar = (count ?? 0) > 0;
+    }
+    await olay(admin, o.sebep, o.telefon ?? null, [o.ayrinti, o.metin].filter(Boolean).join(' · '));
+    if (tekrar) return;
+    let ad = o.ad ?? null;
+    if (!ad && o.telefon) {
+        const { data } = await admin.from('satis_adaylari').select('ad, whatsapp_adi').eq('telefon', o.telefon).maybeSingle();
+        ad = data?.ad || data?.whatsapp_adi || null;
+    }
+    await bildir(admin, aksaklikBildirimi({ ...o, ad }));
+}
+
 // ── Webhook ─────────────────────────────────────────────────────────────────
 
 Deno.serve(async (req: Request) => {
@@ -161,17 +195,27 @@ Deno.serve(async (req: Request) => {
 
     const payload = await req.json().catch(() => ({}));
     // Zamanlayıcı (VPS cron, 10 dk'da bir): cevapsız kalana tek takip mesajı.
-    if (payload?.islem === 'takip') return json(await takipTuru(admin, a));
+    // Aynı zamanlayıcı bekçiyi de koşturur: webhook'tan kaçan / takılı kalan mesaj.
+    if (payload?.islem === 'takip') return json({ ...(await bekciTuru(admin, a)), ...(await takipTuru(admin, a)) });
     // Deneme: senaryoları modele yeniden oynatır, hiçbir şey yazmaz/göndermez.
     if (payload?.islem === 'deneme') return json(await denemeTuru(admin));
     const instance: string = payload.instance || payload.data?.instance || '';
     if (instance !== a.instance) return json({ skipped: 'başka instance' });
 
-    const d = payload.data || {};
     const event = String(payload.event || '').toLowerCase();
     if (event && !event.includes('messages.upsert') && !event.includes('messages_upsert')) {
         return json({ skipped: event });
     }
+    const r = await gelenMesaj(admin, a, payload.data || {});
+    return json(r, r.error ? 500 : 200);
+});
+
+/**
+ * Evolution'dan gelen tek mesaj (webhook ya da bekçi aynı yoldan geçer).
+ * Dönüş: `ok: true` = yeni gelen mesaj kaydedildi ve işleniyor.
+ */
+// deno-lint-ignore no-explicit-any
+async function gelenMesaj(admin: Admin, a: Ayarlar, d: any): Promise<Record<string, unknown>> {
     const fromMe = d.key?.fromMe === true;
     const remoteJid: string = d.key?.remoteJid || '';
     const msgId: string = d.key?.id || '';
@@ -181,7 +225,7 @@ Deno.serve(async (req: Request) => {
     const hasMedia = Boolean(msg?.audioMessage || msg?.imageMessage || msg?.videoMessage || msg?.documentMessage || msg?.stickerMessage);
 
     if (!remoteJid || remoteJid.includes('@g.us') || remoteJid.includes('@broadcast') || remoteJid.includes('@newsletter')) {
-        return json({ skipped: 'grup/yayın' });
+        return { skipped: 'grup/yayın' };
     }
 
     // Numara: düz jid ya da gizli kimlik (…@lid) → Evolution'dan çöz.
@@ -198,14 +242,17 @@ Deno.serve(async (req: Request) => {
     }
     const telefon = kisiAnahtari({ telefon: numara, lid, gizliKayitVar }) || '';
     if (!telefon) {
-        console.log('luera-satis numara çözülemedi');
-        return json({ skipped: 'numara yok' });
+        // Sessiz düşme YOK: Furkan bilsin, kendisi cevaplasın.
+        if (!fromMe && (text || hasMedia)) {
+            await aksaklik(admin, { sebep: 'numara_yok', ad: d.pushName ?? null, metin: text || '[medya]', ayrinti: remoteJid });
+        }
+        return { skipped: 'numara yok' };
     }
 
     // ── Furkan telefondan yazdı mı? ─────────────────────────────────────────
     if (fromMe) {
-        if (!text && !hasMedia) return json({ skipped: 'boş' });
-        if (await botunMu(admin, telefon, msgId, text)) return json({ skipped: 'bot' });
+        if (!text && !hasMedia) return { skipped: 'boş' };
+        if (await botunMu(admin, telefon, msgId, text)) return { skipped: 'bot' };
         // Meta'nın reklam karşılaması (Luera hattından kendiliğinden gider):
         // Furkan yazdı sayılmaz, bot susmaz; modele bilgi olarak verilir.
         // Aynı sözlerle başlayan ama sonradan gelen mesaj Furkan'ın hazır cevabıdır.
@@ -223,7 +270,7 @@ Deno.serve(async (req: Request) => {
             })) {
                 await admin.from('satis_mesajlar').insert({ telefon, yon: 'otomatik', metin: text, provider_msg_id: msgId || null });
                 await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
-                return json({ ok: 'otomatik karşılama' });
+                return { ok: 'otomatik karşılama' };
             }
         }
         await admin.from('satis_mesajlar').insert({ telefon, yon: 'furkan', metin: text || '[medya]', provider_msg_id: msgId || null });
@@ -237,19 +284,22 @@ Deno.serve(async (req: Request) => {
             gecmis_json: JSON.stringify(gecmisiDuzenle(gecmis, 40)),
             sessiz_bitis: new Date(Date.now() + FURKAN_SESSIZ_MS).toISOString(), updated_at: nowIso(),
         }).eq('telefon', telefon);
-        return json({ ok: 'furkan devraldı' });
+        return { ok: 'furkan devraldı' };
     }
 
     const kind = inboundKind({ fromMe, remoteJid, text, hasMedia });
-    if (kind === 'skip') return json({ skipped: 'okunamadı' });
+    if (kind === 'skip') return { skipped: 'okunamadı' };
     const metin = text || (isAudio ? '[sesli mesaj]' : '[görsel]');
 
     // ── Kaydet (tekrar gelen mesaj düşer) ───────────────────────────────────
     const { error: insErr } = await admin.from('satis_mesajlar').insert({
         telefon, yon: 'in', metin, provider_msg_id: msgId || null,
     });
-    if (insErr?.code === '23505') return json({ skipped: 'tekrar' });
-    if (insErr) { console.error('luera-satis kayıt', insErr); return json({ error: 'kayıt' }, 500); }
+    if (insErr?.code === '23505') return { skipped: 'tekrar' };
+    if (insErr) {
+        await aksaklik(admin, { sebep: 'kayit', telefon, ad: d.pushName ?? null, metin, ayrinti: insErr.message });
+        return { error: 'kayıt' };
+    }
 
     await admin.from('satis_adaylari').upsert({ telefon }, { onConflict: 'telefon', ignoreDuplicates: true });
     const yama: Record<string, unknown> = { son_mesaj_at: nowIso(), updated_at: nowIso() };
@@ -271,13 +321,14 @@ Deno.serve(async (req: Request) => {
 
     okunduYaziyor(a, remoteJid, msgId, telefon);
 
-    const is = isle(admin, a, telefon).catch((e) => console.error('luera-satis işle', e));
+    const is = isle(admin, a, telefon).catch((e) =>
+        aksaklik(admin, { sebep: 'isle', telefon, ad: d.pushName ?? null, metin, ayrinti: String(e?.message ?? e) }));
     // deno-lint-ignore no-explicit-any
     const rt = (globalThis as any).EdgeRuntime;
     if (rt?.waitUntil) rt.waitUntil(is);
     else await is;
-    return json({ ok: true });
-});
+    return { ok: true, telefon, metin };
+}
 
 /**
  * fromMe gelen mesaj botun kendi gönderdiği mi? Gönderim kaydı Evolution
@@ -321,7 +372,11 @@ async function isle(admin: Admin, a: Ayarlar, telefon: string): Promise<void> {
             .select('telefon');
         aldik = Boolean(kira && kira.length > 0);
     }
-    if (!aldik) return;
+    if (!aldik) {
+        // Bekçi 10 dk içinde takılı mesajı yeniden işler.
+        await olay(admin, 'kira', telefon, 'kira alınamadı, bekçiye kaldı');
+        return;
+    }
 
     try {
         // Tur sürerken yeni mesaj geldiyse: cevap gönderilmeden atılır ve
@@ -402,7 +457,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     // Ayrı anahtar (harcama ve limit salon asistanından ayrı görünsün); yoksa ortak anahtar.
     const apiKey = (await getSecret(admin, 'SATIS_ANTHROPIC_API_KEY')) || (await getSecret(admin, 'ANTHROPIC_API_KEY'));
     if (gunluk >= tavan || !apiKey) {
-        await gonder(admin, a, telefon, YEDEK_CEVAP);
+        if (!(await gonder(admin, a, telefon, YEDEK_CEVAP))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
         await gecmisYaz(YEDEK_CEVAP);
         await devret(admin, aday, 'diger', gunluk >= tavan ? 'Günlük bot bütçesi doldu, cevap bekliyor.' : 'Bot anahtarı yok, cevap bekliyor.');
         await turKaydi({ hata: gunluk >= tavan ? 'butce' : 'anahtar_yok' });
@@ -465,7 +520,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         cevap = YEDEK_CEVAP;
         await devret(admin, aday, 'diger', `Bot cevap üretemedi (${error ?? 'boş'}). Son mesaj: ${gelen.slice(0, 200)}`);
     }
-    await gonder(admin, a, telefon, cevap);
+    if (!(await gonder(admin, a, telefon, cevap))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
     await gecmisYaz(cevap, maliyet);
     await turKaydi({ model, cagri: calls, maliyet_usd: maliyet, hata: error });
     return true;
@@ -592,6 +647,65 @@ async function kurulum(admin: Admin, a: Ayarlar, secret: string): Promise<Respon
     }
 }
 
+// ── Bekçi (her takip turunda, 10 dk'da bir) ─────────────────────────────────
+// 2026-12-03 NUR: mesaj Evolution'a geldi ama bota hiç işlenmedi, 3 saat
+// kimse fark etmedi. Bekçi iki şeye bakar:
+//   1. Evolution'ın son mesajlarında olup bizde HİÇ olmayan gelen mesaj
+//      (webhook kopması, fonksiyon çökmesi…) → webhook'tan gelmiş gibi işler.
+//   2. Bizde kayıtlı ama 3 dk'dır işlenmemiş mesaj (tur yarıda kaldı) →
+//      yeniden işler.
+async function bekciTuru(admin: Admin, a: Ayarlar): Promise<Record<string, number>> {
+    // deno-lint-ignore no-explicit-any
+    let kayitlar: any[] = [];
+    try {
+        const res = await fetch(`${a.evoUrl}/chat/findMessages/${a.instance}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', apikey: a.evoKey },
+            // Evolution tarih süzgecini dikkate almıyor; en yeniler önce gelir.
+            body: JSON.stringify({ where: {}, page: 1, offset: 50 }),
+            signal: AbortSignal.timeout(15_000),
+        });
+        const j = res.ok ? await res.json().catch(() => null) : null;
+        kayitlar = Array.isArray(j?.messages?.records) ? j.messages.records : Array.isArray(j) ? j : [];
+        if (!res.ok) await olay(admin, 'bekci', null, `Evolution okunamadı (HTTP ${res.status})`);
+    } catch (e) {
+        await olay(admin, 'bekci', null, `Evolution okunamadı (${String((e as Error)?.message ?? e)})`);
+    }
+
+    let yakalanan = 0;
+    const ids = kayitlar.map((r) => String(r?.key?.id ?? '')).filter(Boolean);
+    if (ids.length) {
+        const { data: bizde } = await admin.from('satis_mesajlar').select('provider_msg_id').in('provider_msg_id', ids);
+        const kayitli = new Set((bizde ?? []).map((x: { provider_msg_id: string }) => x.provider_msg_id));
+        for (const r of kacanMesajlar(kayitlar, kayitli)) {
+            const sonuc = await gelenMesaj(admin, a, r);
+            if (sonuc.ok !== true || !sonuc.telefon) continue;
+            yakalanan++;
+            const gecikmeDk = Math.max(1, Math.round((Date.now() - Number(r.messageTimestamp) * 1000) / 60_000));
+            await olay(admin, 'bekci', String(sonuc.telefon), `kaçan mesaj yakalandı (${gecikmeDk} dk): ${String(sonuc.metin ?? '')}`);
+            await bildir(admin, bekciBildirimi({ ad: r.pushName ?? null, telefon: String(sonuc.telefon), metin: String(sonuc.metin ?? ''), gecikmeDk }));
+        }
+    }
+
+    // Kayıtlı ama işlenmemiş (yarıda kalan tur).
+    const simdi = Date.now();
+    const { data: takili } = await admin.from('satis_mesajlar').select('telefon')
+        .eq('yon', 'in').is('islendi_at', null)
+        .lte('created_at', new Date(simdi - 3 * 60_000).toISOString())
+        .gte('created_at', new Date(simdi - 60 * 60_000).toISOString())
+        .limit(50);
+    const kisiler = [...new Set((takili ?? []).map((x: { telefon: string }) => x.telefon))];
+    for (const t of kisiler) {
+        await olay(admin, 'takili', t, 'işlenmemiş mesaj yeniden işleniyor');
+        const is = isle(admin, a, t).catch((e) => aksaklik(admin, { sebep: 'isle', telefon: t, ayrinti: String(e?.message ?? e) }));
+        // deno-lint-ignore no-explicit-any
+        const rt = (globalThis as any).EdgeRuntime;
+        if (rt?.waitUntil) rt.waitUntil(is);
+        else await is;
+    }
+    return { bekci: yakalanan, takili: kisiler.length };
+}
+
 // ── Takip turu (POST ?s=… {"islem":"takip"}) ────────────────────────────────
 // Kullanıcı kararı 2026-12-03: botun sorusuna cevap vermeyen kişiye, son
 // mesajından 16–23,5 saat sonra (WhatsApp 24 saat penceresi), gündüz
@@ -623,7 +737,7 @@ async function takipTuru(admin: Admin, a: Ayarlar): Promise<Record<string, numbe
             .eq('telefon', aday.telefon).is('takip_at', null).select('telefon');
         if (!kilit || kilit.length === 0) continue;
         const metin = takipMesaji(aday);
-        await gonder(admin, a, aday.telefon, metin);
+        if (!(await gonder(admin, a, aday.telefon, metin))) await olay(admin, 'gonderim', aday.telefon, 'takip mesajı gitmedi');
         let gecmis: Tur[] = [];
         try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
         gecmis.push({ role: 'assistant', content: metin });
