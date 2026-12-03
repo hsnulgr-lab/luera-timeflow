@@ -17,10 +17,10 @@ Kaynak: `docs/luera-satis-bilgi-kurallar.md` (ürün bilgisi) + `docs/luera-sati
 |---|---|---|
 | A1 | Gelmeyen müşteri, son dakika iptal | 1 gün + 2 saat önce **kendi numaranızdan** hatırlatma; "Hayır" derse saat önceden boşalır |
 | A2 | Bir gün önce tek tek arıyoruz / teyit ediyoruz | Bu aramaları TimeFlow sizin yerinize otomatik yapar; siz yalnız gelmeyecekleri görürsünüz |
-| A3 | İşlem yaparken telefona bakamıyorum | Dijital sekreter WhatsApp'a cevap verir, boş saati bulup randevuyu yazar |
-| A4 | Gece mesaj geliyor, sabah cevaplıyorum, müşteri kaçıyor | Sekreter gece de cevaplar; sabah randevu takvimde hazır olur |
+| A3 | İşlem yaparken telefona bakamıyorum | Akıllı asistan WhatsApp'a cevap verir, boş saati bulup randevuyu yazar |
+| A4 | Gece mesaj geliyor, sabah cevaplıyorum, müşteri kaçıyor | Akıllı asistan gece de cevaplar; sabah randevu takvimde hazır olur |
 | A5 | Müşteri sürekli "boş saatiniz var mı" diye soruyor | Online randevu sayfası: müşteri boş saati kendisi görür ve seçer, uygulama indirmez |
-| A6 | Instagram'dan randevu soruyorlar | Randevu sayfasının bağlantısını profile koyarsınız; sekreter yalnız WhatsApp'ta çalışır |
+| A6 | Instagram'dan randevu soruyorlar | Randevu sayfasının bağlantısını profile koyarsınız; akıllı asistan yalnız WhatsApp'ta çalışır |
 | A7 | Aynı saate iki müşteri yazılıyor | Çakışan randevuyu sistem engeller |
 | A8 | Defter kayboluyor / okunmuyor / evde kaldı | Randevular takvimde; telefondan ve bilgisayardan her yerden bakılır |
 | A9 | Randevu kaydırmak, değiştirmek zor | Takvimde parmakla sürükleyip başka saate/uzmana taşırsınız |
@@ -74,7 +74,7 @@ Kaynak: `docs/luera-satis-bilgi-kurallar.md` (ürün bilgisi) + `docs/luera-sati
 | Nail | Müşteri düzenli dolguya geliyor → işlem bitince sıradaki randevu daveti + randevudan önce hatırlatma (hafta sayısı VERME) |
 | Kuaför / renk | Formül kaydı + kalabalık ekipte personel uygulaması |
 | Cilt bakımı | Paket seans + risk/alerji notu |
-| Berber | Yoğun gün, çok müşteri → online randevu sayfası, işlem sırasında sekreter |
+| Berber | Yoğun gün, çok müşteri → online randevu sayfası, işlem sırasında akıllı asistan |
 | Kirpik / kaş | Düzenli dolgu → sıradaki randevu daveti + hatırlatma (hafta sayısı VERME) |
 | Salon dışı işletme | Kısa bilgi + fiyat sorulursa teklif + Furkan Bey'e devret (mevcut kural) |
 
