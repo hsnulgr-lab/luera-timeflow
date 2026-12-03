@@ -12,6 +12,7 @@ import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR,
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     karsilamaMetni, ekipYaz, gorusmeAni, metaKarsilamasiMi, hatirlatmaBildirimi, saatDegistiBildirimi, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
+    gonderimAdresi, kisiAnahtari, numaraGizliMi,
 } from '../supabase/functions/_shared/satis/satis.ts';
 
 test('fiyatlar plans.ts ile aynı', () => {
@@ -457,4 +458,35 @@ test('tur metni: asıl cevap soruyla bitiyorsa sonraki sorusuz ek atılır', () 
     const soru_yok = 'Bu aramaları TimeFlow sizin yerinize otomatik yapıyor.';
     const ek = "Furkan Bey'le 10 dakikalık bir görüşmede hesabınızı birlikte açalım, ilk hatırlatmayı kendi telefonunuzda görün.";
     assert.equal(turMetni([soru_yok, ek]), `${soru_yok}\n\n${ek}`);
+});
+
+// 2026-12-03 NUR (@carkcinur): kullanıcı adıyla yazdı, numara gizliydi, mesaj
+// "numara yok" diye sessizce atılmıştı.
+test('numarası gizli kişi: gizli kimlikle kaydedilir ve cevap gizli kimliğe gider', () => {
+    // Üç biçim: düz numara, gizli kimlik + numara, yalnız gizli kimlik.
+    assert.equal(kisiAnahtari({ telefon: '905426026048', lid: '' }), '905426026048');
+    assert.equal(kisiAnahtari({ telefon: '905426026048', lid: '130713085046952' }), '905426026048');
+    assert.equal(kisiAnahtari({ telefon: '', lid: '15630124200189' }), 'lid:15630124200189');
+    assert.equal(kisiAnahtari({ telefon: null, lid: null }), null);
+    // Önce gizliyken yazdı, sonra numara göründü: aynı konuşma sürer.
+    assert.equal(kisiAnahtari({ telefon: '905426026048', lid: '15630124200189', gizliKayitVar: true }), 'lid:15630124200189');
+
+    assert.equal(gonderimAdresi('lid:15630124200189'), '15630124200189@lid');
+    assert.equal(gonderimAdresi('905426026048'), '905426026048');
+    assert.ok(numaraGizliMi('lid:15630124200189'));
+    assert.ok(!numaraGizliMi('905426026048'));
+});
+
+test('numarası gizli kişinin bildirimi: numara yerine "gizli", kırık bağlantı yok', () => {
+    const gizli = { telefon: 'lid:15630124200189', whatsapp_adi: 'NUR', kaynak: 'S2b', sektor: 'nail', ekip: '2 kişi', aranma_zamani: 'yarın 14:00' };
+    assert.equal(telefonYaz(gizli.telefon), 'Numara gizli (WhatsApp kullanıcı adı)');
+    for (const b of [yeniKonusmaBildirimi(gizli, 'Merhaba (Kod: S2b)'), sicakBildirimi(gizli), adayBildirimi(gizli), devirBildirimi(gizli, 'diger', 'x')]) {
+        assert.equal(b.click, undefined);
+        assert.match(b.message, /Numara gizli/);
+        assert.doesNotMatch(b.message, /\+15630124200189|\+lid/);
+    }
+    // Numarası görünen kişide bağlantılar aynen.
+    const acik = { telefon: '905426026048', whatsapp_adi: 'Nisa' };
+    assert.equal(yeniKonusmaBildirimi(acik, 'x').click, 'https://wa.me/905426026048');
+    assert.equal(sicakBildirimi({ ...acik, sektor: 'kuaför', ekip: '6' }).click, 'tel:+905426026048');
 });

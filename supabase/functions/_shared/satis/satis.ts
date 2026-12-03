@@ -169,8 +169,47 @@ export function gorunenAd(a: Aday): string {
     return (a.ad || a.whatsapp_adi || '').trim() || 'İsimsiz';
 }
 
+// ── Numarası gizli kişi (WhatsApp kullanıcı adı) ─────────────────────────────
+// 2026-12-03 NUR (@carkcinur): kullanıcı adıyla yazan kişinin mesajı yalnız
+// gizli kimlikle (…@lid) geldi, yanında numara YOKTU; Evolution da bilmiyordu.
+// Bot "numara yok" deyip mesajı sessizce atmıştı. Artık böyle kişi
+// "lid:<kimlik>" anahtarıyla kaydedilir ve cevap gizli kimliğe gönderilir.
+export const GIZLI_ONEK = 'lid:';
+
+export function numaraGizliMi(t: string | null | undefined): boolean {
+    return String(t ?? '').startsWith(GIZLI_ONEK);
+}
+
+/**
+ * Kişinin anahtarı. Numara varsa numara; yoksa gizli kimlik. `gizliKayitVar`:
+ * bu kişi daha önce numarası gizliyken yazmış ve kaydı o anahtarla açılmış →
+ * numara sonradan görünse de aynı konuşma sürsün (iki ayrı aday olmasın).
+ */
+export function kisiAnahtari(o: { telefon: string | null | undefined; lid: string | null | undefined; gizliKayitVar?: boolean }): string | null {
+    const lid = String(o.lid ?? '').trim();
+    const tel = String(o.telefon ?? '').trim();
+    if (lid && (!tel || o.gizliKayitVar)) return `${GIZLI_ONEK}${lid}`;
+    return tel || null;
+}
+
+/** Evolution'a verilecek alıcı: numara ya da "<kimlik>@lid". */
+export function gonderimAdresi(t: string): string {
+    return numaraGizliMi(t) ? `${t.slice(GIZLI_ONEK.length)}@lid` : t;
+}
+
+/** Bildirimde aramak için bağlantı; numara gizliyse yok. */
+export function aramaLinki(a: Pick<Aday, 'telefon'>): string | undefined {
+    return numaraGizliMi(a.telefon) ? undefined : `tel:+${String(a.telefon).replace(/\D/g, '')}`;
+}
+
+/** Bildirimde WhatsApp sohbetini açan bağlantı; numara gizliyse yok. */
+export function sohbetLinki(a: Pick<Aday, 'telefon'>): string | undefined {
+    return numaraGizliMi(a.telefon) ? undefined : `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`;
+}
+
 /** +90 532 123 45 67 */
 export function telefonYaz(t: string): string {
+    if (numaraGizliMi(t)) return 'Numara gizli (WhatsApp kullanıcı adı)';
     const d = String(t).replace(/\D/g, '');
     if (d.length === 12 && d.startsWith('90')) {
         return `+90 ${d.slice(2, 5)} ${d.slice(5, 8)} ${d.slice(8, 10)} ${d.slice(10)}`;
@@ -181,7 +220,8 @@ export function telefonYaz(t: string): string {
 export interface Bildirim {
     title: string;
     message: string;
-    click: string;
+    /** Dokununca açılacak bağlantı; numara gizliyse yok. */
+    click?: string;
     priority: number;
     tags: string[];
     /** ntfy zamanlama: unix saniye (metin). Yoksa hemen gider. */
@@ -222,7 +262,7 @@ export function hatirlatmaBildirimi(a: Aday, simdi = Date.now()): Bildirim | nul
     return {
         title: `15 dk sonra görüşme: ${gorunenAd(a)}`,
         message: satirlar.join('\n'),
-        click: `tel:+${String(a.telefon).replace(/\D/g, '')}`,
+        click: aramaLinki(a),
         priority: 5,
         tags: ['alarm_clock'],
         delay: String(Math.floor(ne / 1000)),
@@ -276,7 +316,7 @@ export function adayBildirimi(a: Aday): Bildirim {
     return {
         title: `Görüşme ayarlandı · ${a.aranma_zamani ?? ''}`.trim(),
         message: adayDokumu(a).join('\n'),
-        click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
+        click: sohbetLinki(a),
         priority: 4,
         tags: ['telephone_receiver'],
     };
@@ -297,7 +337,7 @@ export function sicakBildirimi(a: Aday): Bildirim {
     return {
         title: `Sıcak aday: ${gorunenAd(a)}`,
         message: [...adayDokumu(a), '👉 Öneri: sıcakken hemen arayın'].join('\n'),
-        click: `tel:+${String(a.telefon).replace(/\D/g, '')}`,
+        click: aramaLinki(a),
         priority: 4,
         tags: ['fire'],
     };
@@ -308,7 +348,7 @@ export function yeniKonusmaBildirimi(a: Aday, ilkMesaj: string): Bildirim {
     return {
         title: `Yeni konuşma: ${gorunenAd(a)}${a.kaynak ? ` · ${a.kaynak}` : ''}`,
         message: [`💬 ${String(ilkMesaj ?? '').trim().slice(0, 200)}`, `📞 ${telefonYaz(a.telefon)}`].join('\n'),
-        click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
+        click: sohbetLinki(a),
         priority: 2,
         tags: ['speech_balloon'],
     };
@@ -421,7 +461,7 @@ export function devirBildirimi(a: Aday, sebep: string, ozet: string): Bildirim {
     return {
         title: `${SEBEP[sebep] ?? SEBEP.diger}: ${gorunenAd(a)}`,
         message: [ozet && String(ozet).trim() ? `💬 ${String(ozet).trim().slice(0, 300)}` : null, ...adayDokumu(a)].filter(Boolean).join('\n'),
-        click: `https://wa.me/${String(a.telefon).replace(/\D/g, '')}`,
+        click: sohbetLinki(a),
         priority: 5,
         tags: ['speech_balloon'],
     };

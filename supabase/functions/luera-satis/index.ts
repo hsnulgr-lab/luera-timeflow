@@ -8,7 +8,7 @@ import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
-    istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
+    gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -90,7 +90,7 @@ async function gonder(admin: Admin, a: Ayarlar, telefon: string, metin: string):
         const res = await fetch(`${a.evoUrl}/message/sendText/${a.instance}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', apikey: a.evoKey },
-            body: JSON.stringify({ number: telefon, text: metin }),
+            body: JSON.stringify({ number: gonderimAdresi(telefon), text: metin }),
             signal: AbortSignal.timeout(15_000),
         });
         const j = res.ok ? await res.json().catch(() => null) : null;
@@ -117,7 +117,7 @@ function okunduYaziyor(a: Ayarlar, remoteJid: string, msgId: string, telefon: st
             }).catch(() => {});
         }
         await fetch(`${a.evoUrl}/chat/sendPresence/${a.instance}`, {
-            method: 'POST', headers, body: JSON.stringify({ number: telefon, presence: 'composing', delay: 12000 }),
+            method: 'POST', headers, body: JSON.stringify({ number: gonderimAdresi(telefon), presence: 'composing', delay: 12000 }),
         }).catch(() => {});
     })().catch(() => {});
 }
@@ -185,12 +185,18 @@ Deno.serve(async (req: Request) => {
     }
 
     // Numara: düz jid ya da gizli kimlik (…@lid) → Evolution'dan çöz.
+    // Çözülemezse (kullanıcı adıyla yazan, numarası gizli kişi) gizli kimlikle
+    // devam edilir: "lid:<kimlik>" anahtarı, cevap "<kimlik>@lid"e gider.
     const jid = senderJid(d.key, d);
-    let telefon = jid ? (normalizePhone(jid.split('@')[0]) || jid.split('@')[0]) : '';
-    if (!telefon) {
-        const lid = lidOf(remoteJid);
-        if (lid) telefon = (await lidToPhone(admin, { instance: a.instance } as OrgWa, lid)) || '';
+    const lid = lidOf(remoteJid);
+    let numara = jid ? (normalizePhone(jid.split('@')[0]) || jid.split('@')[0]) : '';
+    if (!numara && lid) numara = (await lidToPhone(admin, { instance: a.instance } as OrgWa, lid)) || '';
+    let gizliKayitVar = false;
+    if (lid && numara) {
+        const { data: g } = await admin.from('satis_adaylari').select('telefon').eq('telefon', `${GIZLI_ONEK}${lid}`).maybeSingle();
+        gizliKayitVar = Boolean(g);
     }
+    const telefon = kisiAnahtari({ telefon: numara, lid, gizliKayitVar }) || '';
     if (!telefon) {
         console.log('luera-satis numara çözülemedi');
         return json({ skipped: 'numara yok' });
