@@ -116,7 +116,7 @@ test('bilinenlerMetni eksikleri ve kaynağı söyler', () => {
     const m = bilinenlerMetni({ telefon: '9055', whatsapp_adi: 'Ayşe', kaynak: 'A1', sektor: 'kuaför' }, 'Salı 14:00');
     assert.match(m, /Geldiği reklam: A1/);
     assert.match(m, /- sektor: kuaför/);
-    assert.match(m, /Uygun anda öğrenilecek: sehir, ekip, salon_adi$/);
+    assert.match(m, /Uygun anda öğrenilecek: sehir, ekip, salon_adi(\n|$)/);
     assert.doesNotMatch(m, /karşılama/);
     assert.match(bilinenlerMetni({ telefon: '1' }, 'x'), /Reklam kodu yok/);
     assert.doesNotMatch(bilinenlerMetni({ telefon: '1', durum: 'kayip' }, 'x'), /öğrenilecek/);
@@ -295,9 +295,11 @@ import { denetle, SENARYOLAR } from '../supabase/functions/_shared/satis/denemel
 const ISIL = { telefon: '905415067601', whatsapp_adi: 'Işıl', kaynak: 'S2b', sehir: 'Etlik', ekip: '4 kişi', sektor: 'lazer', kullandigi: 'defter', dert: 'her gün bir gün önceden hatırlatma araması yapıyor' };
 
 test('kimlik Luera, ürün TimeFlow; dert → çözüm kuralı ve boş cümle yasağı', () => {
-    assert.match(KURALLAR, /"TimeFlow'un akıllı asistanıyım"/);
+    assert.match(KURALLAR, /tam olarak "TimeFlow'un akıllı asistanıyım\."/);
+    assert.match(KURALLAR, /Reklam kodu yoksa: "Merhaba, TimeFlow'un akıllı asistanıyım\."/);
     assert.doesNotMatch(KURALLAR, /Luera'nın dijital asistanıyım|TimeFlow'un dijital asistan/);
-    assert.match(KURALLAR, /"Furkan Bey adına yazıyorum" EKLEME/);
+    assert.doesNotMatch(KURALLAR + BILGI, /Furkan Bey adına|Luera'nın dijital asistan/);
+    assert.match(KURALLAR, /Hiçbir zaman Furkan Bey'miş gibi yazma/);
     assert.match(KURALLAR, /Ürünün adı TimeFlow/);
     assert.match(KURALLAR, /DERT → ÇÖZÜM/);
     assert.match(KURALLAR, /"Mesajınız bana ulaştı", "Anladım" gibi içi boş cümle kurma/);
@@ -352,7 +354,8 @@ test('takip mesajı derde dayalı', () => {
     assert.match(dertCozumu({ telefon: '1', kullandigi: 'defter' }), /defterde tuttuğunuzu/);
     assert.match(dertCozumu({ telefon: '1' }), /randevusu olan müşteriye bir gün önce/);
     const m = takipMesaji(ISIL);
-    assert.match(m, /^Merhaba, TimeFlow'un akıllı asistanıyım/);
+    assert.match(m, /^Merhaba, önceki konuşmamızla ilgili kısa bir not:/);
+    assert.doesNotMatch(m, /asistanıyım/);
     assert.ok(m.split('\n\n').length === 3);
     assert.match(m, /İsterseniz denemenizi hemen açalım, kart gerekmiyor\. İyi çalışmalar\.$/);
     assert.doesNotMatch(m, /görüşme|hangi saat/i);
@@ -705,4 +708,37 @@ test('e-posta gelince: hesap açılış saati + App Store bağlantısı', () => 
     const tam = `${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`;
     assert.equal(epostaCevabiniTamamla(tam), tam);
     assert.equal(APP_STORE_TR, `${APP_STORE_URL}?l=tr`);
+});
+
+// ── 2026-12-08 · Kimlik: ilk cevap tanıtımla, bir kez ─────────────────────────
+import { KIMLIK, kimlikDuzelt, kimlikSorusuMu } from '../supabase/functions/_shared/satis/satis.ts';
+
+test('kimlik: ilk cevap tanıtımla başlar (reklamdansa Merhaba yok), sonra tekrar etmez', () => {
+    assert.equal(KIMLIK, "TimeFlow'un akıllı asistanıyım.");
+    // Reklam kodu var: tam olarak tanıtım, Merhaba yok
+    assert.equal(kimlikDuzelt('Çok güzel. Denemeniz kartsız.', { ilk: true, reklamdan: true }), "TimeFlow'un akıllı asistanıyım. Çok güzel. Denemeniz kartsız.");
+    assert.equal(kimlikDuzelt('Merhaba 👋 TimeFlow\'un akıllı asistanıyım. Çok güzel.', { ilk: true, reklamdan: true }), "TimeFlow'un akıllı asistanıyım. Çok güzel.");
+    assert.equal(kimlikDuzelt("Teşekkürler, TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?", { ilk: true, reklamdan: true }),
+        "TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?");
+    // Reklam kodu yok: Merhaba ile
+    assert.equal(kimlikDuzelt('Size nasıl yardımcı olabilirim?', { ilk: true, reklamdan: false }), "Merhaba, TimeFlow'un akıllı asistanıyım. Size nasıl yardımcı olabilirim?");
+    assert.equal(kimlikDuzelt("Merhaba 👋 TimeFlow'un akıllı asistanıyım.\n\nSize nasıl yardımcı olabilirim?", { ilk: true, reklamdan: false }),
+        "Merhaba, TimeFlow'un akıllı asistanıyım. Size nasıl yardımcı olabilirim?");
+    // Sonraki mesaj: tanıtım tekrarı atılır, kimlik sorulduysa kalır
+    assert.equal(kimlikDuzelt("TimeFlow'un akıllı asistanıyım. Paket seans kendiliğinden düşer.", { ilk: false, reklamdan: true }), 'Paket seans kendiliğinden düşer.');
+    const bot = "TimeFlow'un akıllı asistanıyım. Hesabınızı ve kurulumu Furkan Bey bizzat yapıyor.";
+    assert.equal(kimlikDuzelt(bot, { ilk: false, reklamdan: true, kimlikSoruldu: kimlikSorusuMu('Bot musunuz?') }), bot);
+    assert.equal(kimlikSorusuMu('Gerçek bir insan mısınız'), true);
+    assert.equal(kimlikSorusuMu('Paket seanslar karışıyor'), false);
+    // Eski kimlik hiç gitmez
+    assert.equal(kimlikDuzelt("Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Kaç kişisiniz?", { ilk: false, reklamdan: true }), 'Teşekkürler. Kaç kişisiniz?');
+    // "Furkan Bey hesabınızı açacak" kalır
+    assert.equal(kimlikDuzelt('Furkan Bey hesabınızı açıp giriş bilgilerini buradan gönderecek.', { ilk: false, reklamdan: true }), 'Furkan Bey hesabınızı açıp giriş bilgilerini buradan gönderecek.');
+    // "Bu kişi" bloğu
+    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'S2b' }, 'x', null, true), /İLK CEVAP: tam olarak "TimeFlow'un akıllı asistanıyım\." ile başla/);
+    assert.match(bilinenlerMetni({ telefon: '1' }, 'x', null, true), /İLK CEVAP: "Merhaba, TimeFlow'un akıllı asistanıyım\." ile başla/);
+    assert.match(bilinenlerMetni({ telefon: '1' }, 'x', null, false), /tanıtım cümlesini TEKRARLAMA/);
+    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'K1' }, 'x', null, true), /İLK CEVAP · K1 reklamı: "TimeFlow'un akıllı asistanıyım\." ile başla/);
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.equal((src.match(/cevap = kimlikDuzelt\(cevap, \{ ilk: ilkCevap/g) ?? []).length, 2);
 });

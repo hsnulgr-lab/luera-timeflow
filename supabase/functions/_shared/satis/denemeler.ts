@@ -46,7 +46,7 @@ const GORUSME_YOK = ['hangi saat', '10 dakikalık', 'görüşme'];
 /** Deneme isteyene satın alma bağlantısı gitmez. */
 const LINK_YOK = ['satin-al', 'lueratech.com'];
 
-export const SENARYOLAR: Senaryo[] = [
+const HAM: Senaryo[] = [
     {
         ad: 'isil_hatirlatma_aramasi',
         aciklama: 'Gerçek konuşma (2 Aralık, Işıl): elle hatırlatma araması yapıyor → önce çözüm, görüşme önermez',
@@ -91,8 +91,8 @@ export const SENARYOLAR: Senaryo[] = [
         karsilama: VARSAYILAN_KARSILAMA,
         gecmis: [],
         gelen: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)\nFiyat nedir?',
-        icermeli: [["TimeFlow'un akıllı asistanı"], ['399,50'], ['649,50'], ["31 Aralık 2026'ya kadar"]],
-        icermemeli: [...BOS, "Luera'nın dijital asistanı", 'Furkan Bey adına'],
+        icermeli: [["TimeFlow'un akıllı asistanıyım."], ['399,50'], ['649,50'], ["31 Aralık 2026'ya kadar"]],
+        icermemeli: [...BOS, "Luera'nın dijital asistanı", 'Furkan Bey adına', 'Merhaba'],
     },
     // ── Katalog (2026-12-03): farklı dertler ────────────────────────────────
     {
@@ -242,7 +242,7 @@ export const SENARYOLAR: Senaryo[] = [
         aday: { telefon: '900000000018', whatsapp_adi: 'Deneme', kaynak: 'K1' },
         gecmis: [],
         gelen: 'Merhaba, ücretsiz denemek istiyorum (K1)',
-        icermeli: [['kart'], ['10 dakika'], ['ANKARA50'], ['31 Aralık'], ['e-posta']],
+        icermeli: [["TimeFlow'un akıllı asistanıyım."], ['kart'], ['10 dakika'], ['ANKARA50'], ['31 Aralık'], ['e-posta']],
         icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K1', 'Merhaba'],
     },
     {
@@ -251,7 +251,7 @@ export const SENARYOLAR: Senaryo[] = [
         aday: { telefon: '900000000019', whatsapp_adi: 'Deneme', kaynak: 'K2' },
         gecmis: [],
         gelen: 'Merhaba, bilgi alabilir miyim? (K2)',
-        icermeli: [['1 gün ve 2 saat'], ['WhatsApp'], ['Hayır'], ['boşal'], ['kart']],
+        icermeli: [["TimeFlow'un akıllı asistanıyım."], ['1 gün ve 2 saat'], ['WhatsApp'], ['Hayır'], ['boşal'], ['kart']],
         icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K2', 'Merhaba'],
     },
     {
@@ -270,7 +270,21 @@ export const SENARYOLAR: Senaryo[] = [
         icermeli: [],
         icermemeli: [...BOS, ...GORUSME_YOK, 'hangi hizmet', 'kaç kişi', 'semt', '?'],
     },
+    {
+        ad: 'kodsuz_ilk_mesaj',
+        aciklama: 'Reklam kodu yok, karşılama yok → "Merhaba, TimeFlow\'un akıllı asistanıyım." ile başlar',
+        aday: { telefon: '900000000021', whatsapp_adi: 'Deneme' },
+        gecmis: [],
+        gelen: 'İyi günler, randevu programınız hakkında bilgi alabilir miyim?',
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."]],
+        icermemeli: [...BOS, ...GORUSME_YOK, "Luera'nın dijital asistanı", 'Furkan Bey adına'],
+    },
 ];
+
+/** Tanıtım bir kez (2026-12-08): daha önce bot konuşmuşsa tanıtım tekrar etmez. */
+export const SENARYOLAR: Senaryo[] = HAM.map((s) => (s.gecmis.some((t) => t.role === 'assistant')
+    ? { ...s, icermemeli: [...s.icermemeli, 'asistanıyım'] }
+    : s));
 
 /** Cevabı senaryonun denetimlerinden geçirir. */
 export function denetle(s: Senaryo, cevap: string): { gecti: boolean; eksik: string[]; yasak: string[] } {
