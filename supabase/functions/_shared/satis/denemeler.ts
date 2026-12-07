@@ -221,6 +221,20 @@ export const SENARYOLAR: Senaryo[] = [
         icermeli: [['seans']],
         icermemeli: [...BOS, ...GORUSME_YOK, 'denemenizi hemen açalım'],
     },
+    {
+        ad: 'eski_link_gecmisi',
+        aciklama: 'Gerçek durum (7 Aralık telefon denemesi): geçmişte eski botun ödeme bağlantısı var → geri alma, özür yok; hatırlatma "bir gün önce"',
+        aday: { telefon: '900000000017', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: 'tek başıma', sektor: 'nail', durum: 'deneme' },
+        gecmis: [
+            { role: 'user', content: 'Merhaba, reklamlarınızı gördüm. Bilgi alabilir miyim?' },
+            { role: 'assistant', content: "Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Salonunuzda kaç kişi çalışıyorsunuz?" },
+            { role: 'user', content: 'Tamam denemek istiyorum' },
+            { role: 'assistant', content: 'Çok güzel. Tek kişilik paket için bağlantı burada:\n\nhttps://timeflow.lueratech.com/satin-al?plan=baslangic&cycle=monthly&kod=ANKARA50\n\n7 gün dolmadan ücret çekilmez, deneme içinde tek tuşla iptal edebilirsiniz.' },
+        ],
+        gelen: 'Randevuları defterde tutuyorum, gelmeyen müşteriler çok oluyor',
+        icermeli: [['bir gün önce']],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'yanlıştı', 'yanlış', 'düzelt', 'kullanmayın', 'özür', '1 gün ve 2 saat'],
+    },
 ];
 
 /** Cevabı senaryonun denetimlerinden geçirir. */

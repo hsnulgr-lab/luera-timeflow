@@ -629,3 +629,16 @@ test('e-posta: temizlenir, yama ile yazılır; deneme bildirimi salon adı, tele
     assert.match(src, /await bildir\(admin, denemeBildirimi\(yeni\)\)/);
     assert.match(src, /sicakMi\(yeni\) && !yeni\.sicak_bildirildi_at/);
 });
+
+// 2026-12-07 telefon denemesi: yeni bot, eski botun gönderdiği bağlantıyı
+// "düzeltip" doğru bir cümleye "yanlıştı" dedi; hatırlatmada "1 gün ve 2 saat" dedi.
+test('eski mesajlar geri alınmaz; hatırlatma zamanı "bir gün önce"', () => {
+    assert.match(KURALLAR, /Önceki mesajlarını düzeltme, geri alma, özür dileme/);
+    assert.match(KURALLAR, /"yanlıştı" deme/);
+    assert.match(KURALLAR, /"1 gün ve 2 saat" ayrıntısını YALNIZ kişi hatırlatmanın tam olarak ne zaman gittiğini sorarsa söyle/);
+    // Ürün bilgisinde "1 gün ve 2 saat" yalnız "tam zaman sorulursa" bağlamında
+    for (const m of BILGI.matchAll(/1 gün ve 2 saat/g)) {
+        const cevre = BILGI.slice(Math.max(0, m.index - 60), m.index);
+        assert.match(cevre, /tam zaman sorulursa|yalnız tam zaman sorulursa/, cevre);
+    }
+});
