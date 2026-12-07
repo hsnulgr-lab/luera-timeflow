@@ -1,6 +1,8 @@
 // Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
 // tests/luera-satis.test.mjs doğrudan import eder.
 
+import { APP_STORE_TR, EPOSTA_CEVABI, IPHONE_CEVABI } from './bilgi.ts';
+
 export interface Aday {
     telefon: string;
     whatsapp_adi?: string | null;
@@ -23,6 +25,8 @@ export interface Aday {
     aranacak_telefon?: string | null;
     /** Deneme hesabı için verdiği e-posta (göç 151). */
     eposta?: string | null;
+    /** Botun bu konuşmada sorduğu soruların konuları (göç 152): bir daha sorulmaz. */
+    sorulanlar?: string[] | null;
     sicak_bildirildi_at?: string | null;
     takip_at?: string | null;
     durum?: string | null;
@@ -87,10 +91,11 @@ export function notEkle(eski: string | null | undefined, yeni: string): string {
 /** Konuşmada uygun anda öğrenilecekler (form gibi sorulmaz). */
 export function eksikAlanlar(a: Aday): string[] {
     const eksik: string[] = [];
-    if (!a.sehir) eksik.push('sehir');
-    if (!a.ekip) eksik.push('ekip');
-    if (!a.sektor) eksik.push('sektor');
-    if (!a.salon_adi) eksik.push('salon_adi');
+    const sorulan = new Set(a.sorulanlar ?? []);
+    if (!a.sehir && !sorulan.has('sehir')) eksik.push('sehir');
+    if (!a.ekip && !sorulan.has('ekip')) eksik.push('ekip');
+    if (!a.sektor && !sorulan.has('sektor')) eksik.push('sektor');
+    if (!a.salon_adi && !sorulan.has('salon_adi')) eksik.push('salon_adi');
     // Görüşme saati artık bot sormaz (karar 2026-12-07): yalnız kişi isterse.
     return eksik;
 }
@@ -109,7 +114,11 @@ export function bildirimeHazir(a: Aday): boolean {
  */
 export function kaynakKodu(metin: string): string | null {
     const m = /\bkod\s*[:：]?\s*([A-Za-z]{1,2})(\d{1,2})(\s*v\d|[A-Za-z]|\+)?(?![A-Za-z0-9])/i.exec(String(metin ?? ''));
-    if (!m) return null;
+    if (!m) {
+        // 2026-12-07 reklamları: ön mesajın sonunda yalnız "(K1)" / "(K2)".
+        const k = /\(\s*(K)\s*(\d)\s*\)/i.exec(String(metin ?? ''));
+        return k ? `K${k[2]}` : null;
+    }
     return `${m[1].toUpperCase()}${m[2]}${(m[3] ?? '').replace(/\s+/g, '').toLowerCase()}`;
 }
 
@@ -169,6 +178,7 @@ export function karsilamaMetni(dusen: string | null | undefined, kaynak: string 
     if (dusen && dusen.trim()) return dusen.trim();
     if (!kaynak) return null;
     const kok = String(kaynak).replace(/v\d+$/i, '');
+    if (K_KODLARI.has(kok)) return null; // K1/K2: karşılama şablonu yok, bot doğrudan anlatır
     return KOD_KARSILAMA[kok] ?? sablon ?? null;
 }
 export function otomatikKarsilamaMi(metin: string, ekKaliplar: string[] = []): boolean {
@@ -351,7 +361,7 @@ function adayDokumu(a: Aday, gorusmeyiYaz = true): string[] {
 
 export function adayBildirimi(a: Aday): Bildirim {
     return {
-        title: `Görüşme ayarlandı · ${a.aranma_zamani ?? ''}`.trim(),
+        title: `Sıcak aday · görüşme ayarlandı · ${a.aranma_zamani ?? ''}`.trim(),
         message: adayDokumu(a).join('\n'),
         click: sohbetLinki(a),
         priority: 4,
@@ -360,22 +370,17 @@ export function adayBildirimi(a: Aday): Bildirim {
 }
 
 /**
- * Sıcak aday: salonu tanıyacak bilgilerden (sektör, çalışan sayısı, şu an ne
- * kullandığı, dert) en az ikisi belli. Görüşme saati vermeden susabilir;
- * Furkan sıcağı sıcağına arayabilsin (Işıl, 2 Aralık: 7 saat sonra fark edildi).
+ * Sıcak aday (karar 2026-12-07): ilk mesajda ya da "iki bilgi öğrenildi" diye
+ * GİTMEZ. Yalnız olaylarda: deneme istedi (bu bildirim), e-posta verdi
+ * (denemeBildirimi), görüşme istedi (adayBildirimi / devir), bot cevap
+ * veremedi (aksaklik / devir).
  */
-export function sicakMi(a: Aday): boolean {
-    if (KAPALI.has(String(a.durum ?? ''))) return false;
-    const bilinen = [a.sektor, a.ekip, a.kullandigi, a.dert].filter((x) => x && String(x).trim()).length;
-    return bilinen >= 2;
-}
-
-export function sicakBildirimi(a: Aday): Bildirim {
+export function denemeIstediBildirimi(a: Aday): Bildirim {
     return {
-        title: `Sıcak aday: ${gorunenAd(a)}`,
-        message: [...adayDokumu(a), '👉 Öneri: sıcakken hemen arayın'].join('\n'),
+        title: `Sıcak aday · deneme istiyor: ${gorunenAd(a)}`,
+        message: [...adayDokumu(a), a.eposta ? `✉️ ${a.eposta}` : '✉️ E-posta bekleniyor'].join('\n'),
         click: aramaLinki(a),
-        priority: 4,
+        priority: 5,
         tags: ['fire'],
     };
 }
@@ -476,7 +481,7 @@ export function takipMesaji(a: Aday, sonBotMesaji = ''): string {
         ? 'Deneme kartsız; hazır olduğunuzda \'başlayalım\' yazmanız yeterli. İyi çalışmalar.'
         : `${KAPANIS} İyi çalışmalar.`;
     return [
-        'Merhaba, Luera\'nın dijital asistanıyım; önceki konuşmamızla ilgili kısa bir not:',
+        'Merhaba, TimeFlow\'un akıllı asistanıyım; önceki konuşmamızla ilgili kısa bir not:',
         dertCozumu(a),
         kapanis,
     ].join('\n\n');
@@ -489,8 +494,8 @@ export function saatDegistiBildirimi(a: Aday): Bildirim {
 
 const SEBEP: Record<string, string> = {
     bilinmeyen_soru: 'Cevaplayamadığı soru',
-    insan_istiyor: 'Sizinle konuşmak istiyor',
-    arama_istiyor: 'Aranmak istiyor',
+    insan_istiyor: 'Sıcak aday · sizinle konuşmak istiyor',
+    arama_istiyor: 'Sıcak aday · aranmak istiyor',
     satin_almak_istiyor: 'Satın almak / denemek istiyor',
     odeme_fatura: 'Ödeme / fatura sorusu',
     demo_istiyor: 'Asistanı görmek istiyor',
@@ -511,7 +516,7 @@ export function devirBildirimi(a: Aday, sebep: string, ozet: string): Bildirim {
 }
 
 /** Modele her turda giden "bildiklerin" bloğu. */
-export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null): string {
+export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null, ilkCevap = false): string {
     const satirlar = [
         `Şu an (İstanbul): ${saat}`,
         a.whatsapp_adi ? `WhatsApp adı: ${a.whatsapp_adi}` : null,
@@ -526,7 +531,15 @@ export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null
     satirlar.push(kayit.length ? `Kaydettiklerin:\n${kayit.join('\n')}` : 'Henüz kayıtlı bilgi yok.');
     const eksik = eksikAlanlar(a);
     if (a.durum) satirlar.push(`Aşama: ${a.durum}`);
-    if (eksik.length && !KAPALI.has(String(a.durum ?? ''))) satirlar.push(`Uygun anda öğrenilecek: ${eksik.join(', ')}`);
+    const tamam = Boolean(a.eposta && a.salon_adi);
+    if (eksik.length && !tamam && !KAPALI.has(String(a.durum ?? ''))) satirlar.push(`Uygun anda öğrenilecek: ${eksik.join(', ')}`);
+    if ((a.sorulanlar ?? []).length) {
+        satirlar.push(`Bu konuşmada SORDUĞUN sorular (cevap gelmese de bir daha SORMA): ${(a.sorulanlar ?? []).map((k) => SORU_ADI[k] ?? k).join(', ')}`);
+    }
+    if (tamam) satirlar.push('E-posta ve salon adı alındı: YENİ SORU SORMA. Kişinin sorusu varsa cevapla; yoksa yalnız sonraki adımı söyle (Furkan Bey hesabı açıp giriş bilgilerini buradan gönderecek).');
+    const kok = String(a.kaynak ?? '').replace(/v\d+$/i, '');
+    if (ilkCevap && kok === 'K1') satirlar.push('İLK CEVAP · K1 reklamı: "Reklam kodları" bölümündeki K1 talimatına uy. "Merhaba" ile başlama, koddan hiç bahsetme.');
+    if (ilkCevap && kok === 'K2') satirlar.push('İLK CEVAP · K2 reklamı: "Reklam kodları" bölümündeki K2 talimatına uy. "Merhaba" ile başlama, koddan hiç bahsetme.');
     if (a.devir_bildirildi_at) satirlar.push('Bu konuşma daha önce Furkan Bey\'e iletildi.');
     if (numaraGizliMi(a.telefon)) {
         satirlar.push(a.aranacak_telefon
@@ -716,16 +729,110 @@ export function epostaTemizle(v: unknown): string | null {
  */
 export function denemeBildirimi(a: Aday, guncelleme = false): Bildirim {
     return {
-        title: `${guncelleme ? 'Deneme · salon adı geldi' : 'Sıcak aday · deneme istiyor'}: ${gorunenAd(a)}`,
+        title: `${guncelleme ? 'Deneme · salon adı geldi' : 'Sıcak aday · e-posta geldi'}: ${gorunenAd(a)}`,
         message: [
             `🏠 ${a.salon_adi && String(a.salon_adi).trim() ? String(a.salon_adi).trim() : 'Salon adı henüz yok'}`,
             `📞 ${telefonSatiri(a)}`,
             `✉️ ${a.eposta ?? '-'}`,
             a.kaynak ? `📣 Reklam: ${a.kaynak}` : null,
-            '👉 Hesabı açıp uygulama linkini WhatsApp\'tan gönderin.',
+            '👉 Hesabı açıp giriş bilgilerini WhatsApp\'tan gönderin (10:00–20:00 arası 15 dk içinde; dışında sabah 10:00).',
         ].filter(Boolean).join('\n'),
         click: sohbetLinki(a),
         priority: 5,
         tags: ['fire'],
     };
+}
+
+// ── Sorulan sorular (karar 2026-12-07) ──────────────────────────────────────
+// Bir konuşmada aynı soru iki kez sorulmaz. Botun gönderdiği her mesajdaki
+// soru cümlelerinin konusu satis_adaylari.sorulanlar'a yazılır; modele "bir
+// daha sorma" diye verilir ve kod da tekrar eden soru cümlesini atar.
+
+const SORU_KALIPLARI: [string, RegExp][] = [
+    ['salon_adi', /salon(?:unuz)?(?:un)? ad[ıi]|salonunuzun ismi|salonun ismi/],
+    ['sehir', /semt|ilçe|hangi şehir|hangi bölge|neredesiniz|salonunuz nerede/],
+    ['ekip', /kaç kişi/],
+    ['sektor', /hangi hizmet|hizmetler var|hangi alanda|ne iş yap/],
+    ['kullandigi', /nasıl tutuyorsunuz|nerede tutuyorsunuz|defter, telefon|hangi program/],
+    ['dert', /ne yoruyor|en büyük dert|en çok zorlan|en çok ne/],
+    ['salon_sahibi', /sahibi (?:ya da yöneticisi )?siz misiniz|yöneticisi siz misiniz/],
+    ['eposta', /e-?posta/],
+    ['gorusme', /hangi saat|hangi gün/],
+    ['numara', /hangi numara/],
+];
+
+/** Kod tekrarını atmaz: onaylı metinlerin parçası (deneme e-postası) ya da gerektiğinde yeniden sorulur. */
+const SORU_KORUNAN = new Set(['eposta', 'gorusme', 'numara']);
+
+export const SORU_ADI: Record<string, string> = {
+    salon_adi: 'salon adı', sehir: 'semt', ekip: 'kişi sayısı', sektor: 'hizmetler',
+    kullandigi: 'randevuyu nasıl tuttuğu', dert: 'en büyük dert', salon_sahibi: 'salon sahibi mi',
+    eposta: 'e-posta', gorusme: 'görüşme saati', numara: 'aranacak numara',
+};
+
+/** Metindeki soru cümleleri ("…?") */
+function soruCumleleri(metin: string): string[] {
+    return (String(metin ?? '').match(/[^.!?\n]*\?/g) ?? []).map((x) => x.trim()).filter(Boolean);
+}
+
+function cumleKonulari(cumle: string): string[] {
+    const t = cumle.toLocaleLowerCase('tr-TR');
+    return SORU_KALIPLARI.filter(([, re]) => re.test(t)).map(([k]) => k);
+}
+
+/** Bir mesajda sorulan soruların konuları. */
+export function soruKonulari(metin: string): string[] {
+    return [...new Set(soruCumleleri(metin).flatMap(cumleKonulari))];
+}
+
+/** Konuşma geçmişindeki bot mesajlarından + kayıttan sorulmuş konular. */
+export function sorulanlariBirlestir(kayitli: string[] | null | undefined, botMesajlari: string[]): string[] {
+    const s = new Set(kayitli ?? []);
+    for (const m of botMesajlari) for (const k of soruKonulari(m)) s.add(k);
+    return [...s];
+}
+
+/**
+ * Daha önce sorulmuş konuyu yeniden soran cümleyi cevaptan atar. `soruYasak`
+ * (e-posta ve salon adı alındı) ise bilgi toplayan her soru cümlesi atılır.
+ * Geriye bir şey kalmazsa cevap olduğu gibi döner (sessiz kalmaktansa).
+ */
+export function soruTekrariniAt(cevap: string, sorulanlar: string[] | null | undefined, soruYasak = false): string {
+    const sorulan = new Set(sorulanlar ?? []);
+    let sonuc = String(cevap ?? '');
+    for (const cumle of soruCumleleri(sonuc)) {
+        const konular = cumleKonulari(cumle).filter((k) => !SORU_KORUNAN.has(k));
+        if (!konular.length) continue;
+        if (soruYasak || konular.some((k) => sorulan.has(k))) sonuc = sonuc.replace(cumle, '');
+    }
+    sonuc = sonuc.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return sonuc || cevap;
+}
+
+// ── Reklam kodları K1 / K2 (karar 2026-12-07) ───────────────────────────────
+export const K_KODLARI = new Set(['K1', 'K2']);
+
+/** K1/K2'den gelen ilk cevapta "Merhaba" ve kodun kendisi yazılmaz. */
+export function reklamKoduAt(cevap: string): string {
+    const temiz = String(cevap ?? '')
+        .replace(/\s*\(\s*K\s*\d\s*\)/gi, '')
+        .replace(/\bK[12]\b\s*(?:reklam[ıi](?:n[ıi]z)?(?:dan)?)?/g, '')
+        .replace(/^\s*merhaba\s*[👋!,.]*\s*/iu, '')
+        .replace(/[ \t]{2,}/g, ' ')
+        .trim();
+    return temiz || cevap;
+}
+
+// ── E-posta gelince (karar 2026-12-07) ──────────────────────────────────────
+/** E-posta yeni geldiyse cevapta hesap açılış saati ve App Store bağlantısı mutlaka olsun. */
+export function epostaCevabiniTamamla(cevap: string): string {
+    let c = String(cevap ?? '').trim();
+    if (!/15 dakika içinde/.test(c)) c = `${c}\n\n${EPOSTA_CEVABI}`.trim();
+    if (!c.includes(APP_STORE_TR)) c = `${c}\n\n${IPHONE_CEVABI}`.trim();
+    return c;
+}
+
+/** Onaylı deneme metni gönderildi mi (kişi denemek istedi). */
+export function denemeMetniMi(cevap: string): boolean {
+    return /Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz/.test(String(cevap ?? ''));
 }

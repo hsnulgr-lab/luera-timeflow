@@ -7,9 +7,10 @@ import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
 import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
-    adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
+    adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     aksaklikBildirimi, bekciBildirimi, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
+    denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -414,6 +415,10 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
 
     let gecmis: Tur[] = [];
     try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
+    // Sorulmuş sorular: kayıt + geçmişteki bot mesajları (göçten önceki konuşmalar için).
+    aday = { ...aday, sorulanlar: sorulanlariBirlestir(aday.sorulanlar, gecmis.filter((t) => t.role === 'assistant').map((t) => t.content)) };
+    const ilkCevap = !gecmis.some((t) => t.role === 'assistant');
+    const oncekiEposta = aday.eposta ?? null;
 
     const turKaydi = async (patch: Record<string, unknown>) => {
         await admin.from('satis_turlar').insert({ telefon, sure_ms: Date.now() - t0, ...patch });
@@ -479,7 +484,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const system = [
         { type: 'text', text: KURALLAR },
         { type: 'text', text: BILGI, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati(), karsilama)}` },
+        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati(), karsilama, ilkCevap)}` },
     ];
     // deno-lint-ignore no-explicit-any
     const messages: any[] = [
@@ -521,6 +526,12 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         const { data: sonBot } = await admin.from('satis_mesajlar').select('metin')
             .eq('telefon', telefon).eq('yon', 'out').order('id', { ascending: false }).limit(1).maybeSingle();
         cevap = kapanisTekrariniAt(cevap, sonBot?.metin);
+        // Aynı soru iki kez sorulmaz; e-posta + salon adı alındıysa yeni soru yok.
+        cevap = soruTekrariniAt(cevap, aday.sorulanlar, Boolean(aday.eposta && aday.salon_adi));
+        // K1/K2 reklamından ilk cevap: "Merhaba" ve kodun kendisi yazılmaz.
+        if (ilkCevap && K_KODLARI.has(String(aday.kaynak ?? '').replace(/v\d+$/i, ''))) cevap = reklamKoduAt(cevap);
+        // E-posta bu turda geldi: hesap açılış saati + App Store bağlantısı mutlaka.
+        if (aday.eposta && aday.eposta !== oncekiEposta) cevap = epostaCevabiniTamamla(cevap);
     }
     if (!cevap) {
         cevap = YEDEK_CEVAP;
@@ -528,6 +539,16 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     }
     if (!(await gonder(admin, a, telefon, cevap))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
     await gecmisYaz(cevap, maliyet);
+    // Sorulan soruları konuşma durumunda tut.
+    const sorulanlar = sorulanlariBirlestir(aday.sorulanlar, [cevap]);
+    const durumYama: Record<string, unknown> = { sorulanlar };
+    // Kişi denemek istedi (onaylı deneme metni gitti): sıcak aday bildirimi, bir kez.
+    if (denemeMetniMi(cevap) && !aday.sicak_bildirildi_at) {
+        await bildir(admin, denemeIstediBildirimi(aday));
+        durumYama.sicak_bildirildi_at = nowIso();
+        if (['yeni', 'bilgi_tamam', 'devredildi', ''].includes(String(aday.durum ?? ''))) durumYama.durum = 'deneme';
+    }
+    await admin.from('satis_adaylari').update(durumYama).eq('telefon', telefon);
     await turKaydi({ model, cagri: calls, maliyet_usd: maliyet, hata: error });
     return true;
 }
@@ -568,14 +589,14 @@ async function arac(
         } else if (yama.salon_adi && !aday.salon_adi && aday.eposta) {
             // Deneme bildirimi salon adı olmadan gitmişti: adı gelince bir kez daha.
             await bildir(admin, denemeBildirimi(yeni, true));
-        }
-        // Sıcak aday (2+ bilgi) → görüşme vermeden susabilir; Furkan hemen bilsin.
-        // Aynı anda görüşme bildirimi gidiyorsa ayrıca gönderilmez (o zaten daha dolu).
-        if (sicakMi(yeni) && !yeni.sicak_bildirildi_at) {
-            if (!gorusmeBildirimi) await bildir(admin, sicakBildirimi(yeni));
+        } else if (yama.durum === 'deneme' && !yeni.sicak_bildirildi_at) {
+            // Kişi denemek istedi (e-posta henüz yok): sıcak aday bildirimi, bir kez.
+            await bildir(admin, denemeIstediBildirimi(yeni));
             patch.sicak_bildirildi_at = nowIso();
             yeni = { ...yeni, sicak_bildirildi_at: patch.sicak_bildirildi_at as string };
         }
+        // 2026-12-07: "iki bilgi öğrenildi" sıcak aday bildirimi KALKTI; sıcak aday
+        // yalnız deneme / e-posta / görüşme / bot cevap veremedi olaylarında gider.
         if (gorusmeBildirimi) {
             await bildir(admin, adayBildirimi(yeni));
             await hatirlat();
@@ -883,22 +904,36 @@ async function denemeTuru(admin: Admin): Promise<unknown> {
     const client = new Anthropic({ apiKey, maxRetries: 1 });
     const t0 = Date.now();
     const sonuclar = await Promise.all(SENARYOLAR.map(async (sen) => {
+        // Canlıdaki gibi: sorulmuş sorular geçmişten, ilk cevap bayrağı.
+        const botMesajlari = sen.gecmis.filter((t) => t.role === 'assistant').map((t) => t.content);
+        const senAday: Aday = { ...sen.aday, sorulanlar: sorulanlariBirlestir(sen.aday.sorulanlar, botMesajlari) };
+        const ilkCevap = botMesajlari.length === 0;
+        let yeniEposta: string | null = null;
+        let yeniSalon: string | null = null;
         const system = [
             { type: 'text', text: KURALLAR },
             { type: 'text', text: BILGI, cache_control: { type: 'ephemeral' } },
-            { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(sen.aday, istanbulSaati(), sen.karsilama ?? null)}` },
+            { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(senAday, istanbulSaati(), sen.karsilama ?? null, ilkCevap)}` },
         ];
         const messages = [
             ...gecmisiDuzenle([...sen.gecmis, { role: 'user', content: sen.gelen }], 30).map((t) => ({ role: t.role, content: t.content })),
         ];
         const r = await modelDongusu({
             client, model, effort, system, messages, deadline: t0 + 55_000,
-            aracFn: async () => ({ ok: true, eksik: [], not: ARAC_SONRASI_NOT }),
+            aracFn: async (_ad: string, girdi: Record<string, unknown>) => {
+                if (girdi?.eposta && !senAday.eposta) yeniEposta = String(girdi.eposta);
+                if (girdi?.salon_adi) yeniSalon = String(girdi.salon_adi);
+                return { ok: true, eksik: [], not: ARAC_SONRASI_NOT };
+            },
         });
-        // Canlıdaki gibi: önceki bot mesajı kapanışlıysa kapanış tekrarı atılır.
+        // Canlıdaki emniyetler: kapanış tekrarı, soru tekrarı, K1/K2, e-posta cevabı.
         const ham = sanitizeForWhatsApp(r.finalText);
         const sonBot = [...sen.gecmis].reverse().find((t) => t.role === 'assistant')?.content;
-        const cevap = kapanisTekrariniAt(ham, sonBot);
+        let cevap = kapanisTekrariniAt(ham, sonBot);
+        const eposta = senAday.eposta ?? yeniEposta;
+        cevap = soruTekrariniAt(cevap, senAday.sorulanlar, Boolean(eposta && (senAday.salon_adi ?? yeniSalon)));
+        if (ilkCevap && K_KODLARI.has(String(senAday.kaynak ?? '').replace(/v\d+$/i, ''))) cevap = reklamKoduAt(cevap);
+        if (yeniEposta) cevap = epostaCevabiniTamamla(cevap);
         return {
             ad: sen.ad, aciklama: sen.aciklama, gelen: sen.gelen,
             ...denetle(sen, cevap),

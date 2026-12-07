@@ -110,6 +110,13 @@ yazılır, aşama `deneme` olur ve "🔥 Sıcak aday · deneme istiyor" bildirim
 e-posta). Furkan hesabı açıp uygulama linkini WhatsApp'tan gönderir. Satın alma bağlantısı yalnız kişi
 ödemek isterse. Kişi kendisi görüşmek isterse saat yine alınır (eski görüşme bildirimi).
 
+**Soru tekrarı, kimlik, K1/K2 (göç 152, 2026-12-07):** Bot kendini "TimeFlow'un akıllı asistanıyım" diye
+tanıtır. Sorduğu soruların konusu `satis_adaylari.sorulanlar`'da tutulur; aynı soru ikinci kez sorulmaz (kod da
+atar), e-posta + salon adı alındıktan sonra yeni soru yok. İlk mesajda "(K1)" / "(K2)" varsa selam ve kod yok:
+K1 kartsız deneme + e-posta, K2 hatırlatma (1 gün 2 saat önce) + deneme teklifi. E-posta gelince hesap açılış
+saati (10:00–20:00 arası 15 dk, dışında sabah 10:00) + App Store bağlantısı gider. "Sıcak aday" bildirimi artık
+yalnız deneme isteyince, e-posta gelince, görüşme isteyince (ve bot cevap veremeyince uyarı) gelir.
+
 ## Adaylara bakmak
 Studio → SQL:
 ```sql

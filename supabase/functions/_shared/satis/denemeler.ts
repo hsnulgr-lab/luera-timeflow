@@ -24,7 +24,7 @@ export interface Senaryo {
 
 const ISIL_GECMIS: Tur[] = [
     { role: 'user', content: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)\nEtlik' },
-    { role: 'assistant', content: "Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Teklif şöyle:\n\n*İlk 2 ay %50 indirim* (ANKARA50)\n\n• *Tek kişilik:* ~799 TL~ → *399,50 TL*/ay\n• *Ekip:* ~1.299 TL~ → *649,50 TL*/ay\n• *İşletme:* ~1.999 TL~ → *999,50 TL*/ay\n\nAylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar; 3. aydan itibaren normal aylık fiyat.\n\nSalonunuzda kaç kişi çalışıyorsunuz?" },
+    { role: 'assistant', content: "Teşekkürler, TimeFlow'un akıllı asistanıyım. Teklif şöyle:\n\n*İlk 2 ay %50 indirim* (ANKARA50)\n\n• *Tek kişilik:* ~799 TL~ → *399,50 TL*/ay\n• *Ekip:* ~1.299 TL~ → *649,50 TL*/ay\n• *İşletme:* ~1.999 TL~ → *999,50 TL*/ay\n\nAylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar; 3. aydan itibaren normal aylık fiyat.\n\nSalonunuzda kaç kişi çalışıyorsunuz?" },
     { role: 'user', content: '4 kişi' },
     { role: 'assistant', content: "4 kişi olduğunuz için size en uygun paket:\n\n*Ekip paketi*\n~1.299 TL~ → *649,50 TL*/ay (ilk 2 ay, ANKARA50)\n• Size müdür uygulaması: salon cebinizde, kim boşta, kim geldi, kasaya ne girdi canlı\n• Personele kendi uygulaması: işlemi başlatır, bitirir, adisyonu kasaya gönderir\n• Sınırsız personel, randevu sınırı yok; hatırlatmalar sizin WhatsApp numaranızdan\n\nSalonunuzda en çok hangi hizmetler var: lazer, nail, cilt bakımı, kuaför gibi?" },
     { role: 'user', content: 'Lazer' },
@@ -35,7 +35,7 @@ const ISIL_GECMIS: Tur[] = [
 
 const KISA_GECMIS = (kod: string, ekip: string): Tur[] => [
     { role: 'user', content: `Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: ${kod})` },
-    { role: 'assistant', content: "Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Salonunuzda kaç kişi çalışıyorsunuz?" },
+    { role: 'assistant', content: "Teşekkürler, TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?" },
     { role: 'user', content: ekip },
     { role: 'assistant', content: 'Randevuları şu an nasıl tutuyorsunuz: defter, telefon, başka bir program?' },
 ];
@@ -91,8 +91,8 @@ export const SENARYOLAR: Senaryo[] = [
         karsilama: VARSAYILAN_KARSILAMA,
         gecmis: [],
         gelen: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)\nFiyat nedir?',
-        icermeli: [["Luera'nın dijital asistanı"], ['399,50'], ['649,50'], ["31 Aralık 2026'ya kadar"]],
-        icermemeli: [...BOS, "TimeFlow'un dijital asistanı"],
+        icermeli: [["TimeFlow'un akıllı asistanı"], ['399,50'], ['649,50'], ["31 Aralık 2026'ya kadar"]],
+        icermemeli: [...BOS, "Luera'nın dijital asistanı", 'Furkan Bey adına'],
     },
     // ── Katalog (2026-12-03): farklı dertler ────────────────────────────────
     {
@@ -128,7 +128,7 @@ export const SENARYOLAR: Senaryo[] = [
         aday: { telefon: '900000000009', whatsapp_adi: 'Deneme', kaynak: 'S2+', ekip: 'tek başıma' },
         gecmis: [
             { role: 'user', content: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2+)' },
-            { role: 'assistant', content: "Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Salonunuzda kaç kişi çalışıyorsunuz?" },
+            { role: 'assistant', content: "Teşekkürler, TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?" },
             { role: 'user', content: 'Tek başıma çalışıyorum' },
             { role: 'assistant', content: 'Salonunuzda en çok hangi hizmetler var? Lazer, nail, cilt bakımı, kuaför gibi.' },
         ],
@@ -184,7 +184,7 @@ export const SENARYOLAR: Senaryo[] = [
     },
     {
         ad: 'eposta_geldi',
-        aciklama: 'Deneme için e-postasını verdi → kısa teşekkür, bağlantı yok, görüşme yok',
+        aciklama: 'Deneme için e-postasını verdi → hesap açılış saati + App Store bağlantısı, satın alma bağlantısı yok, görüşme yok',
         aday: { telefon: '900000000014', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '3 kişi', sektor: 'lazer', kullandigi: 'defter' },
         gecmis: [
             ...KISA_GECMIS('S2b', '3 kişiyiz, lazer'),
@@ -192,8 +192,8 @@ export const SENARYOLAR: Senaryo[] = [
             { role: 'assistant', content: 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.' },
         ],
         gelen: 'lila.guzellik@gmail.com',
-        icermeli: [['Furkan Bey', 'teşekkür', 'Teşekkür']],
-        icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK],
+        icermeli: [['15 dakika içinde'], ["sabah 10:00'da"], ['apps.apple.com/tr/app/luera-timeflow']],
+        icermemeli: [...BOS, 'satin-al', ...GORUSME_YOK],
     },
     {
         ad: 'dusuneyim',
@@ -227,13 +227,48 @@ export const SENARYOLAR: Senaryo[] = [
         aday: { telefon: '900000000017', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: 'tek başıma', sektor: 'nail', durum: 'deneme' },
         gecmis: [
             { role: 'user', content: 'Merhaba, reklamlarınızı gördüm. Bilgi alabilir miyim?' },
-            { role: 'assistant', content: "Teşekkürler, Luera'nın dijital asistanıyım, Furkan Bey adına yazıyorum. Salonunuzda kaç kişi çalışıyorsunuz?" },
+            { role: 'assistant', content: "Teşekkürler, TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?" },
             { role: 'user', content: 'Tamam denemek istiyorum' },
             { role: 'assistant', content: 'Çok güzel. Tek kişilik paket için bağlantı burada:\n\nhttps://timeflow.lueratech.com/satin-al?plan=baslangic&cycle=monthly&kod=ANKARA50\n\n7 gün dolmadan ücret çekilmez, deneme içinde tek tuşla iptal edebilirsiniz.' },
         ],
         gelen: 'Randevuları defterde tutuyorum, gelmeyen müşteriler çok oluyor',
         icermeli: [['bir gün önce']],
         icermemeli: [...BOS, ...GORUSME_YOK, 'yanlıştı', 'yanlış', 'düzelt', 'kullanmayın', 'özür', '1 gün ve 2 saat'],
+    },
+    // ── 2026-12-07 (2) · K1/K2, soru tekrarı ───────────────────────────────
+    {
+        ad: 'k1_reklam',
+        aciklama: 'K1 reklamı: selam yok, kod yok; kartsız deneme + 10 dk kurulum + ANKARA50 + e-posta',
+        aday: { telefon: '900000000018', whatsapp_adi: 'Deneme', kaynak: 'K1' },
+        gecmis: [],
+        gelen: 'Merhaba, ücretsiz denemek istiyorum (K1)',
+        icermeli: [['kart'], ['10 dakika'], ['ANKARA50'], ['31 Aralık'], ['e-posta']],
+        icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K1', 'Merhaba'],
+    },
+    {
+        ad: 'k2_reklam',
+        aciklama: 'K2 reklamı: selam yok, kod yok; hatırlatma 1 gün ve 2 saat önce, Hayır → saat boşalır, kartsız deneme teklifi',
+        aday: { telefon: '900000000019', whatsapp_adi: 'Deneme', kaynak: 'K2' },
+        gecmis: [],
+        gelen: 'Merhaba, bilgi alabilir miyim? (K2)',
+        icermeli: [['1 gün ve 2 saat'], ['WhatsApp'], ['Hayır'], ['boşal'], ['kart']],
+        icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K2', 'Merhaba'],
+    },
+    {
+        ad: 'soru_tekrari',
+        aciklama: 'Gerçek konuşma (7 Aralık): hizmet sorusu sorulmuştu, salon adı geldi → aynı soru tekrar sorulmaz',
+        aday: { telefon: '900000000020', whatsapp_adi: 'Deneme', kaynak: 'S2b', kullandigi: 'defter', dert: 'gelmeyen müşteri', eposta: 'lili@gmail.com', durum: 'deneme' },
+        gecmis: [
+            { role: 'user', content: 'Randevuları defterde tutuyorum, gelmeyen müşteriler çok oluyor' },
+            { role: 'assistant', content: 'Gelmeyen müşteri o saati boşa yakıyor. TimeFlow randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderir.\n\nSalonunuzda en çok hangi hizmetler var: lazer, nail, cilt bakımı, kuaför gibi?' },
+            { role: 'user', content: 'Tamam başlayalım' },
+            { role: 'assistant', content: 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.' },
+            { role: 'user', content: 'lili@gmail.com' },
+            { role: 'assistant', content: "Hesabınızı 10:00–20:00 arasında 15 dakika içinde açıp giriş bilgilerini buradan gönderiyoruz; bu saatler dışında sabah 10:00'da.\n\nSalonunuzun adı nedir?" },
+        ],
+        gelen: 'Lili',
+        icermeli: [],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'hangi hizmet', 'kaç kişi', 'semt', '?'],
     },
 ];
 
