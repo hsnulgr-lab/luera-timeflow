@@ -742,3 +742,33 @@ test('kimlik: ilk cevap tanıtımla başlar (reklamdansa Merhaba yok), sonra tek
     const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
     assert.equal((src.match(/cevap = kimlikDuzelt\(cevap, \{ ilk: ilkCevap/g) ?? []).length, 2);
 });
+
+test('Android (2026-12-08): çalışıyormuş gibi anlatılmaz; bilgisayar sorusu; bekleme bildirimi', async () => {
+    const { soruKonulari } = await import('../supabase/functions/_shared/satis/satis.ts');
+    const { SENARYOLAR } = await import('../supabase/functions/_shared/satis/denemeler.ts');
+    const tum = BILGI + KURALLAR;
+    // Eski vaatler tamamen çıktı.
+    assert.doesNotMatch(tum, /tarayıcı/i);
+    assert.doesNotMatch(tum, /ana ekran/i);
+    assert.doesNotMatch(tum, /Android dahil/);
+    // Yeni akış: iPhone ya da bilgisayar paneli, Android paneli üzerinde çalışılıyor, WhatsApp telefondan bağımsız, tek soru.
+    const akis = KURALLAR.split('ANDROID KULLANAN')[1].split('"Düşüneyim"')[0];
+    assert.match(akis, /iPhone uygulamasından ya da bilgisayardan açılan panelden/);
+    assert.match(akis, /Android telefona özel panel üzerinde çalışıyoruz/);
+    assert.match(akis, /hatırlatmalar ve akıllı asistan WhatsApp üzerinden çalışır/);
+    assert.match(akis, /hangi telefonu kullandığı fark etmez/);
+    assert.match(akis, /"Salonda bilgisayarınız var mı\?"/);
+    assert.match(akis, /"Android paneli hazır olduğunda size buradan haber verelim mi\?"/);
+    assert.match(akis, /sebep: android_bekliyor/);
+    assert.match(akis, /"yakında" deme/);
+    // Araçta ve bildirimde yeni sebep.
+    const ilet = ARACLAR.find((a) => a.name === 'furkana_ilet');
+    assert.ok(ilet.input_schema.properties.sebep.enum.includes('android_bekliyor'));
+    const b = devirBildirimi({ telefon: '905551112233', whatsapp_adi: 'Ayşe' }, 'android_bekliyor', 'Bilgisayarı yok');
+    assert.match(b.title, /^Android bekliyor: /);
+    // İki soru da "bir daha sorma" listesine girer.
+    assert.deepEqual(soruKonulari('Salonda bilgisayarınız var mı?'), ['bilgisayar']);
+    assert.deepEqual(soruKonulari('Android paneli hazır olduğunda size buradan haber verelim mi?'), ['android_haber']);
+    // Deneme senaryoları.
+    for (const ad of ['android', 'android_bilgisayar_yok']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
+});

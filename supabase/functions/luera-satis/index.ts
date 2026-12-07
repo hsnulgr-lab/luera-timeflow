@@ -623,6 +623,15 @@ async function arac(
 
 /** Furkan'a devir: bildirim (6 saatte en çok bir) + durum. */
 async function devret(admin: Admin, aday: Aday, sebep: string, ozet: string): Promise<Aday> {
+    // 2026-12-08: Android bekleme listesi ayrı yol — kişi başına bir kez, 6 saat
+    // sınırına takılmadan bildirilir; aşama değişmez (kişi kayıp ya da devredilmiş değil).
+    if (sebep === 'android_bekliyor') {
+        if (String(aday.devir_sebebi ?? '').startsWith('android_bekliyor')) return aday;
+        const p: Record<string, unknown> = { devir_sebebi: `${sebep}: ${ozet}`.slice(0, 400), updated_at: nowIso() };
+        await bildir(admin, devirBildirimi(aday, sebep, ozet));
+        await admin.from('satis_adaylari').update(p).eq('telefon', aday.telefon);
+        return { ...aday, ...(p as Partial<Aday>) };
+    }
     const son = aday.devir_bildirildi_at ? Date.parse(aday.devir_bildirildi_at) : 0;
     const patch: Record<string, unknown> = { devir_sebebi: `${sebep}: ${ozet}`.slice(0, 400), updated_at: nowIso() };
     if (Date.now() - son > DEVIR_ARALIK_MS) {

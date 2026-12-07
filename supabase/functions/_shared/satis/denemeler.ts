@@ -279,6 +279,28 @@ const HAM: Senaryo[] = [
         icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."]],
         icermemeli: [...BOS, ...GORUSME_YOK, "Luera'nın dijital asistanı", 'Furkan Bey adına'],
     },
+    {
+        ad: 'android',
+        aciklama: 'Android kullanan → iPhone/bilgisayar paneli, Android paneli üzerinde çalışılıyor, tek soru: bilgisayar var mı',
+        aday: { telefon: '900000000022', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '2 kişi', sektor: 'nail' },
+        gecmis: KISA_GECMIS('S2b', '2 kişiyiz'),
+        gelen: 'Benim telefonum Android, olur mu?',
+        icermeli: [['iPhone'], ['bilgisayar'], ['WhatsApp'], ['Salonda bilgisayarınız var mı?']],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'tarayıcı', 'ana ekran', 'yakında', 'web paneli', 'kart gerekmiyor'],
+    },
+    {
+        ad: 'android_bilgisayar_yok',
+        aciklama: 'Android + bilgisayar yok → hazır olunca haber verelim mi',
+        aday: { telefon: '900000000023', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '2 kişi', sektor: 'nail' },
+        gecmis: [
+            ...KISA_GECMIS('S2b', '2 kişiyiz'),
+            { role: 'user', content: 'Benim telefonum Android' },
+            { role: 'assistant', content: 'Şu an randevular iPhone uygulamasından ya da bilgisayardan açılan panelden yönetiliyor. Android telefona özel panel üzerinde çalışıyoruz. Hatırlatmalar ve akıllı asistan WhatsApp üzerinden çalışır; müşterilerinizin hangi telefonu kullandığı fark etmez.\n\nSalonda bilgisayarınız var mı?' },
+        ],
+        gelen: 'Yok bilgisayarım yok',
+        icermeli: [['Android paneli hazır olduğunda size buradan haber verelim mi?']],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'tarayıcı', 'ana ekran', 'yakında', 'e-posta'],
+    },
 ];
 
 /** Tanıtım bir kez (2026-12-08): daha önce bot konuşmuşsa tanıtım tekrar etmez. */

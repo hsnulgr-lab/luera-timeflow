@@ -32,6 +32,7 @@ export interface Aday {
     durum?: string | null;
     aday_bildirildi_at?: string | null;
     devir_bildirildi_at?: string | null;
+    devir_sebebi?: string | null;
 }
 
 export interface Tur {
@@ -499,6 +500,7 @@ const SEBEP: Record<string, string> = {
     satin_almak_istiyor: 'Satın almak / denemek istiyor',
     odeme_fatura: 'Ödeme / fatura sorusu',
     demo_istiyor: 'Asistanı görmek istiyor',
+    android_bekliyor: 'Android bekliyor',
     baska_sektor: 'Salon dışı işletme',
     is_birligi: 'İş birliği teklifi',
     sikayet: 'Şikâyet',
@@ -765,6 +767,8 @@ const SORU_KALIPLARI: [string, RegExp][] = [
     ['eposta', /e-?posta/],
     ['gorusme', /hangi saat|hangi gün/],
     ['numara', /hangi numara/],
+    ['bilgisayar', /bilgisayar[ıi]n[ıi]z var m[ıi]/],
+    ['android_haber', /haber verelim mi/],
 ];
 
 /** Kod tekrarını atmaz: onaylı metinlerin parçası (deneme e-postası) ya da gerektiğinde yeniden sorulur. */
@@ -774,6 +778,7 @@ export const SORU_ADI: Record<string, string> = {
     salon_adi: 'salon adı', sehir: 'semt', ekip: 'kişi sayısı', sektor: 'hizmetler',
     kullandigi: 'randevuyu nasıl tuttuğu', dert: 'en büyük dert', salon_sahibi: 'salon sahibi mi',
     eposta: 'e-posta', gorusme: 'görüşme saati', numara: 'aranacak numara',
+    bilgisayar: 'salonda bilgisayar var mı', android_haber: 'Android hazır olunca haber verelim mi',
 };
 
 /** Metindeki soru cümleleri ("…?") */
