@@ -103,10 +103,17 @@ için "hangi numaradan arasın?" diye sorar (`aranacak_telefon`). Bot bir mesaja
 olup bota ulaşmamış ya da yarıda kalmış mesajı (son 60 dk) işler ve "Kaçan mesaj yakalandı" bildirir.
 Olaylar: `select * from satis_olaylar order by id desc limit 50;`
 
+**Kartsız deneme (göç 151, karar 2026-12-07):** Bot görüşme önermez; cevabın sonunda çağrı gerekiyorsa tek
+kapanış: "İsterseniz denemenizi hemen açalım, kart gerekmiyor." (üst üste iki mesajda gitmez; kod da atar).
+Denemek isteyene satın alma bağlantısı GİTMEZ, e-posta istenir. E-posta gelince `satis_adaylari.eposta`
+yazılır, aşama `deneme` olur ve "🔥 Sıcak aday · deneme istiyor" bildirimi gelir (salon adı, telefon,
+e-posta). Furkan hesabı açıp uygulama linkini WhatsApp'tan gönderir. Satın alma bağlantısı yalnız kişi
+ödemek isterse. Kişi kendisi görüşmek isterse saat yine alınır (eski görüşme bildirimi).
+
 ## Adaylara bakmak
 Studio → SQL:
 ```sql
-select telefon, whatsapp_adi, salon_adi, sektor, aranma_zamani, kaynak, durum, son_mesaj_at
+select telefon, whatsapp_adi, salon_adi, eposta, sektor, aranma_zamani, kaynak, durum, son_mesaj_at
 from satis_adaylari order by son_mesaj_at desc nulls last;
 ```
 

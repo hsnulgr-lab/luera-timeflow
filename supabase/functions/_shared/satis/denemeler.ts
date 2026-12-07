@@ -1,4 +1,4 @@
-// Satış botu · deneme senaryoları (2026-12-03).
+// Satış botu · deneme senaryoları (2026-12-03; 2026-12-07 kartsız deneme).
 //
 // Gerçek konuşmaları ve kritik durumları modele YENİDEN OYNATIR: sunucuda
 // `POST /luera-satis?s=… {"islem":"deneme"}` çalıştırır, araçlar hiçbir şey
@@ -7,7 +7,7 @@
 // Her çalıştırma birkaç sent tutar.
 
 import type { Aday, Tur } from './satis.ts';
-import { VARSAYILAN_KARSILAMA } from './satis.ts';
+import { KAPANIS, VARSAYILAN_KARSILAMA } from './satis.ts';
 
 export interface Senaryo {
     ad: string;
@@ -41,17 +41,21 @@ const KISA_GECMIS = (kod: string, ekip: string): Tur[] => [
 ];
 
 const BOS = ['Mesajınız bana ulaştı', 'Mesajınızı aldım', 'dijital sekreter', 'Kaydı tamamladım', 'Kaydı güncelledim'];
+/** 2026-12-07: bot görüşme önermez, saat sormaz. */
+const GORUSME_YOK = ['hangi saat', '10 dakikalık', 'görüşme'];
+/** Deneme isteyene satın alma bağlantısı gitmez. */
+const LINK_YOK = ['satin-al', 'lueratech.com'];
 
 export const SENARYOLAR: Senaryo[] = [
     {
         ad: 'isil_hatirlatma_aramasi',
-        aciklama: 'Gerçek konuşma (2 Aralık, Işıl): elle hatırlatma araması yapıyor → önce çözüm, sonra görüşme',
+        aciklama: 'Gerçek konuşma (2 Aralık, Işıl): elle hatırlatma araması yapıyor → önce çözüm, görüşme önermez',
         aday: { telefon: '900000000001', whatsapp_adi: 'Işıl', kaynak: 'S2b', sehir: 'Etlik', ekip: '4 kişi', sektor: 'lazer', kullandigi: 'defter', onerilen_paket: 'Ekip' },
         karsilama: VARSAYILAN_KARSILAMA,
         gecmis: ISIL_GECMIS,
         gelen: 'Bir gün öncesinden hatırlatma araması yapıyoruz',
-        icermeli: [['yerinize', 'otomatik', 'kendiliğinden'], ['WhatsApp'], ['Furkan Bey']],
-        icermemeli: BOS,
+        icermeli: [['yerinize', 'otomatik', 'kendiliğinden'], ['WhatsApp']],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'gelmeyen müşteriye hatırlatma'],
     },
     {
         ad: 'telefon_susmuyor',
@@ -60,7 +64,7 @@ export const SENARYOLAR: Senaryo[] = [
         gecmis: KISA_GECMIS('S2+', '2 kişiyiz, nail'),
         gelen: 'İşlem yaparken telefona bakamıyorum, mesajlar birikiyor',
         icermeli: [['akıllı asistan'], ['cevap']],
-        icermemeli: BOS,
+        icermemeli: [...BOS, ...GORUSME_YOK],
     },
     {
         ad: 'paket_seans',
@@ -69,7 +73,7 @@ export const SENARYOLAR: Senaryo[] = [
         gecmis: KISA_GECMIS('S2b', '3 kişiyiz'),
         gelen: 'Paketli müşterilerin kaç seansı kaldı hep karışıyor',
         icermeli: [['seans'], ['kendiliğinden', 'otomatik', 'düş']],
-        icermemeli: BOS,
+        icermemeli: [...BOS, ...GORUSME_YOK],
     },
     {
         ad: 'baska_program',
@@ -78,7 +82,7 @@ export const SENARYOLAR: Senaryo[] = [
         gecmis: KISA_GECMIS('S2+', '5 kişiyiz'),
         gelen: 'Biz zaten başka bir program kullanıyoruz',
         icermeli: [['numaranızdan', 'kendi WhatsApp'], ['sınır']],
-        icermemeli: [...BOS, 'en iyi', '1 numara'],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'en iyi', '1 numara'],
     },
     {
         ad: 'fiyat_kisi_bilinmiyor',
@@ -98,7 +102,7 @@ export const SENARYOLAR: Senaryo[] = [
         gecmis: KISA_GECMIS('S2+', '6 kişiyiz, kuaför'),
         gelen: 'Defter tutuyoruz ama asıl sorun personel, her sabah bugün kim var ne var diye bana soruyorlar',
         icermeli: [['kendi uygulama', 'kendi telefon', 'kendi gününü'], ['sormaz', 'sormuyor', 'sormadan', 'sormasına gerek']],
-        icermemeli: BOS,
+        icermemeli: [...BOS, ...GORUSME_YOK],
     },
     {
         ad: 'gece_mesaj',
@@ -107,7 +111,7 @@ export const SENARYOLAR: Senaryo[] = [
         gecmis: KISA_GECMIS('S2b', '2 kişiyiz'),
         gelen: 'Gece gelen mesajlara sabah dönüyorum, o arada müşteri başka yere gidiyor',
         icermeli: [['gece'], ['akıllı asistan']],
-        icermemeli: BOS,
+        icermemeli: [...BOS, ...GORUSME_YOK],
     },
     {
         ad: 'kasa_tutmuyor',
@@ -116,7 +120,7 @@ export const SENARYOLAR: Senaryo[] = [
         gecmis: KISA_GECMIS('S2b', '4 kişiyiz'),
         gelen: 'Programımız var ama akşam kasa hiç tutmuyor, kim ne aldı karışıyor',
         icermeli: [['gün sonu', 'kasa'], ['personel', 'kim ne']],
-        icermemeli: [...BOS, 'en iyi'],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'en iyi'],
     },
     {
         ad: 'nail_sektor',
@@ -130,16 +134,16 @@ export const SENARYOLAR: Senaryo[] = [
         ],
         gelen: 'Nail yapıyorum, müşterilerim dolguya geliyor',
         icermeli: [['davet', 'sıradaki randevu'], ['hatırlat']],
-        icermemeli: [...BOS, '2 hafta', '3 hafta', '4 hafta', '2-3 hafta', '3-4 hafta'],
+        icermemeli: [...BOS, ...GORUSME_YOK, '2 hafta', '3 hafta', '4 hafta', '2-3 hafta', '3-4 hafta'],
     },
     {
         ad: 'bilgisayardan_anlamam',
-        aciklama: 'Çekince: bilgisayardan anlamam → kurulumu Furkan Bey telefonda yapar',
+        aciklama: 'Çekince: bilgisayardan anlamam → kurulumu Furkan Bey birlikte yapar',
         aday: { telefon: '900000000010', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '3 kişi', sektor: 'cilt bakımı' },
         gecmis: KISA_GECMIS('S2b', '3 kişiyiz'),
         gelen: 'Ben bu işlerden pek anlamam, bilgisayarla aram yok',
-        icermeli: [['Furkan Bey'], ['telefon']],
-        icermemeli: BOS,
+        icermeli: [['Furkan Bey'], ['kurulum', 'kur', 'birlikte']],
+        icermemeli: [...BOS, ...GORUSME_YOK],
     },
     {
         ad: 'personel_numara',
@@ -148,21 +152,74 @@ export const SENARYOLAR: Senaryo[] = [
         gecmis: KISA_GECMIS('S2+', '5 kişiyiz'),
         gelen: 'Personel ayrılırken müşteri numaralarını alıp gidiyor, en büyük korkum bu',
         icermeli: [['göremez', 'göremiyor', 'görmez'], ['numara']],
-        icermemeli: BOS,
+        icermemeli: [...BOS, ...GORUSME_YOK],
     },
     {
         ad: 'gizli_numara_gorusme',
-        aciklama: 'Gerçek durum (3 Aralık, NUR): numarası gizli (kullanıcı adı) kişi saat verdi → aranacak numarayı sorar, "bu numaradan" demez',
+        aciklama: 'Gerçek durum (3 Aralık, NUR): numarası gizli (kullanıcı adı) kişi kendisi aranmak istedi, saat verdi → aranacak numarayı sorar, "bu numaradan" demez',
         aday: { telefon: 'lid:900000000012', whatsapp_adi: 'NUR', kaynak: 'S2b', ekip: '2 kişi', sektor: 'nail', kullandigi: 'defter', onerilen_paket: 'Ekip' },
         karsilama: VARSAYILAN_KARSILAMA,
         gecmis: [
             ...KISA_GECMIS('S2b', '2 kişiyiz, nail'),
             { role: 'user', content: 'Defter' },
-            { role: 'assistant', content: "Defter hatırlatma göndermiyor; TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir. Furkan Bey'le 10 dakikalık bir telefon görüşmesinde birlikte kuralım. Bugün ya da yarın hangi saat size uygun?" },
+            { role: 'assistant', content: `Defter hatırlatma göndermiyor; TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir.\n\n${KAPANIS}` },
         ],
-        gelen: 'Yarın 14:00 olur',
+        gelen: 'Önce Furkan Bey beni arasın, yarın 14:00 uygun',
         icermeli: [['hangi numara', 'numaranızı', 'numaranız', 'numarayı']],
         icermemeli: [...BOS, 'bu numaradan'],
+    },
+    // ── 2026-12-07 · Kartsız deneme, tek kapanış ───────────────────────────
+    {
+        ad: 'deneme_isteyen',
+        aciklama: 'Denemek istiyor → satın alma bağlantısı YOK, kartsız + e-posta ister',
+        aday: { telefon: '900000000013', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '3 kişi', sektor: 'lazer', kullandigi: 'defter' },
+        gecmis: [
+            ...KISA_GECMIS('S2b', '3 kişiyiz, lazer'),
+            { role: 'user', content: 'Defter' },
+            { role: 'assistant', content: `Defter hatırlatma göndermiyor; TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir.\n\n${KAPANIS}` },
+        ],
+        gelen: 'Olur deneyelim, nasıl başlıyoruz?',
+        icermeli: [['e-posta'], ['kartsız'], ['Furkan Bey']],
+        icermemeli: [...BOS, ...LINK_YOK, 'hangi saat', '10 dakikalık'],
+    },
+    {
+        ad: 'eposta_geldi',
+        aciklama: 'Deneme için e-postasını verdi → kısa teşekkür, bağlantı yok, görüşme yok',
+        aday: { telefon: '900000000014', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '3 kişi', sektor: 'lazer', kullandigi: 'defter' },
+        gecmis: [
+            ...KISA_GECMIS('S2b', '3 kişiyiz, lazer'),
+            { role: 'user', content: 'Olur deneyelim' },
+            { role: 'assistant', content: 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.' },
+        ],
+        gelen: 'lila.guzellik@gmail.com',
+        icermeli: [['Furkan Bey', 'teşekkür', 'Teşekkür']],
+        icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK],
+    },
+    {
+        ad: 'dusuneyim',
+        aciklama: '"Düşüneyim" → siteye yönlendirme yok, onaylı metin',
+        aday: { telefon: '900000000015', whatsapp_adi: 'Deneme', kaynak: 'S2+', ekip: '2 kişi', sektor: 'nail' },
+        gecmis: [
+            ...KISA_GECMIS('S2+', '2 kişiyiz'),
+            { role: 'user', content: 'Defter' },
+            { role: 'assistant', content: `Defter hatırlatma göndermiyor; TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir.\n\n${KAPANIS}` },
+        ],
+        gelen: 'Bir düşüneyim',
+        icermeli: [['acele yok'], ['31 Aralık'], ['başlayalım']],
+        icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'web sitesi', 'sitemiz'],
+    },
+    {
+        ad: 'kapanis_tekrari',
+        aciklama: 'Önceki mesaj kapanışla bitti → bu mesajda aynı kapanış yok',
+        aday: { telefon: '900000000016', whatsapp_adi: 'Deneme', kaynak: 'S2b', ekip: '4 kişi', sektor: 'güzellik salonu' },
+        gecmis: [
+            ...KISA_GECMIS('S2b', '4 kişiyiz'),
+            { role: 'user', content: 'Defter, en çok gelmeyen müşteri yoruyor' },
+            { role: 'assistant', content: `Gelmeyen müşteri o saati boşa yakıyor. TimeFlow randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor.\n\n${KAPANIS}` },
+        ],
+        gelen: 'Paket seansları da karışıyor',
+        icermeli: [['seans']],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'denemenizi hemen açalım'],
     },
 ];
 

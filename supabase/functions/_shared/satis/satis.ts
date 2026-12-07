@@ -21,6 +21,8 @@ export interface Aday {
     gorusme_at?: string | null;
     /** Numarası gizli kişinin aranmak için verdiği numara (göç 150). */
     aranacak_telefon?: string | null;
+    /** Deneme hesabı için verdiği e-posta (göç 151). */
+    eposta?: string | null;
     sicak_bildirildi_at?: string | null;
     takip_at?: string | null;
     durum?: string | null;
@@ -36,7 +38,7 @@ export interface Tur {
 /** aday_kaydet'in yazabileceği alanlar — başka anahtar veritabanına gitmez. */
 export const YAZILABILIR = [
     'ad', 'salon_adi', 'sektor', 'sehir', 'ekip', 'salon_sahibi', 'kullandigi', 'dert',
-    'aranma_zamani', 'kayip_nedeni', 'onerilen_paket', 'ozet', 'notlar', 'durum', 'aranacak_telefon',
+    'aranma_zamani', 'kayip_nedeni', 'onerilen_paket', 'ozet', 'notlar', 'durum', 'aranacak_telefon', 'eposta',
 ] as const;
 const UZUN = new Set(['notlar']);
 /** Özet bildirimde tek satır kalsın. */
@@ -64,6 +66,11 @@ export function adayYamasi(girdi: Record<string, unknown>): Record<string, strin
             if (n) out[k] = n;
             continue;
         }
+        if (k === 'eposta') {
+            const e = epostaTemizle(t);
+            if (e) out[k] = e;
+            continue;
+        }
         out[k] = t;
     }
     return out;
@@ -84,7 +91,7 @@ export function eksikAlanlar(a: Aday): string[] {
     if (!a.ekip) eksik.push('ekip');
     if (!a.sektor) eksik.push('sektor');
     if (!a.salon_adi) eksik.push('salon_adi');
-    if (!a.aranma_zamani) eksik.push('aranma_zamani');
+    // Görüşme saati artık bot sormaz (karar 2026-12-07): yalnız kişi isterse.
     return eksik;
 }
 
@@ -443,10 +450,10 @@ export function gunduzKesisir(bas: number, bit: number): boolean {
 export function dertCozumu(a: Aday): string {
     const t = `${a.dert ?? ''} ${a.kullandigi ?? ''}`.toLocaleLowerCase('tr-TR');
     if (/ar[ıi]yor|arama|teyit|telefonla hat[ıi]rlat/.test(t)) {
-        return 'Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. TimeFlow bu aramaları sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor: randevudan 1 gün ve 2 saat önce. Müşteri Evet/Hayır yazıyor; gelmeyecekse saat önceden boşalıyor.';
+        return 'Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. TimeFlow bu aramaları sizin yerinize yapıyor: randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor. Müşteri Evet/Hayır yazıyor; gelmeyecekse saat önceden boşalıyor.';
     }
     if (/gelmeyen|iptal|boş saat|bos saat/.test(t)) {
-        return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow hatırlatmayı randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik gönderiyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
+        return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
     }
     if (/telefon|mesaj|yetiş|yetis|susm/.test(t)) {
         return 'Mesajlara yetişmekte zorlandığınızı söylemiştiniz. TimeFlow\'un akıllı asistanı WhatsApp mesajlarına gece de cevap veriyor: boş saati bulup randevuyu takvime yazıyor. Her pakette var, ek ücret yok.';
@@ -457,15 +464,21 @@ export function dertCozumu(a: Aday): string {
     if (/defter|kafam|not al/.test(t)) {
         return 'Randevuları defterde tuttuğunuzu söylemiştiniz. Defter hatırlatma göndermiyor; TimeFlow\'da randevu takvime düşüyor, TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderiyor.';
     }
-    return 'TimeFlow hatırlatmayı randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik gönderiyor; müşteri Evet/Hayır yazıyor, gelmeyecekse saat önceden boşalıyor.';
+    return 'TimeFlow randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, gelmeyecekse saat önceden boşalıyor.';
 }
 
-/** Takip mesajının kendisi: kısa, derde dayalı, tek davet. */
-export function takipMesaji(a: Aday): string {
+/**
+ * Takip mesajının kendisi: kısa, derde dayalı, tek davet. Botun son mesajı
+ * kapanışla bittiyse aynı kapanış üst üste gelmesin diye "başlayalım" daveti.
+ */
+export function takipMesaji(a: Aday, sonBotMesaji = ''): string {
+    const kapanis = kapanisVarMi(sonBotMesaji)
+        ? 'Deneme kartsız; hazır olduğunuzda \'başlayalım\' yazmanız yeterli. İyi çalışmalar.'
+        : `${KAPANIS} İyi çalışmalar.`;
     return [
         'Merhaba, Luera\'nın dijital asistanıyım; önceki konuşmamızla ilgili kısa bir not:',
         dertCozumu(a),
-        'Furkan Bey\'le 10 dakikalık bir telefon görüşmesinde hesabınızı birlikte açabilirsiniz; uygun olduğunuz saati yazmanız yeterli. İyi çalışmalar.',
+        kapanis,
     ].join('\n\n');
 }
 
@@ -670,4 +683,49 @@ export function kacanMesajlar(kayitlar: any[], kayitliIdler: Set<string>, simdi 
         if (!Number.isFinite(ms) || ms < simdi - BEKCI_PENCERE_MS || ms > simdi - BEKCI_BEKLE_MS) return false;
         return !kayitliIdler.has(String(k.id));
     });
+}
+
+// ── Kapanış + kartsız deneme (karar 2026-12-07) ─────────────────────────────
+// Bot görüşme önermez; cevabın sonunda çağrı gerekiyorsa tek kapanış cümlesi.
+// Aynı kapanış üst üste iki mesajda gitmez (talimata ek, kodda da emniyet).
+export const KAPANIS = 'İsterseniz denemenizi hemen açalım, kart gerekmiyor.';
+
+const kapanisKalibi = () => /[^\n.!?]*denemenizi hemen açalım, kart gerekmiyor[.!]?/i;
+
+export function kapanisVarMi(metin: string | null | undefined): boolean {
+    return kapanisKalibi().test(String(metin ?? ''));
+}
+
+/** Botun bir önceki mesajı kapanışla bittiyse bu cevaptan kapanışı çıkarır. */
+export function kapanisTekrariniAt(cevap: string, oncekiBotMesaji: string | null | undefined): string {
+    if (!kapanisVarMi(oncekiBotMesaji) || !kapanisVarMi(cevap)) return cevap;
+    const temiz = cevap.replace(kapanisKalibi(), '').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return temiz || cevap;
+}
+
+/** "Ayse@Ornek.com " → "ayse@ornek.com"; e-posta değilse null. */
+export function epostaTemizle(v: unknown): string | null {
+    const t = String(v ?? '').trim().toLowerCase().replace(/^mailto:/, '');
+    return /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/.test(t) && t.length <= 120 ? t : null;
+}
+
+/**
+ * Kartsız deneme isteyen adayın e-postası geldi: Furkan'a sıcak aday
+ * bildirimi (salon adı, telefon, e-posta). Salon adı sonradan gelirse
+ * `guncelleme` ile bir kez daha gider.
+ */
+export function denemeBildirimi(a: Aday, guncelleme = false): Bildirim {
+    return {
+        title: `${guncelleme ? 'Deneme · salon adı geldi' : 'Sıcak aday · deneme istiyor'}: ${gorunenAd(a)}`,
+        message: [
+            `🏠 ${a.salon_adi && String(a.salon_adi).trim() ? String(a.salon_adi).trim() : 'Salon adı henüz yok'}`,
+            `📞 ${telefonSatiri(a)}`,
+            `✉️ ${a.eposta ?? '-'}`,
+            a.kaynak ? `📣 Reklam: ${a.kaynak}` : null,
+            '👉 Hesabı açıp uygulama linkini WhatsApp\'tan gönderin.',
+        ].filter(Boolean).join('\n'),
+        click: sohbetLinki(a),
+        priority: 5,
+        tags: ['fire'],
+    };
 }

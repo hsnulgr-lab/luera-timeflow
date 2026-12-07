@@ -9,7 +9,7 @@ import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, sicakBildirimi, sicakMi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
-    aksaklikBildirimi, bekciBildirimi, kacanMesajlar,
+    aksaklikBildirimi, bekciBildirimi, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -516,6 +516,12 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
             return false;
         }
     }
+    // Aynı kapanış ("İsterseniz denemenizi hemen açalım…") üst üste iki mesajda gitmesin.
+    if (cevap) {
+        const { data: sonBot } = await admin.from('satis_mesajlar').select('metin')
+            .eq('telefon', telefon).eq('yon', 'out').order('id', { ascending: false }).limit(1).maybeSingle();
+        cevap = kapanisTekrariniAt(cevap, sonBot?.metin);
+    }
     if (!cevap) {
         cevap = YEDEK_CEVAP;
         await devret(admin, aday, 'diger', `Bot cevap üretemedi (${error ?? 'boş'}). Son mesaj: ${gelen.slice(0, 200)}`);
@@ -547,9 +553,25 @@ async function arac(
         };
         // Görüşme saati alındı → Furkan'a bir kez bildirim (belge §7) + 15 dk önce hatırlatma.
         const gorusmeBildirimi = bildirimeHazir(yeni) && !aday.aday_bildirildi_at;
+        // Kartsız deneme (karar 2026-12-07): e-posta geldi → Furkan'a sıcak aday
+        // bildirimi (salon adı, telefon, e-posta); aşama "deneme". Ayrıca
+        // "Sıcak aday" bildirimi gitmez (bu zaten daha sıcak).
+        const yeniEposta = Boolean(yama.eposta) && yama.eposta !== aday.eposta;
+        if (yeniEposta) {
+            if (!yama.durum && ['yeni', 'bilgi_tamam', 'devredildi', ''].includes(String(aday.durum ?? ''))) patch.durum = 'deneme';
+            yeni = { ...yeni, durum: (patch.durum as string) ?? yeni.durum };
+            await bildir(admin, denemeBildirimi(yeni));
+            if (!aday.sicak_bildirildi_at) {
+                patch.sicak_bildirildi_at = nowIso();
+                yeni = { ...yeni, sicak_bildirildi_at: patch.sicak_bildirildi_at as string };
+            }
+        } else if (yama.salon_adi && !aday.salon_adi && aday.eposta) {
+            // Deneme bildirimi salon adı olmadan gitmişti: adı gelince bir kez daha.
+            await bildir(admin, denemeBildirimi(yeni, true));
+        }
         // Sıcak aday (2+ bilgi) → görüşme vermeden susabilir; Furkan hemen bilsin.
         // Aynı anda görüşme bildirimi gidiyorsa ayrıca gönderilmez (o zaten daha dolu).
-        if (sicakMi(yeni) && !aday.sicak_bildirildi_at) {
+        if (sicakMi(yeni) && !yeni.sicak_bildirildi_at) {
             if (!gorusmeBildirimi) await bildir(admin, sicakBildirimi(yeni));
             patch.sicak_bildirildi_at = nowIso();
             yeni = { ...yeni, sicak_bildirildi_at: patch.sicak_bildirildi_at as string };
@@ -736,7 +758,9 @@ async function takipTuru(admin: Admin, a: Ayarlar): Promise<Record<string, numbe
         const { data: kilit } = await admin.from('satis_adaylari').update({ takip_at: nowIso() })
             .eq('telefon', aday.telefon).is('takip_at', null).select('telefon');
         if (!kilit || kilit.length === 0) continue;
-        const metin = takipMesaji(aday);
+        const { data: sonBot } = await admin.from('satis_mesajlar').select('metin')
+            .eq('telefon', aday.telefon).eq('yon', 'out').order('id', { ascending: false }).limit(1).maybeSingle();
+        const metin = takipMesaji(aday, sonBot?.metin ?? '');
         if (!(await gonder(admin, a, aday.telefon, metin))) await olay(admin, 'gonderim', aday.telefon, 'takip mesajı gitmedi');
         let gecmis: Tur[] = [];
         try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
@@ -871,11 +895,14 @@ async function denemeTuru(admin: Admin): Promise<unknown> {
             client, model, effort, system, messages, deadline: t0 + 55_000,
             aracFn: async () => ({ ok: true, eksik: [], not: ARAC_SONRASI_NOT }),
         });
-        const cevap = sanitizeForWhatsApp(r.finalText);
+        // Canlıdaki gibi: önceki bot mesajı kapanışlıysa kapanış tekrarı atılır.
+        const ham = sanitizeForWhatsApp(r.finalText);
+        const sonBot = [...sen.gecmis].reverse().find((t) => t.role === 'assistant')?.content;
+        const cevap = kapanisTekrariniAt(ham, sonBot);
         return {
             ad: sen.ad, aciklama: sen.aciklama, gelen: sen.gelen,
             ...denetle(sen, cevap),
-            cevap, araclar: r.araclar, hata: r.error, maliyet_usd: costUsd(model, r.usage),
+            cevap, kapanis_atildi: cevap !== ham, araclar: r.araclar, hata: r.error, maliyet_usd: costUsd(model, r.usage),
         };
     }));
     return {

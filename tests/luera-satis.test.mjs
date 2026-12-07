@@ -49,8 +49,9 @@ test('kurallar: tek soru, tekrar yok, Furkan Bey, görüşme önce', () => {
     assert.match(KURALLAR, /TEKRAR SORMA/);
     assert.match(KURALLAR, /Furkan Bey/);
     assert.doesNotMatch(KURALLAR, /Furkan(?! Bey)(?! Ülger)[ '’,.]/);
-    assert.match(KURALLAR, /TELEFON KURULUM GÖRÜŞMESİ/);
-    assert.match(KURALLAR, /Bağlantıyı kendiliğinden, istenmeden gönderme/);
+    assert.match(KURALLAR, /GÖRÜŞME İSTEYEN/);
+    assert.match(KURALLAR, /Görüşmeyi sen önermezsin/);
+    assert.match(KURALLAR, /Satın alma bağlantısını yalnız kişi ödeme yapmak istediğini söylerse gönder; kendiliğinden, istenmeden gönderme/);
     assert.ok(KURALLAR.includes(GORUSME_SAATLERI));
     assert.equal(GORUSME_SAATLERI, 'her gün 10:00–22:00');
     assert.match(KURALLAR, /başına "ben" koyma/);
@@ -84,7 +85,7 @@ test('adayYamasi: yalnız izinli alanlar, boşlar düşer', () => {
 
 test('eksikAlanlar + bildirimler', () => {
     const a = { telefon: '905321234567', whatsapp_adi: 'Ayşe', salon_adi: 'Lila', sektor: 'nail bar', kaynak: 'S2b' };
-    assert.deepEqual(eksikAlanlar(a), ['sehir', 'ekip', 'aranma_zamani']);
+    assert.deepEqual(eksikAlanlar(a), ['sehir', 'ekip']);
     assert.equal(bildirimeHazir(a), false);
     const tam = { ...a, aranma_zamani: 'yarın 14:00', dert: 'gelmeyen müşteri' };
     assert.equal(bildirimeHazir(tam), true);
@@ -115,7 +116,7 @@ test('bilinenlerMetni eksikleri ve kaynağı söyler', () => {
     const m = bilinenlerMetni({ telefon: '9055', whatsapp_adi: 'Ayşe', kaynak: 'A1', sektor: 'kuaför' }, 'Salı 14:00');
     assert.match(m, /Geldiği reklam: A1/);
     assert.match(m, /- sektor: kuaför/);
-    assert.match(m, /Uygun anda öğrenilecek: sehir, ekip, salon_adi, aranma_zamani/);
+    assert.match(m, /Uygun anda öğrenilecek: sehir, ekip, salon_adi$/);
     assert.doesNotMatch(m, /karşılama/);
     assert.match(bilinenlerMetni({ telefon: '1' }, 'x'), /Reklam kodu yok/);
     assert.doesNotMatch(bilinenlerMetni({ telefon: '1', durum: 'kayip' }, 'x'), /öğrenilecek/);
@@ -299,7 +300,7 @@ test('kimlik Luera, ürün TimeFlow; dert → çözüm kuralı ve boş cümle ya
     assert.match(KURALLAR, /Ürünün adı TimeFlow/);
     assert.match(KURALLAR, /DERT → ÇÖZÜM/);
     assert.match(KURALLAR, /"Mesajınız bana ulaştı", "Anladım" gibi içi boş cümle kurma/);
-    assert.match(KURALLAR, /Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor/);
+    assert.match(KURALLAR, /Bu aramaları TimeFlow sizin yerinize yapıyor: randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor/);
 });
 
 test('sıcak aday: iki bilgi yeter, kapalı aşamada değil; bildirim aranabilir', () => {
@@ -346,16 +347,30 @@ test('takip mesajı derde dayalı', () => {
     assert.match(dertCozumu({ telefon: '1', dert: 'telefon susmuyor' }), /akıllı asistanı/);
     assert.match(dertCozumu({ telefon: '1', dert: 'paket seans takibi' }), /seans kendiliğinden düşüyor/);
     assert.match(dertCozumu({ telefon: '1', kullandigi: 'defter' }), /defterde tuttuğunuzu/);
-    assert.match(dertCozumu({ telefon: '1' }), /1 gün ve 2 saat önce/);
+    assert.match(dertCozumu({ telefon: '1' }), /randevusu olan müşteriye bir gün önce/);
     const m = takipMesaji(ISIL);
     assert.match(m, /^Merhaba, Luera'nın dijital asistanıyım/);
     assert.ok(m.split('\n\n').length === 3);
+    assert.match(m, /İsterseniz denemenizi hemen açalım, kart gerekmiyor\. İyi çalışmalar\.$/);
+    assert.doesNotMatch(m, /görüşme|hangi saat/i);
+    // Botun son mesajı kapanışla bittiyse takip aynı kapanışı tekrarlamaz
+    const m2 = takipMesaji(ISIL, 'Lazerde çok işe yarar. İsterseniz denemenizi hemen açalım, kart gerekmiyor.');
+    assert.doesNotMatch(m2, /denemenizi hemen açalım/);
+    assert.match(m2, /'başlayalım' yazmanız yeterli/);
 });
 
 test('deneme senaryoları: Işıl\'ın gerçek cevabı kalır, istenen cevap geçer', () => {
     const isil = SENARYOLAR.find((s) => s.ad === 'isil_hatirlatma_aramasi');
     assert.equal(denetle(isil, "Mesajınız bana ulaştı. Furkan Bey'le görüşmek için bugün ya da yarın hangi saat size uygun?").gecti, false);
-    assert.equal(denetle(isil, 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor. Furkan Bey\'le kısa bir görüşme yapalım mı?').gecti, true);
+    assert.equal(denetle(isil, 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor. İsterseniz denemenizi hemen açalım, kart gerekmiyor.').gecti, true);
+    // 2026-12-07: görüşme önerisi artık kalmaz
+    assert.equal(denetle(isil, 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor. Furkan Bey\'le kısa bir görüşme yapalım mı?').gecti, false);
+    const den = SENARYOLAR.find((s) => s.ad === 'deneme_isteyen');
+    assert.equal(denetle(den, 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.').gecti, true);
+    assert.equal(denetle(den, 'Harika! Buradan başlayabilirsiniz: https://timeflow.lueratech.com/satin-al').gecti, false);
+    const dus = SENARYOLAR.find((s) => s.ad === 'dusuneyim');
+    assert.equal(denetle(dus, "Tabii, acele yok. Deneme kartsız olduğu için kullanırken de düşünebilirsiniz. Ankara indirimi 31 Aralık'a kadar geçerli. Hazır olduğunuzda 'başlayalım' yazmanız yeterli.").gecti, true);
+    assert.equal(denetle(dus, 'Tabii, acele yok. Ayrıntılar web sitesinde: lueratech.com').gecti, false);
     for (const ad of ['telefon_susmuyor', 'paket_seans', 'baska_program', 'fiyat_kisi_bilinmiyor']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
 });
 
@@ -552,4 +567,65 @@ test('kaynakta: sessiz düşme yok, gönderim hatası bildirilir, bekçi zamanla
     assert.match(src, /if \(!\(await gonder\(admin, a, telefon, cevap\)\)\) await aksaklik/);
     assert.match(src, /islem === 'takip'\) return json\(\{ \.\.\.\(await bekciTuru/);
     assert.match(src, /number: gonderimAdresi\(telefon\)/);
+});
+
+// ── 2026-12-07 · Kartsız deneme, tek kapanış, görüşme önerilmez ─────────────
+import {
+    KAPANIS, kapanisVarMi, kapanisTekrariniAt, epostaTemizle, denemeBildirimi,
+} from '../supabase/functions/_shared/satis/satis.ts';
+
+test('kapanış: tek cümle, üst üste iki mesajda gitmez', () => {
+    assert.equal(KAPANIS, 'İsterseniz denemenizi hemen açalım, kart gerekmiyor.');
+    const once = `Lazerde bu çok işe yarar.\n\n${KAPANIS}`;
+    assert.equal(kapanisVarMi(once), true);
+    assert.equal(kapanisVarMi('Salonunuzda kaç kişi çalışıyor?'), false);
+    // Önceki mesaj kapanışsızsa dokunulmaz
+    assert.equal(kapanisTekrariniAt(once, 'Kaç kişisiniz?'), once);
+    // Önceki mesaj kapanışlıysa bu mesajdan atılır
+    assert.equal(kapanisTekrariniAt(once, `Gelmeyen müşteri… ${KAPANIS}`), 'Lazerde bu çok işe yarar.');
+    // Yalnız kapanıştan oluşan cevap boş kalmaz
+    assert.equal(kapanisTekrariniAt(KAPANIS, KAPANIS), KAPANIS);
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /cevap = kapanisTekrariniAt\(cevap, sonBot\?\.metin\)/);
+    assert.match(src, /takipMesaji\(aday, sonBot\?\.metin \?\? ''\)/);
+});
+
+test('talimat: görüşme önerilmez, tek kapanış, kartsız deneme, düşüneyim, hatırlatma dili', () => {
+    assert.ok(KURALLAR.includes('"İsterseniz denemenizi hemen açalım, kart gerekmiyor."'));
+    assert.match(KURALLAR, /Aynı kapanışı üst üste iki mesajda kullanma/);
+    assert.ok(KURALLAR.includes('Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.'));
+    assert.ok(KURALLAR.includes("Tabii, acele yok. Deneme kartsız olduğu için kullanırken de düşünebilirsiniz. Ankara indirimi 31 Aralık'a kadar geçerli. Hazır olduğunuzda 'başlayalım' yazmanız yeterli."));
+    assert.match(KURALLAR, /"gelmeyen müşteriye hatırlatma" DEME/);
+    // Örneklerde ve akışta görüşme kapanışı kalmadı
+    const ornekler = (KURALLAR.split('ONAYLI ÖRNEK CEVAPLAR')[1] ?? '').split('# Salon sahibi olmayanlar')[0];
+    assert.ok(ornekler.length > 200);
+    assert.doesNotMatch(ornekler, /hangi saat|Furkan Bey'le 10 dakikalık|görüşme/i);
+    // Yalnız yasak olarak anılır
+    assert.equal(KURALLAR.split('Bugün ya da yarın hangi saat').length, 2);
+    assert.match(KURALLAR, /"Bugün ya da yarın hangi saat size uygun\?" cümlelerini cevapların sonuna EKLEME/);
+    // Deneme isteyene satın alma bağlantısı gitmez
+    assert.match(KURALLAR, /DENEME İSTEYEN[^\n]*satın alma bağlantısı GÖNDERME/);
+    // aday_kaydet e-postayı alır
+    const kaydet = ARACLAR.find((a) => a.name === 'aday_kaydet');
+    assert.ok(kaydet.input_schema.properties.eposta);
+});
+
+test('e-posta: temizlenir, yama ile yazılır; deneme bildirimi salon adı, telefon, e-posta taşır', () => {
+    assert.equal(epostaTemizle(' Ayse@Ornek.COM '), 'ayse@ornek.com');
+    assert.equal(epostaTemizle('mailto:a@b.co'), 'a@b.co');
+    assert.equal(epostaTemizle('ayse ornek com'), null);
+    assert.equal(epostaTemizle('a@b'), null);
+    assert.deepEqual(adayYamasi({ eposta: 'Lila@Gmail.com' }), { eposta: 'lila@gmail.com' });
+    assert.deepEqual(adayYamasi({ eposta: 'yok' }), {});
+    const b = denemeBildirimi({ telefon: '905321234567', whatsapp_adi: 'Ayşe', salon_adi: 'Lila Güzellik', eposta: 'lila@gmail.com', kaynak: 'A1' });
+    assert.equal(b.title, 'Sıcak aday · deneme istiyor: Ayşe');
+    assert.match(b.message, /🏠 Lila Güzellik/);
+    assert.match(b.message, /📞 .*\+90 532 123 45 67/);
+    assert.match(b.message, /✉️ lila@gmail\.com/);
+    assert.equal(b.priority, 5);
+    assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com' }).message, /Salon adı henüz yok/);
+    assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com', salon_adi: 'Lila' }, true).title, /^Deneme · salon adı geldi/);
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /await bildir\(admin, denemeBildirimi\(yeni\)\)/);
+    assert.match(src, /sicakMi\(yeni\) && !yeni\.sicak_bildirildi_at/);
 });
