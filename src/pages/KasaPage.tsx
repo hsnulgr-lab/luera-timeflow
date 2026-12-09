@@ -541,7 +541,8 @@ function ProductsModal({ products, onAdd, onRemove, onClose }: {
 
 // ── Tasarım CSS'i (Luera Kasa.html — --dc-* token sistemine bağlandı) ──────────
 const KASA_CSS = `
-.kasa-root{
+/* .dash-theme: shadcn .dark kuralı --border/--muted'ı ezmesin (bkz. beautyPackages.css) */
+.kasa-root.dash-theme{
   --ink:var(--dc-ink);--cream:var(--dc-cream);--orange:var(--dc-orange);--orange-d:var(--dc-orange-d);
   --surface:var(--dc-surface);--surface2:var(--dc-surface2);--surface3:var(--dc-surface3);
   --border:var(--dc-border);--border2:var(--dc-border2);--muted:var(--dc-muted);--muted2:var(--dc-muted2);

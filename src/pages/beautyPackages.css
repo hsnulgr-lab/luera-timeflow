@@ -1,7 +1,11 @@
 /* Koyu tema (2026-10-21): --ink koyuda krem olur. Ters (mürekkep zeminli) küçük
    öğelerin yazısı sabit #fff idi → krem üstüne beyaz, görünmüyordu ("Paket sat",
-   avatarlar). Yazı artık var(--card); koyu kahraman kutuları --dc-inkbox. */
-.bpk{
+   avatarlar). Yazı artık var(--card); koyu kahraman kutuları --dc-inkbox.
+   2026-12-09: seçici .bpk.dash-theme — index.css'teki shadcn `.dark` kuralı
+   --card/--muted/--border'ı "240 10% 10%" gibi renk OLMAYAN değerlerle eziyordu
+   (aynı özgüllük, paketde sonra geliyor). Koyuda kutular saydamlaşıyor, "Paket sat"
+   yazısı kayboluyordu. İki sınıf (0,2,0) `.dark`ı (0,1,0) her sırada yener. */
+.bpk.dash-theme{
   --page:var(--dc-page);--surface:var(--dc-surface);--card:var(--dc-card);
   --surface-2:var(--dc-surface2);--surface-3:var(--dc-surface3);
   --ink:var(--dc-ink);--muted:var(--dc-muted);--muted-2:var(--dc-muted2);
