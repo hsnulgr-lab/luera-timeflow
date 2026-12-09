@@ -29,6 +29,10 @@ import { packageRights } from '@/lib/packageRights';
 import type { Customer, PaymentMethod, Reservation, Service } from '@/types';
 import './beautyPackages.css';
 
+// Kaçan hak düşümü onarımı (153): her seans tarayıcı oturumu başına bir kez.
+const HEAL_TRIED = new Set<string>();
+const HEAL_BATCH = 20;
+
 // ── Güzellik "Paketler" merkezi ──────────────────────────────────────────────
 // Tasarım: "Timeflow Beauty Paketler Final.html" birebir yeniden kuruldu (iframe
 // değil, projenin bileşen/veri modeliyle). Paket = treatment_plans (055/064/067).
@@ -175,6 +179,40 @@ export function BeautyPackages() {
     }, [services]);
 
     // Pakete bağlı ileri randevular (rezerve hak) — customFields.paket_plan_id ile
+    // ── Kaçan hak düşümünü onar (153) ────────────────────────────────────────
+    // Hak, seans tamamlanınca ayrı bir istekle düşülüyor (useReservations).
+    // O istek ağda kaybolursa seans "tamamlandı + pakete bağlı + sayılmadı"
+    // kalır ve paket fazla hak gösterir. Sayfa açılınca bir kez yeniden
+    // deneniyor: 078/094 çekirdeği sayılmışı yeniden saymaz (paket_sayildi),
+    // yani tekrar zararsız. Yalnız aktif paketler — bitmiş pakette düşülecek
+    // hak yok, orada sessiz bayrak basmak sorunu gizlerdi.
+    useEffect(() => {
+        if (packagesLoading || !packages.length) return;
+        const activeIds = new Set(packages.filter((p) => p.status === 'active').map((p) => p.id));
+        const pending = reservations.filter((r) => r.status === 'completed'
+            && !r.customFields?.paket_sayildi
+            && activeIds.has(String(r.customFields?.paket_plan_id ?? ''))
+            && !HEAL_TRIED.has(r.id)).slice(0, HEAL_BATCH);
+        if (!pending.length) return;
+        pending.forEach((r) => HEAL_TRIED.add(r.id));
+        void (async () => {
+            let counted = 0;
+            for (const r of pending) {
+                const { data, error } = await supabase.rpc('consume_plan_session', {
+                    p_plan_id: String(r.customFields?.paket_plan_id),
+                    p_reservation_id: r.id,
+                });
+                if (error) { console.error('Paket hakkı onarılamadı:', error); continue; }
+                if ((data as { counted?: boolean } | null)?.counted) counted += 1;
+            }
+            if (!counted) return;
+            toast.success(`${counted} tamamlanmış seans paketten düşüldü`, {
+                description: 'Tamamlanırken düşülememişti; haklar güncellendi.',
+            });
+            void refresh();
+        })().catch(console.error);
+    }, [packagesLoading, packages, reservations, refresh]);
+
     const reservedByPlan = useMemo(() => {
         const m = new Map<string, Reservation[]>();
         for (const r of reservations) {

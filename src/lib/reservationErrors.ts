@@ -1,4 +1,4 @@
-export type ReservationConflictKind = 'staff' | 'resource' | 'eligibility' | 'unknown';
+export type ReservationConflictKind = 'staff' | 'resource' | 'eligibility' | 'package' | 'unknown';
 
 export interface ReservationConflictError {
     kind: ReservationConflictKind;
@@ -9,6 +9,7 @@ const CONFLICT_MESSAGES: Record<ReservationConflictKind, string> = {
     staff: 'Seçilen personel bu saat aralığında dolu. Takvim yenilenmiş olabilir; başka bir saat veya personel seçin.',
     resource: 'Seçilen kaynak/ünite bu saat aralığında dolu. Takvim yenilenmiş olabilir; başka bir saat veya kaynak seçin.',
     eligibility: 'Bu işlem bu müşteriye uygulanamaz (kayıtlı sağlık/risk bilgisi nedeniyle). Müşteri kartındaki bilgileri kontrol edin.',
+    package: 'Bu paket artık kullanılamıyor (iptal edilmiş, bitmiş ya da başka müşterinin). Paketi Paketler sayfasından kontrol edin.',
     unknown: 'Bu saat aralığı az önce doldu. Başka bir saat, personel veya kaynak seçin.',
 };
 
@@ -56,6 +57,23 @@ export function getReservationConflictError(error: unknown): ReservationConflict
                 ? `Bu işlem uygulanamaz — ${reason}${note ? ` (${note})` : ''}.`
                 : CONFLICT_MESSAGES.eligibility,
         };
+    }
+
+    // Paket hakkı kuralı (153): pakete hakkından fazla randevu bağlanamaz.
+    // Sunucu kalan hakkı `detail`de söylüyor; cümle onunla kuruluyor.
+    if (/\bpackage rights full\b/.test(text)) {
+        const detail = errorText(error);
+        const num = (key: string) => Number(new RegExp(`"${key}"\\s*:\\s*(\\d+)`).exec(detail)?.[1]);
+        const total = num('total'), used = num('used'), reserved = num('reserved');
+        return {
+            kind: 'package',
+            message: Number.isFinite(total) && Number.isFinite(used) && Number.isFinite(reserved)
+                ? `Paketin boş hakkı kalmadı (toplam ${total} · kullanılan ${used} · ileri randevuya bağlı ${reserved}). Ücretli hizmet seçin ya da pakete bağlı bir randevuyu iptal edin.`
+                : 'Paketin boş hakkı kalmadı — kalan haklar ileri randevulara bağlı. Ücretli hizmet seçin ya da bağlı bir randevuyu iptal edin.',
+        };
+    }
+    if (/\bpackage plan unavailable\b/.test(text)) {
+        return { kind: 'package', message: CONFLICT_MESSAGES.package };
     }
 
     const mentionsStaff = /\b(staff|personel|hekim|doktor|calisan|employee)\b/.test(text);

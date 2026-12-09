@@ -29,6 +29,7 @@ import {
     type PackageBookRow, type PackageType, type PlanInput,
 } from './packageBook.ts';
 import { sellsPackages, tidyPlanTitle } from './packageSale.ts';
+import { coverOffersFor, openPlansOf, type CoverOffer } from './createPackage.ts';
 import {
     catalogOf, kasaOnlyReason, packageCovered, packagesEnabledFor, serviceCharge, serviceLines,
     type CashPaymentRow, type CashReservationRow, type CatalogService,
@@ -913,6 +914,58 @@ export async function fetchOpenPlans(): Promise<Record<string, unknown>[]> {
         .returns<Record<string, unknown>[]>();
     if (error) throw error;
     return data ?? [];
+}
+
+/**
+ * Pakete bağlı, henüz düşülmemiş randevular (153) — boş hak hesabı için.
+ *
+ * Masaüstünün `packageRights`ı paketin hakkından ileri randevulara bağlı
+ * olanları da düşüyor; telefon yalnız `sessions_done`a bakıyordu ve dolu
+ * pakete randevu önerebiliyordu. Bugünden ÖNCESİ okunmuyor (formül onları
+ * saymıyor); `fromISO` cihazın dününden verilir, kesin süzgeç sunucu
+ * saatiyle `openPlansOf`ta.
+ */
+export async function fetchPlanHolds(fromISO: string): Promise<Record<string, unknown>[]> {
+    const organizationId = await orgIdOrThrow();
+    const { data, error } = await supabase.from('reservations')
+        .select('date, status, custom_fields')
+        .eq('organization_id', organizationId)
+        .not('custom_fields->>paket_plan_id', 'is', null)
+        .neq('status', 'cancelled')
+        .gte('date', fromISO)
+        .returns<Record<string, unknown>[]>();
+    if (error) throw error;
+    return data ?? [];
+}
+
+/**
+ * Tek kişilik kumandanın "Paketten karşıla" önerileri (153): randevunun
+ * müşterisinin boş hakkı olan paketleri, hizmete uyan önce. Paket motoru
+ * olmayan sektörde boş. Bağlar yalnız bu paketler için okunuyor.
+ */
+export async function fetchCoverOffers(customerId: string, service: string, todayISO: string): Promise<CoverOffer[]> {
+    const organizationId = await orgIdOrThrow();
+    const settings = await fetchOrgSettings('sector');
+    if (!packagesEnabledFor(settings?.sector)) return [];
+    const { data: plans, error } = await supabase.from('treatment_plans')
+        .select('id, customer_id, title, status, session_count, sessions_done, created_at')
+        .eq('organization_id', organizationId)
+        .eq('customer_id', customerId)
+        .eq('plan_kind', 'paket')
+        .eq('status', 'active')
+        .order('created_at')
+        .returns<Record<string, unknown>[]>();
+    if (error) throw error;
+    if (!plans?.length) return [];
+    const { data: holds, error: holdErr } = await supabase.from('reservations')
+        .select('date, status, custom_fields')
+        .eq('organization_id', organizationId)
+        .in('custom_fields->>paket_plan_id', plans.map((plan) => String(plan.id)))
+        .neq('status', 'cancelled')
+        .gte('date', todayISO)
+        .returns<Record<string, unknown>[]>();
+    if (holdErr) throw holdErr;
+    return coverOffersFor(openPlansOf(plans, holds ?? [], todayISO), customerId, service);
 }
 
 // ── Paketler (1.0.1) ────────────────────────────────────────────────────────

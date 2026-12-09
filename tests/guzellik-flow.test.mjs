@@ -23,7 +23,8 @@ const reservationsHook = read('../src/hooks/useReservations.ts');
 
 test('pakete bağlı seans plana customFields ile bağlanır ve ücret alınmaz', () => {
     assert.match(sessionModal, /paket_plan_id: selectedPlan\.id/);
-    assert.match(sessionModal, /paket_seans: `\$\{selectedPlan\.sessionsDone \+ 1\}\/\$\{selectedPlan\.sessionCount\}`/);
+    // 153: sıra = kullanılan + ileri randevulara bağlı + 1 (dördüncü randevu "2/6" yazmasın).
+    assert.match(sessionModal, /paket_seans: `\$\{Math\.min\(selectedPlan\.sessionCount, selectedPlan\.sessionCount - \(freeByPlan\.get\(selectedPlan\.id\) \?\? 0\) \+ 1\)\}\/\$\{selectedPlan\.sessionCount\}`/);
 });
 
 test('hak düşümü tek yerde ve tek kez olur', () => {

@@ -12,6 +12,7 @@ import { useStaff } from '@/hooks/useStaff';
 import { useTreatmentPlans } from '@/hooks/useTreatmentPlans';
 import { cn } from '@/utils/cn';
 import { toISODate } from '@/utils/date';
+import { packageRights } from '@/lib/packageRights';
 import type { Customer, Resource, Service, TreatmentPlan, WorkingHours } from '@/types';
 import { NeredenSecici } from '@/components/nereden/NeredenSecici';
 import type { NeredenKey } from '@/lib/nereden';
@@ -131,9 +132,20 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
     const [createdHere, setCreatedHere] = useState<{ id: string; origin: NeredenKey | null } | null>(null);
     const { plans } = useTreatmentPlans(customer?.id);
 
+    // Boş hak = toplam − kullanılan − ileri randevulara bağlı (packageRights;
+    // Paketler sayfası ve WhatsApp botuyla aynı formül). Eskiden yalnız
+    // kullanılan düşülüyordu: 6 seanslık pakete 10 randevu bağlanabiliyor,
+    // fazlası Kasa'da ₺0 geçip bedava gidiyordu. Sunucu da artık reddediyor
+    // (153); burada liste baştan doğru olsun.
+    const today = toISODate(new Date());
+    const freeByPlan = useMemo(() => {
+        const m = new Map<string, number>();
+        for (const p of plans) m.set(p.id, packageRights(p, reservations, today).available);
+        return m;
+    }, [plans, reservations, today]);
     const activePlans = useMemo(
-        () => plans.filter((p) => p.status === 'active' && p.sessionsDone < p.sessionCount),
-        [plans],
+        () => plans.filter((p) => p.status === 'active' && (freeByPlan.get(p.id) ?? 0) > 0),
+        [plans, freeByPlan],
     );
     // Kontrendikasyon tek kaynaktan okunur (lib/serviceEligibility): aynı kural
     // takvim, mobil oluşturucu, düzenleme ve paket satışında da uygulanır.
@@ -428,7 +440,8 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
             // Çoklu hizmette kalemler ayrı ayrı da saklanır: Kasa hesabı
             // kalem kalem gösterebilsin, `service` metnine bağlı kalmasın.
             customFields: selectedPlan
-                ? { paket_plan_id: selectedPlan.id, paket_seans: `${selectedPlan.sessionsDone + 1}/${selectedPlan.sessionCount}` }
+                // Sıra = kullanılan + bağlı bekleyen + 1 (dördüncü randevu "2/6" yazmasın).
+                ? { paket_plan_id: selectedPlan.id, paket_seans: `${Math.min(selectedPlan.sessionCount, selectedPlan.sessionCount - (freeByPlan.get(selectedPlan.id) ?? 0) + 1)}/${selectedPlan.sessionCount}` }
                 : selectedServices.length > 1
                     ? {
                         // custom_fields düz bir Record<string, string|number|boolean>;
@@ -587,7 +600,7 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
                                             {on ? <span className="ord"><Check /></span> : <i style={{ background: planService(p)?.color || 'var(--dc-purple)' }} />}
                                             <span className="n">{p.title}</span>
                                             {/* Süre yok: dar sütunda paketin adı kesiliyordu; süre alt barda */}
-                                            {blocked ? <span className="d">kapalı</span> : <span className="pkg" title="Paketten · ücret alınmaz">kalan {p.sessionCount - p.sessionsDone}</span>}
+                                            {blocked ? <span className="d">kapalı</span> : <span className="pkg" title="Paketten · ücret alınmaz · ileri randevulara bağlı haklar düşülmüş">kalan {freeByPlan.get(p.id) ?? 0}</span>}
                                         </button>
                                     );
                                 })}

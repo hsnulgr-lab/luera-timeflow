@@ -30,7 +30,7 @@ import { BOOKING_TABLES } from './liveSignal';
 import { useManagerRead, type ManagerSnapshot } from './managerRead';
 import {
     OrgError, apiSource, fetchCreateSettings, fetchCrew, fetchCustomerBook,
-    fetchLeave, fetchOpenPlans, fetchServerNow, fetchServices, fetchStaffSchedules,
+    fetchLeave, fetchOpenPlans, fetchPlanHolds, fetchServerNow, fetchServices, fetchStaffSchedules,
     type BookVisitRow, type CreateSettings,
 } from './managerSource';
 import { localClock } from './createLive.ts';
@@ -68,7 +68,11 @@ export function useCreateContext(): ManagerSnapshot<CreateContext | null> {
      * okumada saati bekleyen kimse kalmadı.
      */
     const readLight = useCallback(async (): Promise<Light> => {
-        const [serverNow, catalog, crew, settings, schedules, plans] = await Promise.all([
+        // Bekleyen bağlar sunucu saatini beklemeden okunuyor: cihazın dünü
+        // yeter, kesin "bugün" süzgeci aşağıda `openPlansOf`ta.
+        const yesterday = new Date(Date.now() - 86_400_000);
+        const holdsFrom = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`;
+        const [serverNow, catalog, crew, settings, schedules, plans, holds] = await Promise.all([
             fetchServerNow(),
             fetchServices(),
             fetchCrew(),
@@ -80,16 +84,24 @@ export function useCreateContext(): ManagerSnapshot<CreateContext | null> {
                 console.warn('create context: paketler okunamadı', cause);
                 return null;
             }),
+            // Okunamazsa paketler yine görünür; dolu pakete bağ sunucuda
+            // reddediliyor (153) ve ret ekranı nedenini söylüyor.
+            fetchPlanHolds(holdsFrom).catch((cause: unknown) => {
+                if (cause instanceof OrgError) throw cause;
+                console.warn('create context: paket bağları okunamadı', cause);
+                return [] as Record<string, unknown>[];
+            }),
         ]);
+        const todayISO = localClock(serverNow).dateISO;
         const deviceAt = Date.now();
         return {
-            todayISO: localClock(serverNow).dateISO,
+            todayISO,
             services: serviceOptionsOf(catalog),
             crew: crew.map((person) => ({
                 id: person.id, name: person.name, color: person.color, active: person.active,
                 workingHours: schedules.get(person.id) ?? null,
             })),
-            packages: !packagesEnabledFor(settings.sector) ? [] : plans === null ? null : openPlansOf(plans),
+            packages: !packagesEnabledFor(settings.sector) ? [] : plans === null ? null : openPlansOf(plans, holds, todayISO),
             settings,
             // `arrival_tolerance_min` hiçbir göçte yok; okunmuyor (Hız 1).
             toleranceMin: DEFAULT_ARRIVAL_TOLERANCE_MIN,

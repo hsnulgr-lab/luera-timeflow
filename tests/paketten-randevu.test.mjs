@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
-    keepServiceFor, openPlansOf, packageHint, planMeta, planOption, planServiceOf, plansFor, priceLabel,
+    heldByPlan, keepServiceFor, openPlansOf, packageHint, planMeta, planOption, planServiceOf, plansFor, priceLabel,
     PLAN_MINUTES,
 } from '../mobile/src/lib/createPackage.ts';
 import { insertRowOf } from '../mobile/src/lib/createLive.ts';
@@ -42,7 +42,7 @@ test('hakkı kalan, aktif, adlı paket seçenek oluyor; gerisi olmuyor', () => {
         { ...PLAN_ROW, id: 'p6', session_count: null, sessions_done: null }, // tek seans
     ]);
     assert.deepEqual(plans.map((plan) => plan.id), ['p1', 'p6']);
-    assert.deepEqual(plans[0], { id: 'p1', customerId: 'c1', title: 'Aromaterapi Masajı', total: 4, done: 0 });
+    assert.deepEqual(plans[0], { id: 'p1', customerId: 'c1', title: 'Aromaterapi Masajı', total: 4, done: 0, held: 0 });
     assert.equal(plans[1].total, 1);
 });
 
@@ -100,7 +100,8 @@ test('paketten randevu custom_fields ile pakete bağlanıyor — masaüstünün 
 
     // Masaüstü aynı iki alanı yazıyor.
     const desktop = read('src/components/beauty/BeautySessionModal.tsx');
-    assert.match(desktop, /paket_plan_id: selectedPlan\.id, paket_seans: `\$\{selectedPlan\.sessionsDone \+ 1\}\/\$\{selectedPlan\.sessionCount\}`/);
+    // Sıra iki yüzeyde de kullanılan + bağlı bekleyen + 1 (153).
+    assert.match(desktop, /paket_plan_id: selectedPlan\.id, paket_seans: `\$\{Math\.min\(selectedPlan\.sessionCount, selectedPlan\.sessionCount - \(freeByPlan\.get\(selectedPlan\.id\) \?\? 0\) \+ 1\)\}\/\$\{selectedPlan\.sessionCount\}`/);
 });
 
 test('normal hizmetin satırında custom_fields YOK (kolonun varsayılanı kalır)', () => {
@@ -180,7 +181,9 @@ test('salonun açık paketleri tek turda, yalnız paket türü ve aktif', () => 
 test('bağlam paketleri okuyor; paket motoru olmayan sektörde boş, okunamazsa null', () => {
     assert.match(hooks, /fetchOpenPlans\(\)\.catch\(/);
     assert.match(hooks, /if \(cause instanceof OrgError\) throw cause;/);
-    assert.match(hooks, /packages: !packagesEnabledFor\(settings\.sector\) \? \[\] : plans === null \? null : openPlansOf\(plans\)/);
+    assert.match(hooks, /packages: !packagesEnabledFor\(settings\.sector\) \? \[\] : plans === null \? null : openPlansOf\(plans, holds, todayISO\)/);
+    // 153: bağlar okunamazsa paketler yine görünür (sunucu dolu pakete bağı reddeder).
+    assert.match(hooks, /fetchPlanHolds\(holdsFrom\)\.catch\(/);
 });
 
 test('ekran paketi gösteriyor ama KENDİLİĞİNDEN SEÇMİYOR', () => {
@@ -198,4 +201,121 @@ test('müşteri değişince ve temizlenince paket seçimi düşüyor', () => {
     assert.equal((flow.match(/service: keepServiceFor\(draft\.service, null\)/g) ?? []).length, 2);
     assert.match(flow, /hint=\{hintOf\(customer\)\}/);
     assert.match(flow, /context\.packages === null/);
+});
+
+// ── 153 · Bağlı bekleyen randevular boş haktan düşer ────────────────────────
+
+const HOLD = (over = {}) => ({
+    date: '2026-12-20', status: 'confirmed',
+    custom_fields: { paket_plan_id: 'p1' },
+    ...over,
+});
+
+test('153: ileri randevuya bağlı hak boş sayılmaz; dolu paket seçenek olmaz', () => {
+    // 4 seans, 1 kullanılmış, 2 ileri randevu → 1 boş hak.
+    const [plan] = openPlansOf([{ ...PLAN_ROW, sessions_done: 1 }], [HOLD(), HOLD({ date: '2026-12-27' })], '2026-12-09');
+    assert.equal(plan.held, 2);
+    const option = planOption(plan, [MASAJ]);
+    assert.deepEqual(option.plan, { id: 'p1', customerId: 'c1', seans: '4/4', left: 1 });
+    assert.equal(planMeta(option), 'kalan 1 seans · ₺0');
+
+    // Üçüncü bağlı randevu → boş hak yok → seçenek değil.
+    assert.deepEqual(openPlansOf([{ ...PLAN_ROW, sessions_done: 1 }], [HOLD(), HOLD(), HOLD()], '2026-12-09'), []);
+});
+
+test('153: iptal edilmiş, sayılmış ve geçmiş tarihli bağ hak tutmaz (masaüstü packageRights ile aynı)', () => {
+    const holds = [
+        HOLD({ status: 'cancelled' }),
+        HOLD({ custom_fields: { paket_plan_id: 'p1', paket_sayildi: true } }),
+        HOLD({ date: '2026-12-08' }),
+        HOLD({ custom_fields: { paket_plan_id: 'p9' } }),   // başka paket
+        HOLD({ custom_fields: {} }),                         // bağsız
+        HOLD({ date: '2026-12-09' }),                        // bugün → tutar
+    ];
+    const [plan] = openPlansOf([PLAN_ROW], holds, '2026-12-09');
+    assert.equal(plan.held, 1);
+    assert.equal(heldByPlan(holds, '2026-12-09').get('p9'), 1);
+});
+
+test('153: telefon ve masaüstü aynı boş hakkı söylüyor', async () => {
+    const { packageRights } = await import('../src/lib/packageRights.ts');
+    const holds = [HOLD(), HOLD({ status: 'cancelled' }), HOLD({ date: '2026-12-01' }),
+        HOLD({ custom_fields: { paket_plan_id: 'p1', paket_sayildi: 'true' } })];
+    const [plan] = openPlansOf([{ ...PLAN_ROW, sessions_done: 1 }], holds, '2026-12-09');
+    const desktop = packageRights(
+        { id: 'p1', sessionCount: 4, sessionsDone: 1 },
+        holds.map((row) => ({ date: row.date, status: row.status, customFields: row.custom_fields })),
+        '2026-12-09',
+    );
+    assert.equal(plan.total - plan.done - plan.held, desktop.available);
+    assert.equal(plan.held, desktop.reserved);
+});
+
+test('153: sunucunun reddi Türkçe ve randevunun oluşmadığını söylüyor', async () => {
+    const { createOutcomeOf, refusalCopy } = await import('../mobile/src/lib/createLive.ts');
+    const full = createOutcomeOf({
+        code: '23514', message: 'package_rights_full', details: '{"total": 4, "used": 1, "reserved": 3}',
+    }, null);
+    assert.equal(full.ok, false);
+    assert.equal(full.kind, 'package');
+    assert.match(full.message, /toplam 4 · kullanılan 1 · ileri randevuya bağlı 3/);
+    const copy = refusalCopy(full);
+    assert.equal(copy.action.move, 'service');
+    assert.ok(copy.lines.some((line) => /Randevu oluşmadı/.test(line)));
+
+    const closed = createOutcomeOf({ code: '23514', message: 'package_plan_unavailable', details: '{"reason": "cancelled"}' }, null);
+    assert.equal(closed.kind, 'package');
+});
+
+// ── 153 · Tek kişilik kumanda: Paketten karşıla ─────────────────────────────
+
+test('153: karşılama önerisi — boş hakkı olan paketler, hizmete uyan önce', async () => {
+    const { coverOffersFor } = await import('../mobile/src/lib/createPackage.ts');
+    const rows = [
+        { ...PLAN_ROW, id: 'p1', title: 'Lazer Epilasyon', session_count: 6, sessions_done: 2 },
+        { ...PLAN_ROW, id: 'p2', title: 'Aromaterapi Masajı', session_count: 4, sessions_done: 1 },
+        { ...PLAN_ROW, id: 'p3', title: 'Cilt Bakımı', session_count: 2, sessions_done: 1 },
+        { ...PLAN_ROW, id: 'p4', customer_id: 'c2', title: 'Masaj', session_count: 4 },
+    ];
+    // p3'ün tek boş hakkı ileri randevuya bağlı → öneri değil.
+    const plans = openPlansOf(rows, [HOLD({ custom_fields: { paket_plan_id: 'p3' } })], '2026-12-09');
+    const offers = coverOffersFor(plans, 'c1', 'Masaj');
+    assert.deepEqual(offers.map((offer) => [offer.planId, offer.left, offer.matches]), [
+        ['p2', 3, true],
+        ['p1', 4, false],
+    ]);
+    assert.deepEqual(coverOffersFor(plans, null, 'Masaj'), []);
+});
+
+test('153: onay cümlesi hakkın düşeceğini ve eşleşmeyen hizmeti söylüyor', async () => {
+    const { coverDialog } = await import('../mobile/src/lib/createPackage.ts');
+    const match = coverDialog({ planId: 'p2', title: 'Aromaterapi Masajı', left: 3, matches: true }, 'Masaj');
+    assert.match(match.message, /Aromaterapi Masajı paketinden 1 hak düşülecek \(kalan 3 → 2\)/);
+    assert.doesNotMatch(match.message, /eşleşmiyor/);
+    const other = coverDialog({ planId: 'p1', title: 'Lazer Epilasyon', left: 4, matches: false }, 'Masaj');
+    assert.match(other.message, /Randevunun hizmeti \(Masaj\) paketle tam eşleşmiyor/);
+    assert.equal(other.confirm, 'Paketten karşıla');
+});
+
+test('153: sunucunun retleri sebebe çevriliyor; göç yoksa Kasa\'ya yönlendiriyor', async () => {
+    const { coverRefusalOf, coverProblem } = await import('../mobile/src/lib/createPackage.ts');
+    assert.equal(coverRefusalOf({ message: 'package_rights_full' }), 'full');
+    assert.equal(coverRefusalOf({ message: 'package_plan_unavailable' }), 'unavailable');
+    assert.equal(coverRefusalOf({ message: 'reservation_already_paid' }), 'paid');
+    assert.equal(coverRefusalOf({ message: 'reservation_already_linked' }), 'linked');
+    assert.equal(coverRefusalOf({ code: 'PGRST202', message: 'Could not find the function public.cover_reservation_from_plan' }), 'missing');
+    assert.equal(coverRefusalOf({ message: 'subscription_inactive', code: '42501' }), 'failed');
+    assert.match(coverProblem('missing'), /Kasa/);
+});
+
+test('153: kumanda karşılamayı yalnız tek kişilikte, tahsil denenmeden önce sunuyor', () => {
+    const kumanda = read('mobile/app/(staff-flow)/kumanda.tsx');
+    assert.match(kumanda, /const coverable = solo && serviceCharge !== null && !serviceCharge\.covered && appointment\?\.is_paid !== true;/);
+    assert.match(kumanda, /&& solo && !kasaOnly && !paidAhead\s*&& closedCard !== 'paid' && collectStage === 'idle' && coverOffers\.length > 0 \? \(\s*<CoverFromPackage/);
+    // Kendiliğinden karşılama yok: tek yazma yolu kullanıcının onayı.
+    assert.equal((kumanda.match(/coverFromPackage\(/g) ?? []).length, 1);
+    const row = read('mobile/src/components/CoverFromPackage.tsx');
+    assert.match(row, /Alert\.alert\(dialog\.title, dialog\.message/);
+    const write = read('mobile/src/lib/managerWrite.ts');
+    assert.match(write, /supabase\.rpc\('cover_reservation_from_plan', \{\s*p_plan_id: planId, p_reservation_id: reservationId,/);
 });

@@ -906,9 +906,17 @@ function useReservationsState() {
                 // değildir ama paket sayacının hiç işlememesinden iyidir.
                 const missingFn = rpcErr && (rpcErr.code === 'PGRST202'
                     || /consume_plan_session/.test(`${rpcErr.message || ''} ${rpcErr.details || ''}`));
-                if (rpcErr && !missingFn) { console.error('Paket seansı sayılamadı:', rpcErr); return; }
+                if (rpcErr && !missingFn) {
+                    console.error('Paket seansı sayılamadı:', rpcErr);
+                    // Sessiz kalırsa paket fazla hak gösterir (153). Paketler
+                    // sayfası açılınca kaçan düşümü kendisi yeniden dener.
+                    toast.error('Paket hakkı düşülemedi', {
+                        description: 'Seans tamamlandı ama paketten düşülmedi. Paketler sayfası açılınca yeniden denenecek.',
+                    });
+                    return;
+                }
 
-                let result = (data || {}) as { counted?: boolean; done?: number; total?: number; completed?: boolean };
+                let result = (data || {}) as { counted?: boolean; reason?: string; done?: number; total?: number; completed?: boolean };
                 if (missingFn) {
                     const { data: plan } = await supabase.from('treatment_plans')
                         .select('id, session_count, sessions_done, status').eq('id', planId).maybeSingle();
@@ -926,7 +934,18 @@ function useReservationsState() {
                 }
                 setReservations(prev => prev.map(r => r.id === id
                     ? { ...r, customFields: { ...r.customFields, paket_sayildi: true } } : r));
-                if (!result.counted) return;   // zaten sayılmış ya da hakkı bitmiş
+                if (!result.counted) {
+                    // Hakkı bitmiş pakete bağlı seans: hak düşülmedi ama Kasa onu
+                    // paketten (₺0) sayar — kullanıcı bilmeli. 153'ten sonra yeni
+                    // bağ hakkı aşamaz; bu yalnız eski bağlarda ya da toplam
+                    // sonradan düşürülünce olur. "Zaten sayılmış" sessiz kalır.
+                    if (result.reason === 'plan_exhausted') {
+                        toast.warning('Paketin hakkı bitmiş', {
+                            description: `Bu seans paketten düşülemedi (${result.done ?? '?'}/${result.total ?? '?'}). Ücretini Kasa'dan alın ya da paketi Paketler sayfasında düzeltin.`,
+                        });
+                    }
+                    return;
+                }
                 toast.success(`Paket seansı işlendi · ${result.done}/${result.total}${result.completed ? ' · paket tamamlandı' : ''}`);
             })().catch(console.error);
         }

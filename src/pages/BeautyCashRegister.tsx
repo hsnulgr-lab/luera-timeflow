@@ -25,6 +25,7 @@ import { PKG_TICKET, isPkgTicket, planIdOf, readPkgQueue, writePkgQueue } from '
 import type { PaymentMethod, Reservation } from '@/types';
 import { buildSalonCashTickets, ticketContaining } from '@/lib/salonCashTickets';
 import { todayISO, toISODate } from '@/utils/date';
+import { packageRights } from '@/lib/packageRights';
 import { KasaGunSonu, KasaHareketleri } from '@/components/kasa/KasaDefteri';
 import './beautyCash.css';
 import { adisyonExtras, reservationServiceLines, reservationPrice } from '@/utils/reservationServices';
@@ -307,6 +308,8 @@ export function BeautyCashRegister({
     const [appliedCode, setAppliedCode] = useState<DiscountCode | null>(null);
     const [coverOpen, setCoverOpen] = useState(false);
     const [coverBusy, setCoverBusy] = useState(false);
+    // Birden çok karşılanabilir pakette kasiyerin seçimi — yalnız o adisyon için.
+    const [pickedPkg, setPickedPkg] = useState<{ record: string; plan: string } | null>(null);
     // Son tahsilatın plan mahsup dökümü — toast'ta kaybolmasın, makbuzda dursun.
     const [lastAlloc, setLastAlloc] = useState<{ allocated: number; titles: string[] } | null>(null);
 
@@ -498,13 +501,33 @@ export function BeautyCashRegister({
         setPayError('');
     };
 
-    // Aktif paket (bilgi amaçlı — hak kullanımı ayrı akış, burada salt gösterim)
-    const activePkg = useMemo(
-        () => profile.packagesEnabled && record && !isPkgTicket(record.id) && recordMembers.length === 1
-            ? packages.find((p) => p.customerId === record.customerId && p.status === 'active' && p.sessionsDone < p.sessionCount)
-            : undefined,
-        [packages, profile.packagesEnabled, record, recordMembers.length],
-    );
+    // Müşterinin aktif paketleri, boş hakkıyla (153). Boş hak = toplam −
+    // kullanılan − ileri randevulara bağlı (packageRights; Paketler sayfası,
+    // randevu penceresi ve WhatsApp botuyla aynı formül). Eskiden "ilk aktif
+    // paket" alınıyordu: hakları ileri randevulara bağlı paket de, hizmeti
+    // tutmayan paket de seçilebiliyordu. Hizmete uyan önce.
+    const pkgCandidates = useMemo(() => {
+        if (!profile.packagesEnabled || !record || isPkgTicket(record.id) || recordMembers.length !== 1) return [];
+        const today = todayISO();
+        const svc = record.service.trim().toLocaleLowerCase('tr');
+        const rows = packages
+            .filter((p) => p.customerId === record.customerId && p.status === 'active')
+            .map((p) => {
+                const rights = packageRights(p, reservations, today);
+                const name = p.title.toLocaleLowerCase('tr');
+                return {
+                    plan: p, free: rights.available, reserved: rights.reserved,
+                    matches: Boolean(svc) && (name.includes(svc) || svc.includes(name)),
+                };
+            });
+        return [...rows.filter((r) => r.matches), ...rows.filter((r) => !r.matches)];
+    }, [packages, reservations, profile.packagesEnabled, record, recordMembers.length]);
+    const coverable = useMemo(() => pkgCandidates.filter((c) => c.free > 0), [pkgCandidates]);
+    const activeCandidate = (pickedPkg && record && pickedPkg.record === record.id
+        ? coverable.find((c) => c.plan.id === pickedPkg.plan) : undefined) ?? coverable[0];
+    const activePkg = activeCandidate?.plan;
+    // Hakkı kalmış ama hepsi ileri randevulara bağlı paket: karşılanamaz, nedeni söylenir.
+    const heldPkg = activePkg ? undefined : pkgCandidates.find((c) => c.plan.sessionsDone < c.plan.sessionCount);
 
     const openCount = unpaid.length;
     const visibleQueue = useMemo(() => {
@@ -988,7 +1011,8 @@ export function BeautyCashRegister({
             customFields: { ...record.customFields, paket_plan_id: activePkg.id, paket_seans: `${next}/${activePkg.sessionCount}` },
         });
         setCoverBusy(false);
-        if (!ok) { toast.error('Paketten karşılanamadı — tekrar deneyin'); return; }
+        // Hata cümlesini updateReservation zaten gösterdi (hak doluysa nedenini de, 153).
+        if (!ok) return;
         const serial = `TF-${(record.id.replace(/\D/g, '').slice(-4) || '0000').padStart(4, '0')}-P${String(next).padStart(2, '0')}`;
         setDone((v) => ({ ...v, [record.id]: { amount: 0, method: 'Paket hakkı', number: serial, change: 0, receipt: false } }));
         setCoverOpen(false); setStage('complete');
@@ -1136,23 +1160,27 @@ export function BeautyCashRegister({
                                 karşılatma, pakete götür; (b) karşılanabilir bir paket var;
                                 (c) paket yok. Eskiden (a) ve (b) aynı görünüyordu. */}
                             {profile.packagesEnabled && (() => {
-                                const shownPkg = coveredPkg || (recordIsPkg ? packages.find((p) => p.id === planIdOf(record.id)) : undefined) || activePkg;
+                                const shownPkg = coveredPkg || (recordIsPkg ? packages.find((p) => p.id === planIdOf(record.id)) : undefined) || activePkg || heldPkg?.plan;
                                 const isCovered = Boolean(coveredPkg) || recordIsPkg;
+                                // Boş hakkı olmayan paket karşılanamaz; Paketler sayfasında bağlı randevular görünür.
+                                const opensPage = isCovered || !activePkg;
+                                const line = !shownPkg ? 'Aktif paket bulunamadı'
+                                    : isCovered ? `${shownPkg.title} · ${Math.max(0, shownPkg.sessionCount - shownPkg.sessionsDone)} hak kaldı${coveredPkg ? ' · bu seans paketten karşılandı' : ''}`
+                                    : activeCandidate ? `${shownPkg.title} · ${activeCandidate.free} boş hak${activeCandidate.reserved > 0 ? ` · ${activeCandidate.reserved} ileri randevuda` : ''}${coverable.length > 1 ? ` · ${coverable.length} paket` : ''}`
+                                    : `${shownPkg.title} · boş hak yok — kalan ${heldPkg?.reserved ?? 0} hak ileri randevulara bağlı`;
                                 return (
                                     <button type="button" className="bf-benefits" disabled={!shownPkg}
                                         onClick={() => {
                                             if (!shownPkg) return;
-                                            if (isCovered) navigate(`/packages?paket=${shownPkg.id}`);
+                                            if (opensPage) navigate(`/packages?paket=${shownPkg.id}`);
                                             else setCoverOpen(true);
                                         }}>
                                         <span><PackageCheck size={19} /></span>
                                         <div>
                                             <strong>Haklar ve üyelik</strong>
-                                            <small>{shownPkg
-                                                ? `${shownPkg.title} · ${Math.max(0, shownPkg.sessionCount - shownPkg.sessionsDone)} hak kaldı${coveredPkg ? ' · bu seans paketten karşılandı' : ''}`
-                                                : 'Aktif paket bulunamadı'}</small>
+                                            <small>{line}</small>
                                         </div>
-                                        <b>{!shownPkg ? '—' : isCovered ? <>Paketi aç<ChevronRight size={14} /></> : <>Paketten karşıla<ChevronRight size={14} /></>}</b>
+                                        <b>{!shownPkg ? '—' : opensPage ? <>Paketi aç<ChevronRight size={14} /></> : <>Paketten karşıla<ChevronRight size={14} /></>}</b>
                                     </button>
                                 );
                             })()}
@@ -1375,9 +1403,28 @@ export function BeautyCashRegister({
                                 <span style={{ width: 40, height: 40, borderRadius: 11, display: 'grid', placeItems: 'center', background: 'var(--dc-purple-soft, #efe9fb)', color: 'var(--dc-purple, #7c5cff)' }}><PackageCheck size={20} /></span>
                                 <div><strong style={{ fontSize: 15, fontWeight: 800 }}>Paketten karşıla</strong><div style={{ fontSize: 12, color: 'var(--dc-muted)' }}>{record.customerName}</div></div>
                             </div>
+                            {/* Birden çok karşılanabilir paket: hangisinden düşüleceği seçilir (hizmete uyan önce). */}
+                            {coverable.length > 1 && (
+                                <div role="radiogroup" aria-label="Hangi paketten" style={{ display: 'grid', gap: 6, marginBottom: 10 }}>
+                                    {coverable.map((c) => {
+                                        const on = c.plan.id === activePkg.id;
+                                        return (
+                                            <button key={c.plan.id} type="button" role="radio" aria-checked={on}
+                                                onClick={() => setPickedPkg({ record: record.id, plan: c.plan.id })}
+                                                style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 12px', borderRadius: 10, textAlign: 'left', cursor: 'pointer', fontSize: 13, background: on ? 'var(--dc-surface2)' : 'transparent', border: `1px solid ${on ? 'var(--dc-ink)' : 'var(--dc-border)'}`, color: 'var(--dc-ink)' }}>
+                                                <span style={{ fontWeight: on ? 800 : 600 }}>{c.plan.title}</span>
+                                                <span style={{ color: 'var(--dc-muted)' }}>{c.free} boş hak{c.matches ? ' · hizmete uyuyor' : ''}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            )}
                             <div style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--dc-surface2)', border: '1px solid var(--dc-border)', fontSize: 13, lineHeight: 1.5 }}>
                                 <div><strong>{activePkg.title}</strong></div>
-                                <div style={{ color: 'var(--dc-muted)' }}>Bu seans için <strong style={{ color: 'var(--dc-ink)' }}>1 hak</strong> düşülecek · kalan {activePkg.sessionCount - activePkg.sessionsDone} → {activePkg.sessionCount - activePkg.sessionsDone - 1}</div>
+                                <div style={{ color: 'var(--dc-muted)' }}>Bu seans için <strong style={{ color: 'var(--dc-ink)' }}>1 hak</strong> düşülecek · boş hak {activeCandidate?.free ?? 0} → {Math.max(0, (activeCandidate?.free ?? 0) - 1)}</div>
+                                {(activeCandidate?.reserved ?? 0) > 0 && (
+                                    <div style={{ color: 'var(--dc-muted)' }}>{activeCandidate?.reserved} hak ileri randevulara ayrılmış — onlara dokunulmaz.</div>
+                                )}
                                 <div style={{ color: 'var(--dc-muted)' }}>Hesap <strong style={{ color: 'var(--dc-ink)' }}>₺0</strong> kapanır — nakit alınmaz.</div>
                             </div>
                             {!pkgServiceMatch && (

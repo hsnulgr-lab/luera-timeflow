@@ -405,6 +405,8 @@ export type CreateOutcome =
     | { ok: false; kind: 'conflict'; message: string }
     /** 076 — müşterinin bir özelliği bu hizmete kapalı. */
     | { ok: false; kind: 'eligibility'; message: string }
+    /** 153 — paketin boş hakkı yok (kalanlar ileri randevulara bağlı) ya da paket kapalı. */
+    | { ok: false; kind: 'package'; message: string }
     /** Geçmiş saat (masaüstünün istemci kuralı). */
     | { ok: false; kind: 'past'; message: string }
     /** Yazma vanası kapalı (095). */
@@ -438,6 +440,24 @@ export function createOutcomeOf(
                 ? `Bu işlem uygulanamaz — ${reason}${note ? ` (${note})` : ''}.`
                 : 'Bu müşteriye bu işlem uygulanamaz.',
         };
+    }
+    // 153: pakete hakkından fazla randevu bağlanamaz. Sayılar `detail`de;
+    // cümle masaüstünün `getReservationConflictError`ıyla aynı.
+    if (/package_rights_full/.test(text)) {
+        const num = (key: string) => Number(new RegExp(`"${key}"\\s*:\\s*(\\d+)`).exec(text)?.[1]);
+        const total = num('total');
+        const used = num('used');
+        const reserved = num('reserved');
+        return {
+            ok: false,
+            kind: 'package',
+            message: Number.isFinite(total) && Number.isFinite(used) && Number.isFinite(reserved)
+                ? `Paketin boş hakkı kalmadı (toplam ${total} · kullanılan ${used} · ileri randevuya bağlı ${reserved}).`
+                : 'Paketin boş hakkı kalmadı — kalan haklar ileri randevulara bağlı.',
+        };
+    }
+    if (/package_plan_unavailable/.test(text)) {
+        return { ok: false, kind: 'package', message: 'Bu paket artık kullanılamıyor (iptal edilmiş ya da bitmiş).' };
     }
     if (/reservation_(staff|resource)_conflict|23P01/.test(text) || error.code === '23P01') {
         const who = staffName?.trim();
@@ -609,6 +629,13 @@ export function refusalCopy(outcome: Exclude<CreateOutcome, { ok: true }>): Refu
                 tone: 'red',
                 title: 'Bu müşteriye bu hizmet verilemiyor',
                 lines: [outcome.message, 'Randevu oluşmadı.'],
+                action: { label: 'Hizmeti değiştir', move: 'service' },
+            };
+        case 'package':
+            return {
+                tone: 'amber',
+                title: 'Paketten yazılamadı',
+                lines: [outcome.message, 'Randevu oluşmadı. Ücretli hizmet seçebilirsiniz.'],
                 action: { label: 'Hizmeti değiştir', move: 'service' },
             };
         case 'subscription':

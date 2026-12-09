@@ -27,6 +27,7 @@ import { RES_COLS, toAppt } from './managerMap.ts';
 import type { CatalogService } from './cashBuild.ts';
 import { staffColorOf, staffRoleOf, type AddFailure } from './teamAdd.ts';
 import { clampSessions, type PackageSaleInput, type PackageSaleOutcome } from './packageSale.ts';
+import { coverRefusalOf, type CoverRefusal } from './createPackage.ts';
 import {
     planPaymentFailureOf, planPaymentRow, type PlanPaymentFailure, type PlanPaymentInput,
 } from './planPayment.ts';
@@ -944,6 +945,26 @@ export async function correctPayment(
  * kararı sunucu kilitle veriyor (`revert_payment`). Açılan adisyon Gün'de
  * G4 kartına, Kasa'da turuncu şeride döner.
  */
+/**
+ * Paketten karşıla (153 · tek kişilik kumanda): bağsız seansı pakete bağlar;
+ * seans bitmişse hak AYNI işlemde düşer (`cover_reservation_from_plan`).
+ * Hak hesabı ve bütün retler sunucuda; burada yalnız sebep çevriliyor.
+ */
+export async function coverFromPackage(
+    planId: string,
+    reservationId: string,
+): Promise<{ ok: true } | { ok: false; code: CoverRefusal }> {
+    if (await writesPaused()) return { ok: false, code: 'paused' };
+    try {
+        const { error } = await supabase.rpc('cover_reservation_from_plan', {
+            p_plan_id: planId, p_reservation_id: reservationId,
+        });
+        return error ? { ok: false, code: coverRefusalOf(error) } : { ok: true };
+    } catch {
+        return { ok: false, code: 'offline' };
+    }
+}
+
 export async function revertPayment(paymentId: string): Promise<PaymentWriteOutcome> {
     if (await writesPaused()) return { ok: false, code: 'paused' };
     try {

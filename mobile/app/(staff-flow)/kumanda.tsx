@@ -45,7 +45,10 @@ import { SendToCash } from '../../src/components/SendToCash';
 import {
     collectAfterSend, collectMethodFor, collectSendStep, type CollectMethod, type CollectStage,
 } from '../../src/lib/collect';
-import { fetchServiceCharge } from '../../src/lib/managerSource';
+import { fetchCoverOffers, fetchServiceCharge } from '../../src/lib/managerSource';
+import { coverFromPackage } from '../../src/lib/managerWrite';
+import { CoverFromPackage } from '../../src/components/CoverFromPackage';
+import type { CoverOffer } from '../../src/lib/createPackage';
 import { kasaReasonLabel, kasaReasonOf, type KasaReason, type ServiceBill } from '../../src/lib/cashBuild';
 import {
     SadeClosingDial, SadeEditPanel, SadeFormulaRow, SadeList, SadeSheetBody, SadeSheetHead, SadeStrip,
@@ -904,6 +907,8 @@ export default function Kumanda() {
      */
     const solo = params.from === 'tek';
     const [serviceCharge, setServiceCharge] = useState<ServiceBill | null>(null);
+    // "Paketten karşıla" başarınca hesap yeniden okunuyor (153).
+    const [chargeTick, setChargeTick] = useState(0);
     useEffect(() => {
         if (!appointment?.id) return undefined;
         let alive = true;
@@ -914,7 +919,36 @@ export default function Kumanda() {
             .then((charge) => { if (alive) setServiceCharge(charge); })
             .catch(() => { if (alive) setServiceCharge(null); });
         return () => { alive = false; };
-    }, [solo, appointment?.id, appointment?.service]);
+    }, [solo, appointment?.id, appointment?.service, chargeTick]);
+
+    /*
+     * PAKETTEN KARŞILA — yalnız tek kişilikte (153).
+     *
+     * Bağsız seansta müşterinin boş hakkı olan paketleri. Okunamazsa satır
+     * yok: kumanda eskisi gibi tahsil eder, Kasa'nın yolu duruyor. Ekipte
+     * telefon para almıyor (D6); orada Kasa karşılıyor.
+     */
+    const [coverOffers, setCoverOffers] = useState<CoverOffer[]>([]);
+    const coverable = solo && serviceCharge !== null && !serviceCharge.covered && appointment?.is_paid !== true;
+    useEffect(() => {
+        const customerId = appointment?.customer_id;
+        if (!coverable || !customerId) {
+            setCoverOffers([]);
+            return undefined;
+        }
+        let alive = true;
+        fetchCoverOffers(customerId, appointment?.service ?? '', todayISO())
+            .then((offers) => { if (alive) setCoverOffers(offers); })
+            .catch(() => { if (alive) setCoverOffers([]); });
+        return () => { alive = false; };
+    }, [coverable, appointment?.customer_id, appointment?.service, chargeTick]);
+    const onCover = useCallback(async (offer: CoverOffer) => {
+        if (!appointment?.id) return { ok: false as const, code: 'failed' as const };
+        const result = await coverFromPackage(offer.planId, appointment.id);
+        // Başarıda da retde de güncel hâl: hak bir başka yerden dolmuş olabilir.
+        setChargeTick((tick) => tick + 1);
+        return result;
+    }, [appointment?.id]);
 
     /*
      * KUYRUKTAKİ GÖNDERİM SİNYAL GELİNCE GERÇEKTEN GİDİYOR — ekipte (D3).
@@ -1440,6 +1474,18 @@ export default function Kumanda() {
                                     : ' Tutarı Kasa hesaplıyor.'}
                             </Text>
                         </View>
+                    ) : null}
+
+                    {/* PAKETTEN KARŞILA (153): tahsil çubuğunun üstünde, yalnız
+                        henüz tahsil denenmemişken. Başarınca hesap yeniden
+                        okunuyor, satır kayboluyor, çubuk "pakete dahil" oluyor. */}
+                    {(phase === 'closing' || phase === 'closed') && solo && !kasaOnly && !paidAhead
+                        && closedCard !== 'paid' && collectStage === 'idle' && coverOffers.length > 0 ? (
+                        <CoverFromPackage
+                            offers={coverOffers}
+                            service={appointment.service ?? ''}
+                            onCover={onCover}
+                        />
                     ) : null}
 
                     {(phase === 'closing' || phase === 'closed') && params.from === 'tek' && !kasaOnly && !paidAhead ? (
