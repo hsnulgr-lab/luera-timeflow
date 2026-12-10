@@ -98,7 +98,7 @@ test('eksikAlanlar + bildirimler', () => {
     assert.match(b.message, /👥 Çalışan: 2 kişi/);
     assert.match(b.message, /📒 Randevuları şu an: defter/);
     assert.match(b.message, /😣 Derdi: gelmeyen müşteri/);
-    assert.match(b.message, /📣 Reklam: S2b/);
+    assert.match(b.message, /📣 Kaynak: S2b/);
     assert.doesNotMatch(b.message, /belirsiz|Sahibi mi/);
     assert.match(b.message, /📅 Görüşme: yarın 14:00/);
     assert.match(adayBildirimi({ ...tam, salon_sahibi: 'evet' }).message, /Salon sahibiyle konuşuldu/);
@@ -695,9 +695,9 @@ test('K1 / K2 reklam kodları: kod okunur, ilk cevapta Merhaba ve kod yok', () =
     assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'K1' }, 'x', null, true), /İLK CEVAP · K1 reklamı/);
     assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'K2' }, 'x', null, true), /İLK CEVAP · K2 reklamı/);
     assert.doesNotMatch(bilinenlerMetni({ telefon: '1', kaynak: 'K1' }, 'x', null, false), /İLK CEVAP/);
-    assert.match(KURALLAR, /# Reklam kodları \(K1, K2/);
-    assert.match(KURALLAR, /K1: 2–3 cümleyle 7 gün kartsız denemeyi anlat[^\n]*10 dakikada[^\n]*ANKARA50 ile ilk 2 ay yarı fiyat[^\n]*31 Aralık/);
-    assert.match(KURALLAR, /K2: Hatırlatmanın randevudan 1 gün ve 2 saat önce salonun kendi WhatsApp numarasından/);
+    assert.match(KURALLAR, /# Reklam kodları \(V2, V1a, V1c, K1, K2/);
+    assert.match(KURALLAR, /K1 [^\n]*2–3 cümleyle 7 gün kartsız denemeyi anlat[^\n]*10 dakikada[^\n]*ANKARA50 ile ilk 2 ay yarı fiyat[^\n]*31 Aralık/);
+    assert.match(KURALLAR, /K2 [^\n]*Hatırlatmanın randevudan 1 gün ve 2 saat önce salonun kendi WhatsApp numarasından/);
 });
 
 test('e-posta gelince: hesap açılış saati + App Store bağlantısı', () => {
@@ -771,4 +771,44 @@ test('Android (2026-12-08): çalışıyormuş gibi anlatılmaz; bilgisayar sorus
     assert.deepEqual(soruKonulari('Android paneli hazır olduğunda size buradan haber verelim mi?'), ['android_haber']);
     // Deneme senaryoları.
     for (const ad of ['android', 'android_bilgisayar_yok']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
+});
+
+test('reklam kodları V2 / V1a / V1c (2026-12-10): okunur, ilk cevap reklama bağlanır, bildirimde Kaynak', async () => {
+    const { kodKoku, K_KODLARI, reklamKoduAt, soruKonulari } = await import('../supabase/functions/_shared/satis/satis.ts');
+    const { SENARYOLAR } = await import('../supabase/functions/_shared/satis/denemeler.ts');
+    assert.equal(kaynakKodu('Merhaba, kartsız deneme hakkında bilgi almak istiyorum. (V2)'), 'V2');
+    assert.equal(kaynakKodu('Bilgi alabilir miyim? (V1a)'), 'V1a');
+    assert.equal(kaynakKodu('Bilgi (v1C)'), 'V1c');
+    assert.equal(kaynakKodu('Merhaba (K1)'), 'K1');
+    assert.equal(kaynakKodu('Saat (10:00) uygun'), null);
+    // Kök: sürüm eki atılır, V2 kendisi kalır.
+    assert.equal(kodKoku('V2'), 'V2');
+    assert.equal(kodKoku('A1v2'), 'A1');
+    assert.equal(kodKoku('V1a'), 'V1a');
+    for (const k of ['V2', 'V1a', 'V1c', 'K1', 'K2']) {
+        assert.ok(K_KODLARI.has(k), k);
+        assert.equal(karsilamaMetni(null, k), null, k);
+        assert.match(bilinenlerMetni({ telefon: '1', kaynak: k }, 'x', null, true), new RegExp(`İLK CEVAP · ${k} reklamı: "TimeFlow'un akıllı asistanıyım\\." ile başla`));
+    }
+    // Tanınmayan kod: genel karşılama.
+    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'X9' }, 'x', null, true), /İLK CEVAP: tam olarak "TimeFlow'un akıllı asistanıyım\."/);
+    // Kod cevapta görünmez.
+    assert.equal(reklamKoduAt('Merhaba! V2 reklamından gelmişsiniz (V2). Videodaki ekran gerçek.'), 'gelmişsiniz. Videodaki ekran gerçek.');
+    assert.doesNotMatch(reklamKoduAt('Videodaki ekran gerçek (V1c).'), /V1c/);
+    // Talimat: her kodun örneği, bağlantı yok, ortak teklif, reklam konusu dert değil.
+    const r = KURALLAR.split('# Reklam kodları (V2, V1a, V1c, K1, K2')[1].split('# Biçim')[0];
+    assert.match(r, /V2 \(video, gerçek TimeFlow ekranı\)[^\n]*Videodaki ekran gerçek TimeFlow[^\n]*Salonunuzda kaç kişi çalışıyor\?/);
+    assert.match(r, /V1a[^\n]*O akşam aramalarını TimeFlow sizin yerinize yapıyor[^\n]*Şu an hatırlatmaları kim yapıyor\?/);
+    assert.match(r, /V1c[^\n]*Bağlantı YOK[^\n]*Denemenizi hemen açalım mı\?/);
+    assert.doesNotMatch(r, /linkini/);
+    assert.match(r, /Fiyat listesini ilk mesajda verme/);
+    assert.match(r, /Kodu kişiye SÖYLEME, sorma/);
+    assert.match(r, /Ortak teklif[^\n]*bir gün önce salonun kendi WhatsApp numarasından/);
+    assert.match(r, /Reklamın konusu kişinin derdi DEĞİLDİR/);
+    assert.match(BILGI, /- V2 — 18 sn video/);
+    assert.deepEqual(soruKonulari('Şu an hatırlatmaları kim yapıyor?'), ['kullandigi']);
+    // Bildirim: "Kaynak: V2"
+    const b = devirBildirimi({ telefon: '905551112233', whatsapp_adi: 'Ayşe', kaynak: 'V2' }, 'diger', 'x');
+    assert.match(b.message, /📣 Kaynak: V2/);
+    for (const ad of ['v2_reklam', 'v1a_reklam', 'v1c_reklam']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
 });

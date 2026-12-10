@@ -116,9 +116,9 @@ export function bildirimeHazir(a: Aday): boolean {
 export function kaynakKodu(metin: string): string | null {
     const m = /\bkod\s*[:：]?\s*([A-Za-z]{1,2})(\d{1,2})(\s*v\d|[A-Za-z]|\+)?(?![A-Za-z0-9])/i.exec(String(metin ?? ''));
     if (!m) {
-        // 2026-12-07 reklamları: ön mesajın sonunda yalnız "(K1)" / "(K2)".
-        const k = /\(\s*(K)\s*(\d)\s*\)/i.exec(String(metin ?? ''));
-        return k ? `K${k[2]}` : null;
+        // 2026-12-07+ reklamları: ön mesajın sonunda yalnız "(K1)", "(V2)", "(V1a)".
+        const k = /\(\s*([A-Z]{1,2})\s*(\d{1,2})\s*([a-z])?\s*\)/i.exec(String(metin ?? ''));
+        return k ? `${k[1].toUpperCase()}${k[2]}${(k[3] ?? '').toLowerCase()}` : null;
     }
     return `${m[1].toUpperCase()}${m[2]}${(m[3] ?? '').replace(/\s+/g, '').toLowerCase()}`;
 }
@@ -178,8 +178,8 @@ export const KOD_KARSILAMA: Record<string, string> = {
 export function karsilamaMetni(dusen: string | null | undefined, kaynak: string | null | undefined, sablon = VARSAYILAN_KARSILAMA): string | null {
     if (dusen && dusen.trim()) return dusen.trim();
     if (!kaynak) return null;
-    const kok = String(kaynak).replace(/v\d+$/i, '');
-    if (K_KODLARI.has(kok)) return null; // K1/K2: karşılama şablonu yok, bot doğrudan anlatır
+    const kok = kodKoku(kaynak);
+    if (K_KODLARI.has(kok)) return null; // V2/V1a/V1c/K1/K2: karşılama şablonu yok, bot doğrudan anlatır
     return KOD_KARSILAMA[kok] ?? sablon ?? null;
 }
 export function otomatikKarsilamaMi(metin: string, ekKaliplar: string[] = []): boolean {
@@ -355,7 +355,7 @@ function adayDokumu(a: Aday, gorusmeyiYaz = true): string[] {
         sahiplikSatiri(a.salon_sahibi),
         satir('❌ Vazgeçme nedeni', a.kayip_nedeni),
         satir('📝 Not', a.notlar),
-        satir('📣 Reklam', a.kaynak),
+        satir('📣 Kaynak', a.kaynak),
         `📞 ${telefonSatiri(a)}`,
     ].filter((x): x is string => Boolean(x));
 }
@@ -539,9 +539,8 @@ export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null
         satirlar.push(`Bu konuşmada SORDUĞUN sorular (cevap gelmese de bir daha SORMA): ${(a.sorulanlar ?? []).map((k) => SORU_ADI[k] ?? k).join(', ')}`);
     }
     if (tamam) satirlar.push('E-posta ve salon adı alındı: YENİ SORU SORMA. Kişinin sorusu varsa cevapla; yoksa yalnız sonraki adımı söyle (Furkan Bey hesabı açıp giriş bilgilerini buradan gönderecek).');
-    const kok = String(a.kaynak ?? '').replace(/v\d+$/i, '');
-    if (ilkCevap && kok === 'K1') satirlar.push('İLK CEVAP · K1 reklamı: "TimeFlow\'un akıllı asistanıyım." ile başla ("Merhaba" yok), sonra "Reklam kodları" bölümündeki K1 talimatına uy. Koddan hiç bahsetme.');
-    if (ilkCevap && kok === 'K2') satirlar.push('İLK CEVAP · K2 reklamı: "TimeFlow\'un akıllı asistanıyım." ile başla ("Merhaba" yok), sonra "Reklam kodları" bölümündeki K2 talimatına uy. Koddan hiç bahsetme.');
+    const kok = kodKoku(a.kaynak);
+    if (ilkCevap && K_KODLARI.has(kok)) satirlar.push(`İLK CEVAP · ${kok} reklamı: "TimeFlow'un akıllı asistanıyım." ile başla ("Merhaba" yok), sonra "Reklam kodları" bölümündeki ${kok} talimatına uy. Koddan hiç bahsetme.`);
     if (ilkCevap && !K_KODLARI.has(kok)) {
         satirlar.push(a.kaynak || karsilama
             ? 'İLK CEVAP: tam olarak "TimeFlow\'un akıllı asistanıyım." ile başla ("Merhaba" yok, karşılama selamı verdi).'
@@ -742,7 +741,7 @@ export function denemeBildirimi(a: Aday, guncelleme = false): Bildirim {
             `🏠 ${a.salon_adi && String(a.salon_adi).trim() ? String(a.salon_adi).trim() : 'Salon adı henüz yok'}`,
             `📞 ${telefonSatiri(a)}`,
             `✉️ ${a.eposta ?? '-'}`,
-            a.kaynak ? `📣 Reklam: ${a.kaynak}` : null,
+            a.kaynak ? `📣 Kaynak: ${a.kaynak}` : null,
             '👉 Hesabı açıp giriş bilgilerini WhatsApp\'tan gönderin (10:00–20:00 arası 15 dk içinde; dışında sabah 10:00).',
         ].filter(Boolean).join('\n'),
         click: sohbetLinki(a),
@@ -761,7 +760,7 @@ const SORU_KALIPLARI: [string, RegExp][] = [
     ['sehir', /semt|ilçe|hangi şehir|hangi bölge|neredesiniz|salonunuz nerede/],
     ['ekip', /kaç kişi/],
     ['sektor', /hangi hizmet|hizmetler var|hangi alanda|ne iş yap/],
-    ['kullandigi', /nasıl tutuyorsunuz|nerede tutuyorsunuz|defter, telefon|hangi program/],
+    ['kullandigi', /nasıl tutuyorsunuz|nerede tutuyorsunuz|defter, telefon|hangi program|hatırlatmaları kim/],
     ['dert', /ne yoruyor|en büyük dert|en çok zorlan|en çok ne/],
     ['salon_sahibi', /sahibi (?:ya da yöneticisi )?siz misiniz|yöneticisi siz misiniz/],
     ['eposta', /e-?posta/],
@@ -821,13 +820,19 @@ export function soruTekrariniAt(cevap: string, sorulanlar: string[] | null | und
 }
 
 // ── Reklam kodları K1 / K2 (karar 2026-12-07) ───────────────────────────────
-export const K_KODLARI = new Set(['K1', 'K2']);
+/** İlk cevabı "Reklam kodları" bölümünde tanımlı reklamlar (2026-12-10: V2, V1a, V1c eklendi). */
+export const K_KODLARI = new Set(['K1', 'K2', 'V2', 'V1a', 'V1c']);
+
+/** Kodun kökü: "A1v2" → "A1" (sürüm eki atılır); "V2" kendisi kalır. */
+export function kodKoku(kaynak: string | null | undefined): string {
+    return String(kaynak ?? '').replace(/(.)v\d+$/i, '$1');
+}
 
 /** K1/K2'den gelen ilk cevapta "Merhaba" ve kodun kendisi yazılmaz. */
 export function reklamKoduAt(cevap: string): string {
     const temiz = String(cevap ?? '')
-        .replace(/\s*\(\s*K\s*\d\s*\)/gi, '')
-        .replace(/\bK[12]\b\s*(?:reklam[ıi](?:n[ıi]z)?(?:dan)?)?/g, '')
+        .replace(/\s*\(\s*(?:K\s*\d|V\s*\d\s*[a-z]?)\s*\)/gi, '')
+        .replace(/\b(?:K[12]|V1[ac]|V2)\b\s*(?:reklam[a-zçğıöşü]*\s*)?/g, '')
         .replace(/^\s*merhaba\s*[👋!,.]*\s*/iu, '')
         .replace(/[ \t]{2,}/g, ' ')
         .trim();

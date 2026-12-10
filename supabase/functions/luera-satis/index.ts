@@ -10,7 +10,7 @@ import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     aksaklikBildirimi, bekciBildirimi, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
-    denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
+    denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
     type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
@@ -529,7 +529,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         // Aynı soru iki kez sorulmaz; e-posta + salon adı alındıysa yeni soru yok.
         cevap = soruTekrariniAt(cevap, aday.sorulanlar, Boolean(aday.eposta && aday.salon_adi));
         // K1/K2 reklamından ilk cevap: "Merhaba" ve kodun kendisi yazılmaz.
-        if (ilkCevap && K_KODLARI.has(String(aday.kaynak ?? '').replace(/v\d+$/i, ''))) cevap = reklamKoduAt(cevap);
+        if (ilkCevap && K_KODLARI.has(kodKoku(aday.kaynak))) cevap = reklamKoduAt(cevap);
         // E-posta bu turda geldi: hesap açılış saati + App Store bağlantısı mutlaka.
         if (aday.eposta && aday.eposta !== oncekiEposta) cevap = epostaCevabiniTamamla(cevap);
         // Kimlik: ilk cevap tanıtımla başlar, sonra tekrar etmez; eski kimlik hiç gitmez.
@@ -943,7 +943,7 @@ async function denemeTuru(admin: Admin): Promise<unknown> {
         let cevap = kapanisTekrariniAt(ham, sonBot);
         const eposta = senAday.eposta ?? yeniEposta;
         cevap = soruTekrariniAt(cevap, senAday.sorulanlar, Boolean(eposta && (senAday.salon_adi ?? yeniSalon)));
-        if (ilkCevap && K_KODLARI.has(String(senAday.kaynak ?? '').replace(/v\d+$/i, ''))) cevap = reklamKoduAt(cevap);
+        if (ilkCevap && K_KODLARI.has(kodKoku(senAday.kaynak))) cevap = reklamKoduAt(cevap);
         if (yeniEposta) cevap = epostaCevabiniTamamla(cevap);
         cevap = kimlikDuzelt(cevap, { ilk: ilkCevap, reklamdan: Boolean(senAday.kaynak || sen.karsilama), kimlikSoruldu: kimlikSorusuMu(sen.gelen) });
         return {

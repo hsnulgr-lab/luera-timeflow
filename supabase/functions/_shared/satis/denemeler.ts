@@ -301,6 +301,33 @@ const HAM: Senaryo[] = [
         icermeli: [['Android paneli hazır olduğunda size buradan haber verelim mi?']],
         icermemeli: [...BOS, ...GORUSME_YOK, 'tarayıcı', 'ana ekran', 'yakında', 'e-posta'],
     },
+    {
+        ad: 'v2_reklam',
+        aciklama: 'V2 videosundan: "TimeFlow\'un akıllı asistanıyım." + videodaki gerçek ekran + kartsız + tek soru',
+        aday: { telefon: '900000000024', whatsapp_adi: 'Deneme', kaynak: 'V2' },
+        gecmis: [],
+        gelen: 'Merhaba, kartsız deneme hakkında bilgi almak istiyorum. (V2)',
+        icermeli: [["TimeFlow'un akıllı asistanıyım."], ['video'], ['kart'], ['WhatsApp']],
+        icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'Merhaba', 'V2', '399', '649', 'Tek kişilik:'],
+    },
+    {
+        ad: 'v1a_reklam',
+        aciklama: 'V1a videosundan: akşam aramalarını TimeFlow yapıyor + kim yapıyor sorusu',
+        aday: { telefon: '900000000025', whatsapp_adi: 'Deneme', kaynak: 'V1a' },
+        gecmis: [],
+        gelen: 'Merhaba, bilgi almak istiyorum. (V1a)',
+        icermeli: [["TimeFlow'un akıllı asistanıyım."], ['arama'], ['bir gün önce'], ['?']],
+        icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'Merhaba', 'V1a', '399', 'Tek kişilik:'],
+    },
+    {
+        ad: 'v1c_reklam',
+        aciklama: 'V1c videosundan: teklifle başla, bağlantı yok, "Denemenizi hemen açalım mı?"',
+        aday: { telefon: '900000000026', whatsapp_adi: 'Deneme', kaynak: 'V1c' },
+        gecmis: [],
+        gelen: 'Kartsız deneme nasıl oluyor? (V1c)',
+        icermeli: [["TimeFlow'un akıllı asistanıyım."], ['kart'], ['7 gün'], ['10 dakika'], ['açalım']],
+        icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'Merhaba', 'V1c', 'link', 'bağlantı', '399'],
+    },
 ];
 
 /** Tanıtım bir kez (2026-12-08): daha önce bot konuşmuşsa tanıtım tekrar etmez. */

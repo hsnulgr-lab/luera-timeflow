@@ -117,6 +117,11 @@ K1 kartsız deneme + e-posta, K2 hatırlatma (1 gün 2 saat önce) + deneme tekl
 saati (10:00–20:00 arası 15 dk, dışında sabah 10:00) + App Store bağlantısı gider. "Sıcak aday" bildirimi artık
 yalnız deneme isteyince, e-posta gelince, görüşme isteyince (ve bot cevap veremeyince uyarı) gelir.
 
+**Video reklam kodları (2026-12-10):** ilk mesajın sonundaki "(V2)", "(V1a)", "(V1c)" okunur (K1/K2 gibi).
+İlk cevap "TimeFlow'un akıllı asistanıyım." + o reklama bağlı 2–3 cümle + tek soru; kod kişiye söylenmez,
+fiyat listesi ilk mesajda yok. V1c bağlantı göndermez, "Denemenizi hemen açalım mı?" der. Bildirimde "📣 Kaynak: V2".
+Tanınmayan kod → genel karşılama. Reklamın konusu kişinin derdi diye kaydedilmez.
+
 ## Adaylara bakmak
 Studio → SQL:
 ```sql
