@@ -295,8 +295,7 @@ import { denetle, SENARYOLAR } from '../supabase/functions/_shared/satis/denemel
 const ISIL = { telefon: '905415067601', whatsapp_adi: 'Işıl', kaynak: 'S2b', sehir: 'Etlik', ekip: '4 kişi', sektor: 'lazer', kullandigi: 'defter', dert: 'her gün bir gün önceden hatırlatma araması yapıyor' };
 
 test('kimlik Luera, ürün TimeFlow; dert → çözüm kuralı ve boş cümle yasağı', () => {
-    assert.match(KURALLAR, /tam olarak "TimeFlow'un akıllı asistanıyım\."/);
-    assert.match(KURALLAR, /Reklam kodu yoksa: "Merhaba, TimeFlow'un akıllı asistanıyım\."/);
+    assert.match(KURALLAR, /reklam kodu olsa da olmasa da, tam olarak "Merhaba, TimeFlow'un akıllı asistanıyım\." ile başlar/);
     assert.doesNotMatch(KURALLAR, /Luera'nın dijital asistanıyım|TimeFlow'un dijital asistan/);
     assert.doesNotMatch(KURALLAR + BILGI, /Furkan Bey adına|Luera'nın dijital asistan/);
     assert.match(KURALLAR, /Hiçbir zaman Furkan Bey'miş gibi yazma/);
@@ -713,17 +712,21 @@ test('e-posta gelince: hesap açılış saati + App Store bağlantısı', () => 
 // ── 2026-12-08 · Kimlik: ilk cevap tanıtımla, bir kez ─────────────────────────
 import { KIMLIK, kimlikDuzelt, kimlikSorusuMu } from '../supabase/functions/_shared/satis/satis.ts';
 
-test('kimlik: ilk cevap tanıtımla başlar (reklamdansa Merhaba yok), sonra tekrar etmez', () => {
+test('kimlik: her ilk cevap "Merhaba, TimeFlow\'un akıllı asistanıyım." ile başlar (2026-12-11), sonra tekrar etmez', () => {
     assert.equal(KIMLIK, "TimeFlow'un akıllı asistanıyım.");
-    // Reklam kodu var: tam olarak tanıtım, Merhaba yok
-    assert.equal(kimlikDuzelt('Çok güzel. Denemeniz kartsız.', { ilk: true, reklamdan: true }), "TimeFlow'un akıllı asistanıyım. Çok güzel. Denemeniz kartsız.");
-    assert.equal(kimlikDuzelt('Merhaba 👋 TimeFlow\'un akıllı asistanıyım. Çok güzel.', { ilk: true, reklamdan: true }), "TimeFlow'un akıllı asistanıyım. Çok güzel.");
-    assert.equal(kimlikDuzelt("Teşekkürler, TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?", { ilk: true, reklamdan: true }),
-        "TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?");
-    // Reklam kodu yok: Merhaba ile
-    assert.equal(kimlikDuzelt('Size nasıl yardımcı olabilirim?', { ilk: true, reklamdan: false }), "Merhaba, TimeFlow'un akıllı asistanıyım. Size nasıl yardımcı olabilirim?");
-    assert.equal(kimlikDuzelt("Merhaba 👋 TimeFlow'un akıllı asistanıyım.\n\nSize nasıl yardımcı olabilirim?", { ilk: true, reklamdan: false }),
-        "Merhaba, TimeFlow'un akıllı asistanıyım. Size nasıl yardımcı olabilirim?");
+    const M = "Merhaba, TimeFlow'un akıllı asistanıyım.";
+    // Reklamdan da gelse kodsuz da gelse: Merhaba ile, tek tanıtım.
+    for (const reklamdan of [true, false]) {
+        assert.equal(kimlikDuzelt('Çok güzel. Denemeniz kartsız.', { ilk: true, reklamdan }), `${M} Çok güzel. Denemeniz kartsız.`);
+        assert.equal(kimlikDuzelt('Merhaba 👋 TimeFlow\'un akıllı asistanıyım. Çok güzel.', { ilk: true, reklamdan }), `${M} Çok güzel.`);
+        assert.equal(kimlikDuzelt("Teşekkürler, TimeFlow'un akıllı asistanıyım. Salonunuzda kaç kişi çalışıyorsunuz?", { ilk: true, reklamdan }),
+            `${M} Salonunuzda kaç kişi çalışıyorsunuz?`);
+        assert.equal(kimlikDuzelt("Merhaba 👋 TimeFlow'un akıllı asistanıyım.\n\nSize nasıl yardımcı olabilirim?", { ilk: true, reklamdan }),
+            `${M} Size nasıl yardımcı olabilirim?`);
+    }
+    // Reklam kodu ayıklandıktan sonra da (reklamKoduAt baştaki Merhaba'yı atar) selam geri gelir.
+    assert.equal(kimlikDuzelt(reklamKoduAt("Merhaba! TimeFlow'un akıllı asistanıyım. Videodaki ekran gerçek (V2)."), { ilk: true, reklamdan: true }),
+        `${M} Videodaki ekran gerçek.`);
     // Sonraki mesaj: tanıtım tekrarı atılır, kimlik sorulduysa kalır
     assert.equal(kimlikDuzelt("TimeFlow'un akıllı asistanıyım. Paket seans kendiliğinden düşer.", { ilk: false, reklamdan: true }), 'Paket seans kendiliğinden düşer.');
     const bot = "TimeFlow'un akıllı asistanıyım. Hesabınızı ve kurulumu Furkan Bey bizzat yapıyor.";
@@ -735,42 +738,67 @@ test('kimlik: ilk cevap tanıtımla başlar (reklamdansa Merhaba yok), sonra tek
     // "Furkan Bey hesabınızı açacak" kalır
     assert.equal(kimlikDuzelt('Furkan Bey hesabınızı açıp giriş bilgilerini buradan gönderecek.', { ilk: false, reklamdan: true }), 'Furkan Bey hesabınızı açıp giriş bilgilerini buradan gönderecek.');
     // "Bu kişi" bloğu
-    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'S2b' }, 'x', null, true), /İLK CEVAP: tam olarak "TimeFlow'un akıllı asistanıyım\." ile başla/);
+    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'S2b' }, 'x', null, true), /İLK CEVAP: "Merhaba, TimeFlow'un akıllı asistanıyım\." ile başla/);
     assert.match(bilinenlerMetni({ telefon: '1' }, 'x', null, true), /İLK CEVAP: "Merhaba, TimeFlow'un akıllı asistanıyım\." ile başla/);
     assert.match(bilinenlerMetni({ telefon: '1' }, 'x', null, false), /tanıtım cümlesini TEKRARLAMA/);
-    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'K1' }, 'x', null, true), /İLK CEVAP · K1 reklamı: "TimeFlow'un akıllı asistanıyım\." ile başla/);
+    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'K1' }, 'x', null, true), /İLK CEVAP · K1 reklamı: "Merhaba, TimeFlow'un akıllı asistanıyım\." ile başla/);
     const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
     assert.equal((src.match(/cevap = kimlikDuzelt\(cevap, \{ ilk: ilkCevap/g) ?? []).length, 2);
 });
 
-test('Android (2026-12-08): çalışıyormuş gibi anlatılmaz; bilgisayar sorusu; bekleme bildirimi', async () => {
-    const { soruKonulari } = await import('../supabase/functions/_shared/satis/satis.ts');
+test('Android (karar 2026-12-11): web paneli tarayıcıdan + ana ekrana; bilgisayar sorusu ve bekleme listesi kalktı', async () => {
+    const { ANDROID_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
     const { SENARYOLAR } = await import('../supabase/functions/_shared/satis/denemeler.ts');
-    const tum = BILGI + KURALLAR;
-    // Eski vaatler tamamen çıktı.
-    assert.doesNotMatch(tum, /tarayıcı/i);
-    assert.doesNotMatch(tum, /ana ekran/i);
-    assert.doesNotMatch(tum, /Android dahil/);
-    // Yeni akış: iPhone ya da bilgisayar paneli, Android paneli üzerinde çalışılıyor, WhatsApp telefondan bağımsız, tek soru.
+    assert.equal(ANDROID_CEVABI, "Uygulamamız şu an iPhone'da. Android telefonunuzda ise paneli tarayıcıdan açıp ana ekrana ekleyerek uygulama gibi kullanabilirsiniz. Hatırlatmalar müşterilerinize her telefonda gider. İsterseniz denemenizi hemen açalım, kart gerekmiyor.");
     const akis = KURALLAR.split('ANDROID KULLANAN')[1].split('"Düşüneyim"')[0];
-    assert.match(akis, /iPhone uygulamasından ya da bilgisayardan açılan panelden/);
-    assert.match(akis, /Android telefona özel panel üzerinde çalışıyoruz/);
-    assert.match(akis, /hatırlatmalar ve akıllı asistan WhatsApp üzerinden çalışır/);
-    assert.match(akis, /hangi telefonu kullandığı fark etmez/);
-    assert.match(akis, /"Salonda bilgisayarınız var mı\?"/);
-    assert.match(akis, /"Android paneli hazır olduğunda size buradan haber verelim mi\?"/);
-    assert.match(akis, /sebep: android_bekliyor/);
-    assert.match(akis, /"yakında" deme/);
-    // Araçta ve bildirimde yeni sebep.
+    assert.ok(akis.includes(`Aynen şunu yaz: "${ANDROID_CEVABI}"`));
+    const tum = BILGI + KURALLAR;
+    assert.doesNotMatch(tum, /Salonda bilgisayarınız var mı|Android paneli hazır olduğunda|android_bekliyor|Android telefona özel panel/);
+    assert.match(BILGI, /Ayrı Android uygulaması \(Google Play\) yok/);
     const ilet = ARACLAR.find((a) => a.name === 'furkana_ilet');
-    assert.ok(ilet.input_schema.properties.sebep.enum.includes('android_bekliyor'));
-    const b = devirBildirimi({ telefon: '905551112233', whatsapp_adi: 'Ayşe' }, 'android_bekliyor', 'Bilgisayarı yok');
-    assert.match(b.title, /^Android bekliyor: /);
-    // İki soru da "bir daha sorma" listesine girer.
-    assert.deepEqual(soruKonulari('Salonda bilgisayarınız var mı?'), ['bilgisayar']);
-    assert.deepEqual(soruKonulari('Android paneli hazır olduğunda size buradan haber verelim mi?'), ['android_haber']);
-    // Deneme senaryoları.
-    for (const ad of ['android', 'android_bilgisayar_yok']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
+    assert.ok(!ilet.input_schema.properties.sebep.enum.includes('android_bekliyor'));
+    // Madde 23: bilgisayardan anlamam
+    assert.match(KURALLAR, /Bilgisayar gerekmiyor, her şey telefondan; iPhone'da uygulamadan, Android'de tarayıcıdan\. Kurulumu Furkan Bey sizinle birlikte yapar/);
+    // Eski kayıtlar için bildirim etiketi duruyor.
+    assert.match(devirBildirimi({ telefon: '905551112233', whatsapp_adi: 'Ayşe' }, 'android_bekliyor', 'x').title, /^Android bekliyor: /);
+    assert.ok(SENARYOLAR.some((s) => s.ad === 'android'));
+    assert.ok(!SENARYOLAR.some((s) => s.ad === 'android_bilgisayar_yok'));
+});
+
+test('Fiyat kartı: "KDV dahil" yok (2026-12-11)', () => {
+    assert.doesNotMatch(BILGI + KURALLAR, /KDV/);
+    assert.match(BILGI, /## Paketler \(aylık; hepsinde randevu sınırı yok\)/);
+});
+
+test('Salon olmayanlar (2026-12-11): randevu isteyen müşteriye sabit metin, salonu olmayana tek cümle, belirsizse tek soru', async () => {
+    const { MUSTERI_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    const { soruKonulari } = await import('../supabase/functions/_shared/satis/satis.ts');
+    assert.equal(MUSTERI_CEVABI, "Merhaba, burası salonlar için randevu programı TimeFlow'un hattı. Randevu için lütfen gitmek istediğiniz salonla görüşün. İyi günler dileriz.");
+    assert.ok(KURALLAR.includes(`"${MUSTERI_CEVABI}"`));
+    assert.match(KURALLAR, /Bir salon sahibi tanıyorsanız bu numarayı iletebilirsiniz\./);
+    assert.match(KURALLAR, /"Kendi salonunuz için mi bakıyorsunuz\?"/);
+    // İlk cevapta tanıtım eklenmez; reklam kodu ayıklansa da metin aynen gider.
+    assert.equal(kimlikDuzelt(MUSTERI_CEVABI, { ilk: true, reklamdan: false }), MUSTERI_CEVABI);
+    assert.equal(kimlikDuzelt(reklamKoduAt(MUSTERI_CEVABI), { ilk: true, reklamdan: true }), MUSTERI_CEVABI);
+    assert.deepEqual(soruKonulari('Kendi salonunuz için mi bakıyorsunuz?'), ['salon_sahibi']);
+});
+
+test('Güvenlik ağı (2026-12-11): 2 dk cevapsız mesaja acil bildirim, mesaj başına bir', async () => {
+    const { cevapDurumu, cevapsizBildirimi, CEVAPSIZ_ESIK_MS } = await import('../supabase/functions/_shared/satis/satis.ts');
+    assert.equal(CEVAPSIZ_ESIK_MS, 2 * 60_000);
+    assert.equal(cevapDurumu([]), 'hic');
+    assert.equal(cevapDurumu([{ yon: 'out', metin: '[gitmedi] Merhaba' }]), 'gitmedi');
+    assert.equal(cevapDurumu([{ yon: 'out', metin: '[gitmedi] x' }, { yon: 'out', metin: 'Merhaba' }]), 'cevaplandi');
+    assert.equal(cevapDurumu([{ yon: 'furkan', metin: 'Ben yazdım' }]), 'cevaplandi');
+    const b = cevapsizBildirimi({ ad: 'Örnek Kişi', telefon: '905550000001', kaynak: 'K2', metin: 'Merhaba, bilgi almak istiyorum. (K2)', zaman: '2026-12-11T14:12:00Z', durum: 'hic' });
+    assert.equal(b.title, '🔴 Cevapsız mesaj: K2 · 17:12');
+    assert.equal(b.priority, 5);
+    assert.match(b.message, /❗ Kişiye hiçbir şey gitmedi\./);
+    assert.equal(b.click, 'https://wa.me/905550000001');
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /islem === 'cevapsiz'\) return json\(await cevapsizTuru\(admin\)\)/);
+    assert.match(src, /\.\.\.\(await cevapsizTuru\(admin\)\)/);
+    assert.match(src, /\.in\('tur', \['cevapsiz', 'isle', 'gonderim', 'kayit'\]\)/);
 });
 
 test('reklam kodları V2 / V1a / V1c (2026-12-10): okunur, ilk cevap reklama bağlanır, bildirimde Kaynak', async () => {
@@ -788,10 +816,10 @@ test('reklam kodları V2 / V1a / V1c (2026-12-10): okunur, ilk cevap reklama ba�
     for (const k of ['V2', 'V1a', 'V1c', 'K1', 'K2']) {
         assert.ok(K_KODLARI.has(k), k);
         assert.equal(karsilamaMetni(null, k), null, k);
-        assert.match(bilinenlerMetni({ telefon: '1', kaynak: k }, 'x', null, true), new RegExp(`İLK CEVAP · ${k} reklamı: "TimeFlow'un akıllı asistanıyım\\." ile başla`));
+        assert.match(bilinenlerMetni({ telefon: '1', kaynak: k }, 'x', null, true), new RegExp(`İLK CEVAP · ${k} reklamı: "Merhaba, TimeFlow'un akıllı asistanıyım\\." ile başla`));
     }
     // Tanınmayan kod: genel karşılama.
-    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'X9' }, 'x', null, true), /İLK CEVAP: tam olarak "TimeFlow'un akıllı asistanıyım\."/);
+    assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'X9' }, 'x', null, true), /İLK CEVAP: "Merhaba, TimeFlow'un akıllı asistanıyım\."/);
     // Kod cevapta görünmez.
     assert.equal(reklamKoduAt('Merhaba! V2 reklamından gelmişsiniz (V2). Videodaki ekran gerçek.'), 'gelmişsiniz. Videodaki ekran gerçek.');
     assert.doesNotMatch(reklamKoduAt('Videodaki ekran gerçek (V1c).'), /V1c/);

@@ -1,7 +1,7 @@
 // Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
 // tests/luera-satis.test.mjs doğrudan import eder.
 
-import { APP_STORE_TR, EPOSTA_CEVABI, IPHONE_CEVABI } from './bilgi.ts';
+import { APP_STORE_TR, EPOSTA_CEVABI, IPHONE_CEVABI, MUSTERI_CEVABI } from './bilgi.ts';
 
 export interface Aday {
     telefon: string;
@@ -560,11 +560,9 @@ export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null
     }
     if (tamam) satirlar.push('E-posta ve salon adı alındı: YENİ SORU SORMA. Kişinin sorusu varsa cevapla; yoksa yalnız sonraki adımı söyle (Furkan Bey hesabı açıp giriş bilgilerini buradan gönderecek).');
     const kok = kodKoku(a.kaynak);
-    if (ilkCevap && K_KODLARI.has(kok)) satirlar.push(`İLK CEVAP · ${kok} reklamı: "TimeFlow'un akıllı asistanıyım." ile başla ("Merhaba" yok), sonra "Reklam kodları" bölümündeki ${kok} talimatına uy. Koddan hiç bahsetme.`);
+    if (ilkCevap && K_KODLARI.has(kok)) satirlar.push(`İLK CEVAP · ${kok} reklamı: "Merhaba, TimeFlow'un akıllı asistanıyım." ile başla, sonra "Reklam kodları" bölümündeki ${kok} talimatına uy. Koddan hiç bahsetme.`);
     if (ilkCevap && !K_KODLARI.has(kok)) {
-        satirlar.push(a.kaynak || karsilama
-            ? 'İLK CEVAP: tam olarak "TimeFlow\'un akıllı asistanıyım." ile başla ("Merhaba" yok, karşılama selamı verdi).'
-            : 'İLK CEVAP: "Merhaba, TimeFlow\'un akıllı asistanıyım." ile başla.');
+        satirlar.push('İLK CEVAP: "Merhaba, TimeFlow\'un akıllı asistanıyım." ile başla (randevu almak isteyen müşteriyse onun yerine "Salon sahibi olmayanlar" bölümündeki sabit metni yaz).');
     }
     if (!ilkCevap) satirlar.push('Kendini bu konuşmada zaten tanıttın: tanıtım cümlesini TEKRARLAMA (yalnız "bot musun" diye sorulursa).');
     if (a.devir_bildirildi_at) satirlar.push('Bu konuşma daha önce Furkan Bey\'e iletildi.');
@@ -703,6 +701,36 @@ export function bekciBildirimi(o: { ad?: string | null; telefon: string; metin: 
     };
 }
 
+// ── Güvenlik ağı (2026-12-11) ───────────────────────────────────────────────
+// Gelen mesaja 2 dakika içinde cevap gitmediyse (hata, zaman aşımı, kredi,
+// gönderim) Furkan'a acil bildirim. Mesaj başına bir kez.
+
+export const CEVAPSIZ_ESIK_MS = 2 * 60_000;
+export const CEVAPSIZ_PENCERE_MS = 60 * 60_000;
+
+/** Gelen mesajdan sonraki mesajlara bakar: cevap gitti mi, gitmeyi denedi mi. */
+export function cevapDurumu(sonrakiler: { yon: string; metin: string | null }[]): 'cevaplandi' | 'gitmedi' | 'hic' {
+    if (sonrakiler.some((m) => m.yon === 'furkan' || (m.yon === 'out' && !String(m.metin ?? '').startsWith('[gitmedi]')))) return 'cevaplandi';
+    return sonrakiler.some((m) => m.yon === 'out') ? 'gitmedi' : 'hic';
+}
+
+export function cevapsizBildirimi(o: { ad?: string | null; telefon: string; kaynak?: string | null; metin: string; zaman: string; durum: 'gitmedi' | 'hic' }): Bildirim {
+    const saat = new Intl.DateTimeFormat('tr-TR', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit' }).format(new Date(o.zaman));
+    return {
+        title: `🔴 Cevapsız mesaj: ${o.kaynak || 'kodsuz'} · ${saat}`,
+        message: [
+            `👤 ${String(o.ad ?? '').trim() || 'İsimsiz'}`,
+            `💬 ${String(o.metin).trim().slice(0, 200)}`,
+            o.durum === 'hic' ? '❗ Kişiye hiçbir şey gitmedi.' : '❗ Botun cevabı WhatsApp\'tan gönderilemedi, kişiye hiçbir şey gitmedi.',
+            `📞 ${telefonYaz(o.telefon)}`,
+            '👉 WhatsApp\'tan kendiniz cevaplayın.',
+        ].join('\n'),
+        click: sohbetLinki({ telefon: o.telefon }),
+        priority: 5,
+        tags: ['rotating_light'],
+    };
+}
+
 // ── Hat nöbeti (2026-12-11) ─────────────────────────────────────────────────
 // 9–11 Aralık: hat "open" göründüğü halde iki gün hiç mesaj almadı, bekçi de
 // yakalayamadı (mesaj Evolution'a hiç düşmüyordu). Hat yenileme (instance
@@ -825,7 +853,7 @@ const SORU_KALIPLARI: [string, RegExp][] = [
     ['sektor', /hangi hizmet|hizmetler var|hangi alanda|ne iş yap/],
     ['kullandigi', /nasıl tutuyorsunuz|nerede tutuyorsunuz|defter, telefon|hangi program|hatırlatmaları kim/],
     ['dert', /ne yoruyor|en büyük dert|en çok zorlan|en çok ne/],
-    ['salon_sahibi', /sahibi (?:ya da yöneticisi )?siz misiniz|yöneticisi siz misiniz/],
+    ['salon_sahibi', /sahibi (?:ya da yöneticisi )?siz misiniz|yöneticisi siz misiniz|kendi salonunuz için mi/],
     ['eposta', /e-?posta/],
     ['gorusme', /hangi saat|hangi gün/],
     ['numara', /hangi numara/],
@@ -891,7 +919,7 @@ export function kodKoku(kaynak: string | null | undefined): string {
     return String(kaynak ?? '').replace(/(.)v\d+$/i, '$1');
 }
 
-/** K1/K2'den gelen ilk cevapta "Merhaba" ve kodun kendisi yazılmaz. */
+/** Reklamdan gelen ilk cevapta kodun kendisi yazılmaz (selam kimlikDuzelt'te başa konur). */
 export function reklamKoduAt(cevap: string): string {
     const temiz = String(cevap ?? '')
         .replace(/\s*\(\s*(?:K\s*\d|V\s*\d\s*[a-z]?)\s*\)/gi, '')
@@ -921,6 +949,7 @@ export function denemeMetniMi(cevap: string): boolean {
 // "TimeFlow'un akıllı asistanıyım.", yoksa "Merhaba, TimeFlow'un akıllı
 // asistanıyım." Tanıtım bir kez; eski kimlik cümleleri hiç gitmez.
 export const KIMLIK = "TimeFlow'un akıllı asistanıyım.";
+const MUSTERI_KALIBI = /burası salonlar için randevu programı/i;
 
 const kimlikKalibi = () => /(?:merhaba\s*[,!.]?\s*(?:👋\s*)?)?(?:teşekkürler\s*[,!.]?\s*)?(?:ben\s+)?timeflow['’]un akıllı asistanıyım\s*[.,!]?[ \t]*/giu;
 const eskiKimlikKalibi = () => /[ \t]*,?[ \t]*(?:luera['’]n[ıi]n dijital asistan[ıi]y[ıi]m|furkan bey adına yazıyorum)/giu;
@@ -942,10 +971,13 @@ function duzle(c: string): string {
  * ("Luera'nın dijital asistanıyım", "Furkan Bey adına yazıyorum") her zaman atılır.
  */
 export function kimlikDuzelt(cevap: string, o: { ilk: boolean; reklamdan: boolean; kimlikSoruldu?: boolean }): string {
+    // Randevu almak isteyen müşteriye giden sabit metin: tanıtım eklenmez, aynen gider.
+    if (MUSTERI_KALIBI.test(String(cevap ?? ''))) return MUSTERI_CEVABI;
     let c = String(cevap ?? '').replace(eskiKimlikKalibi(), '');
     if (o.ilk) {
         c = duzle(c.replace(kimlikKalibi(), '').replace(/^\s*merhaba\s*[,!.]?\s*(?:👋\s*)?/iu, ''));
-        const giris = o.reklamdan ? KIMLIK : `Merhaba, ${KIMLIK}`;
+        // 2026-12-11: reklamdan gelse de her ilk cevap "Merhaba, …" ile başlar.
+        const giris = `Merhaba, ${KIMLIK}`;
         return c ? `${giris} ${c}` : giris;
     }
     if (!o.kimlikSoruldu) c = c.replace(kimlikKalibi(), '');

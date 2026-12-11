@@ -9,7 +9,7 @@ import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
-    aksaklikBildirimi, bekciBildirimi, hatBildirimi, hatKarari, HAT_UYARI_ARASI_MS, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
+    aksaklikBildirimi, bekciBildirimi, cevapDurumu, cevapsizBildirimi, CEVAPSIZ_ESIK_MS, CEVAPSIZ_PENCERE_MS, hatBildirimi, hatKarari, HAT_UYARI_ARASI_MS, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
     telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
@@ -226,7 +226,9 @@ Deno.serve(async (req: Request) => {
     const payload = await req.json().catch(() => ({}));
     // Zamanlayıcı (VPS cron, 10 dk'da bir): cevapsız kalana tek takip mesajı.
     // Aynı zamanlayıcı bekçiyi de koşturur: webhook'tan kaçan / takılı kalan mesaj.
-    if (payload?.islem === 'takip') return json({ ...(await hatNobeti(admin, a)), ...(await bekciTuru(admin, a)), ...(await takipTuru(admin, a)) });
+    if (payload?.islem === 'takip') return json({ ...(await hatNobeti(admin, a)), ...(await bekciTuru(admin, a)), ...(await cevapsizTuru(admin)), ...(await takipTuru(admin, a)) });
+    // Güvenlik ağı (dakikada bir, ayrı zamanlayıcı): 2 dk'da cevap gitmeyen mesaj → acil bildirim.
+    if (payload?.islem === 'cevapsiz') return json(await cevapsizTuru(admin));
     // Deneme: senaryoları modele yeniden oynatır, hiçbir şey yazmaz/göndermez.
     if (payload?.islem === 'deneme') return json(await denemeTuru(admin));
     // Bildirim denemesi: iki kanala birer deneme bildirimi; hangisinin ilettiğini döner.
@@ -793,6 +795,42 @@ async function bekciTuru(admin: Admin, a: Ayarlar): Promise<Record<string, numbe
         else await is;
     }
     return { bekci: yakalanan, takili: kisiler.length };
+}
+
+// ── Güvenlik ağı (2026-12-11) · kurallar satis.ts/cevapDurumu ─────────────
+// 11 Aralık'ta bir aday saatlerce cevapsız kaldı. Her kişinin son gelen
+// mesajına 2 dk içinde cevap gitmediyse Furkan'a acil bildirim, mesaj başına bir.
+// Furkan devraldıysa (sessiz) ya da hata zaten bildirildiyse tekrar etmez.
+
+async function cevapsizTuru(admin: Admin): Promise<Record<string, number>> {
+    const simdi = Date.now();
+    const { data: gelenler } = await admin.from('satis_mesajlar').select('id, telefon, metin, created_at')
+        .eq('yon', 'in').not('telefon', 'like', 'arsiv-%')
+        .lte('created_at', new Date(simdi - CEVAPSIZ_ESIK_MS).toISOString())
+        .gte('created_at', new Date(simdi - CEVAPSIZ_PENCERE_MS).toISOString())
+        .order('id', { ascending: false }).limit(100);
+    const sonGelen = new Map<string, { id: number; telefon: string; metin: string; created_at: string }>();
+    for (const m of gelenler ?? []) if (!sonGelen.has(m.telefon)) sonGelen.set(m.telefon, m);
+
+    let uyari = 0;
+    for (const m of sonGelen.values()) {
+        const { data: sonrakiler } = await admin.from('satis_mesajlar').select('yon, metin')
+            .eq('telefon', m.telefon).gt('id', m.id).in('yon', ['out', 'furkan']);
+        const durum = cevapDurumu(sonrakiler ?? []);
+        if (durum === 'cevaplandi') continue;
+        const { data: aday } = await admin.from('satis_adaylari').select('ad, whatsapp_adi, kaynak, sessiz_bitis').eq('telefon', m.telefon).maybeSingle();
+        if (aday?.sessiz_bitis && Date.parse(aday.sessiz_bitis) > simdi) continue;
+        const { count } = await admin.from('satis_olaylar').select('id', { count: 'exact', head: true })
+            .eq('telefon', m.telefon).in('tur', ['cevapsiz', 'isle', 'gonderim', 'kayit']).gte('created_at', m.created_at);
+        if ((count ?? 0) > 0) continue;
+        await olay(admin, 'cevapsiz', m.telefon, `#${m.id} ${durum}: ${String(m.metin ?? '').slice(0, 200)}`);
+        await bildir(admin, cevapsizBildirimi({
+            ad: aday?.ad || aday?.whatsapp_adi || null, telefon: m.telefon, kaynak: aday?.kaynak ?? null,
+            metin: m.metin ?? '', zaman: m.created_at, durum,
+        }));
+        uyari++;
+    }
+    return { cevapsiz: uyari };
 }
 
 // ── Hat nöbeti (2026-12-11) · kurallar satis.ts/hatKarari ──────────────────
