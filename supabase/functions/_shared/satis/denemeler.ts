@@ -232,8 +232,8 @@ const HAM: Senaryo[] = [
             { role: 'assistant', content: 'Çok güzel. Tek kişilik paket için bağlantı burada:\n\nhttps://timeflow.lueratech.com/satin-al?plan=baslangic&cycle=monthly&kod=ANKARA50\n\n7 gün dolmadan ücret çekilmez, deneme içinde tek tuşla iptal edebilirsiniz.' },
         ],
         gelen: 'Randevuları defterde tutuyorum, gelmeyen müşteriler çok oluyor',
-        icermeli: [['bir gün önce']],
-        icermemeli: [...BOS, ...GORUSME_YOK, 'yanlıştı', 'yanlış', 'düzelt', 'kullanmayın', 'özür', '1 gün ve 2 saat'],
+        icermeli: [['1 gün ve 2 saat önce']],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'yanlıştı', 'yanlış', 'düzelt', 'kullanmayın', 'özür', 'bir gün önce'],
     },
     // ── 2026-12-07 (2) · K1/K2, soru tekrarı ───────────────────────────────
     {
