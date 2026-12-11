@@ -571,7 +571,7 @@ test('kaynakta: sessiz düşme yok, gönderim hatası bildirilir, bekçi zamanla
     const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
     assert.match(src, /sebep: 'numara_yok'/);
     assert.match(src, /if \(!\(await gonder\(admin, a, telefon, cevap\)\)\) await aksaklik/);
-    assert.match(src, /islem === 'takip'\) return json\(\{ \.\.\.\(await bekciTuru/);
+    assert.match(src, /islem === 'takip'\) return json\(\{ \.\.\.\(await hatNobeti\(admin, a\)\), \.\.\.\(await bekciTuru/);
     assert.match(src, /number: gonderimAdresi\(telefon\)/);
 });
 
@@ -830,4 +830,29 @@ test('Telegram bildirimi (2026-12-11): başlık kalın, HTML kaçışlı, düş�
     assert.match(src, /SATIS_TELEGRAM_TOKEN/);
     assert.match(src, /if \(b\.delay\) return false;/);
     assert.match(src, /islem === 'bildirim-deneme'/);
+});
+
+test('Hat nöbeti (2026-12-11): kopuk hat yenilenir, 4 saat sessizlikte önlem yenilemesi, konuşma sürerken dokunulmaz', async () => {
+    const { hatKarari, hatBildirimi } = await import('../supabase/functions/_shared/satis/satis.ts');
+    const S = Date.parse('2026-12-11T18:00:00Z'), dk = 60_000, sa = 60 * dk;
+    // Kopuk: hemen yenile; 15 dk içinde ikinci kez değil.
+    assert.deepEqual(hatKarari({ durum: 'close', simdi: S, sonGelen: S - dk, sonHareket: S - dk, sonYenileme: null }), { yenile: true, sebep: 'kopuk' });
+    assert.deepEqual(hatKarari({ durum: '', simdi: S, sonGelen: null, sonHareket: null, sonYenileme: S - 20 * dk }), { yenile: true, sebep: 'kopuk' });
+    assert.equal(hatKarari({ durum: 'connecting', simdi: S, sonGelen: null, sonHareket: null, sonYenileme: S - 5 * dk }).yenile, false);
+    // Bağlı ve mesaj akıyor: dokunma.
+    assert.equal(hatKarari({ durum: 'open', simdi: S, sonGelen: S - 3 * sa, sonHareket: S - 3 * sa, sonYenileme: null }).yenile, false);
+    // 9–11 Aralık olayı: "open" ama iki gündür gelen yok → yenile.
+    assert.deepEqual(hatKarari({ durum: 'open', simdi: S, sonGelen: S - 48 * sa, sonHareket: S - 47 * sa, sonYenileme: null }), { yenile: true, sebep: 'sessizlik' });
+    // Sessiz ama 4 saat içinde zaten yenilendi → bekle.
+    assert.equal(hatKarari({ durum: 'open', simdi: S, sonGelen: S - 9 * sa, sonHareket: S - 9 * sa, sonYenileme: S - 2 * sa }).yenile, false);
+    // Sessiz ama bot az önce yazdı (konuşma sürüyor) → bekle.
+    assert.equal(hatKarari({ durum: 'open', simdi: S, sonGelen: S - 5 * sa, sonHareket: S - 5 * dk, sonYenileme: null }).yenile, false);
+    const b = hatBildirimi('close');
+    assert.equal(b.priority, 5);
+    assert.match(b.message, /Bağlı cihazlar/);
+    // Kaynakta: nöbet zamanlayıcıda bekçiden önce koşar; uyarı saatte en fazla bir.
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /\.\.\.\(await hatNobeti\(admin, a\)\), \.\.\.\(await bekciTuru\(admin, a\)\)/);
+    assert.match(src, /instance\/restart\/\$\{a\.instance\}/);
+    assert.match(src, /HAT_UYARI_ARASI_MS/);
 });

@@ -703,6 +703,49 @@ export function bekciBildirimi(o: { ad?: string | null; telefon: string; metin: 
     };
 }
 
+// ── Hat nöbeti (2026-12-11) ─────────────────────────────────────────────────
+// 9–11 Aralık: hat "open" göründüğü halde iki gün hiç mesaj almadı, bekçi de
+// yakalayamadı (mesaj Evolution'a hiç düşmüyordu). Hat yenileme (instance
+// restart) düzeltti. Nöbet her 10 dakikada bir:
+//  · hat bağlı değilse yeniler (15 dk'da en fazla bir kez) ve uyarır;
+//  · bağlı görünüp 4 saattir gelen mesaj yoksa, konuşma sürmüyorsa önlem
+//    olarak sessizce yeniler. Sağlıklı hatta yenileme birkaç saniyelik
+//    kopmadır; o arada gelen mesajı WhatsApp bağlanınca teslim eder.
+
+export const HAT_SESSIZLIK_MS = 4 * 60 * 60_000;
+export const HAT_YENILEME_ARASI_MS = 15 * 60_000;
+export const HAT_KONUSMA_SURUYOR_MS = 20 * 60_000;
+export const HAT_UYARI_ARASI_MS = 60 * 60_000;
+
+export function hatKarari(o: {
+    durum: string;               // Evolution connectionState: open | connecting | close | '' (okunamadı)
+    simdi: number;
+    sonGelen: number | null;     // son gelen müşteri mesajı
+    sonHareket: number | null;   // son mesaj (gelen ya da giden)
+    sonYenileme: number | null;  // nöbetin son yenilemesi
+}): { yenile: boolean; sebep: 'kopuk' | 'sessizlik' | null } {
+    const once = (t: number | null, ms: number) => t === null || o.simdi - t >= ms;
+    if (o.durum !== 'open') {
+        return once(o.sonYenileme, HAT_YENILEME_ARASI_MS) ? { yenile: true, sebep: 'kopuk' } : { yenile: false, sebep: null };
+    }
+    if (once(o.sonGelen, HAT_SESSIZLIK_MS) && once(o.sonYenileme, HAT_SESSIZLIK_MS) && once(o.sonHareket, HAT_KONUSMA_SURUYOR_MS)) {
+        return { yenile: true, sebep: 'sessizlik' };
+    }
+    return { yenile: false, sebep: null };
+}
+
+export function hatBildirimi(durum: string): Bildirim {
+    return {
+        title: '🔴 Luera hattı bağlı değil',
+        message: [
+            `Durum: ${durum || 'okunamadı'}. Hat yenilendi ama bağlanmadı; şu an gelen mesajlar bota ulaşmıyor.`,
+            'Telefonda WhatsApp → Bağlı cihazlar\'da hattın durumuna bakın; çıkış yapılmışsa yeniden QR ile bağlanmalı.',
+        ].join('\n'),
+        priority: 5,
+        tags: ['rotating_light'],
+    };
+}
+
 /** Bekçinin baktığı pencere: son 60 dk; son 2 dk webhook'un kendisine bırakılır. */
 export const BEKCI_PENCERE_MS = 60 * 60_000;
 export const BEKCI_BEKLE_MS = 2 * 60_000;

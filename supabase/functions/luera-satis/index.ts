@@ -9,7 +9,7 @@ import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
-    aksaklikBildirimi, bekciBildirimi, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
+    aksaklikBildirimi, bekciBildirimi, hatBildirimi, hatKarari, HAT_UYARI_ARASI_MS, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
     telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
@@ -226,7 +226,7 @@ Deno.serve(async (req: Request) => {
     const payload = await req.json().catch(() => ({}));
     // Zamanlayıcı (VPS cron, 10 dk'da bir): cevapsız kalana tek takip mesajı.
     // Aynı zamanlayıcı bekçiyi de koşturur: webhook'tan kaçan / takılı kalan mesaj.
-    if (payload?.islem === 'takip') return json({ ...(await bekciTuru(admin, a)), ...(await takipTuru(admin, a)) });
+    if (payload?.islem === 'takip') return json({ ...(await hatNobeti(admin, a)), ...(await bekciTuru(admin, a)), ...(await takipTuru(admin, a)) });
     // Deneme: senaryoları modele yeniden oynatır, hiçbir şey yazmaz/göndermez.
     if (payload?.islem === 'deneme') return json(await denemeTuru(admin));
     // Bildirim denemesi: iki kanala birer deneme bildirimi; hangisinin ilettiğini döner.
@@ -793,6 +793,56 @@ async function bekciTuru(admin: Admin, a: Ayarlar): Promise<Record<string, numbe
         else await is;
     }
     return { bekci: yakalanan, takili: kisiler.length };
+}
+
+// ── Hat nöbeti (2026-12-11) · kurallar satis.ts/hatKarari ──────────────────
+
+async function hatDurumu(a: Ayarlar): Promise<string> {
+    try {
+        const res = await fetch(`${a.evoUrl}/instance/connectionState/${a.instance}`, {
+            headers: { apikey: a.evoKey }, signal: AbortSignal.timeout(10_000),
+        });
+        const j = res.ok ? await res.json().catch(() => null) : null;
+        return String(j?.instance?.state ?? j?.state ?? '');
+    } catch {
+        return '';
+    }
+}
+
+async function sonZaman(q: PromiseLike<{ data: { created_at: string } | null }>): Promise<number | null> {
+    const { data } = await q;
+    return data?.created_at ? Date.parse(data.created_at) : null;
+}
+
+async function hatNobeti(admin: Admin, a: Ayarlar): Promise<Record<string, unknown>> {
+    const durum = await hatDurumu(a);
+    const [sonGelen, sonHareket, sonYenileme] = await Promise.all([
+        sonZaman(admin.from('satis_mesajlar').select('created_at').eq('yon', 'in').order('id', { ascending: false }).limit(1).maybeSingle()),
+        sonZaman(admin.from('satis_mesajlar').select('created_at').order('id', { ascending: false }).limit(1).maybeSingle()),
+        sonZaman(admin.from('satis_olaylar').select('created_at').eq('tur', 'hat_yenile').order('id', { ascending: false }).limit(1).maybeSingle()),
+    ]);
+    const karar = hatKarari({ durum, simdi: Date.now(), sonGelen, sonHareket, sonYenileme });
+    if (!karar.yenile) return { hat: durum || 'okunamadı' };
+
+    try {
+        await fetch(`${a.evoUrl}/instance/restart/${a.instance}`, {
+            method: 'POST', headers: { apikey: a.evoKey }, signal: AbortSignal.timeout(20_000),
+        });
+    } catch (e) {
+        console.error('luera-satis hat yenileme', e);
+    }
+    await new Promise((r) => setTimeout(r, 10_000));
+    const yeni = await hatDurumu(a);
+    await olay(admin, 'hat_yenile', null, `${karar.sebep}: ${durum || 'okunamadı'} → ${yeni || 'okunamadı'}`);
+
+    if (yeni !== 'open') {
+        const sonUyari = await sonZaman(admin.from('satis_olaylar').select('created_at').eq('tur', 'hat_uyari').order('id', { ascending: false }).limit(1).maybeSingle());
+        if (sonUyari === null || Date.now() - sonUyari >= HAT_UYARI_ARASI_MS) {
+            await olay(admin, 'hat_uyari', null, `hat bağlanmadı: ${yeni || 'okunamadı'}`);
+            await bildir(admin, hatBildirimi(yeni));
+        }
+    }
+    return { hat: yeni || 'okunamadı', hat_yenilendi: karar.sebep };
 }
 
 // ── Takip turu (POST ?s=… {"islem":"takip"}) ────────────────────────────────

@@ -133,3 +133,12 @@ from satis_adaylari order by son_mesaj_at desc nulls last;
 - Botu durdurmak: `app_secrets`'tan `SATIS_WEBHOOK_SECRET`'i sil → gelen mesaj 401 alır, cevap gitmez.
 - Hattı ayırmak: WhatsApp Business → Bağlı cihazlar → cihazı çıkar.
 - Tabloları silmek: göç dosyasının sonundaki not.
+
+## Bildirim ve hat nöbeti (2026-12-11)
+
+- **Bildirim:** Her bildirim iki kanala gider: **Telegram** (asıl, @luera_bildirim_bot) ve **ntfy** (yedek). Telegram için app_secrets'ta `SATIS_TELEGRAM_TOKEN` + `SATIS_TELEGRAM_CHAT_ID` gerekir; yoksa yalnız ntfy. Sınamak için `{"islem":"bildirim-deneme"}` iki kanala birer deneme gönderir ve hangisinin ilettiğini döner. Telegram Web açıkken Telegram telefona bildirim göndermez.
+- **Hat nöbeti:** 9–11 Aralık'ta hat "open" göründüğü halde iki gün hiç mesaj almadı; bekçi yakalayamadı, hat yenilemesi düzeltti. Artık 10 dakikalık zamanlayıcı her turda önce hattı denetler:
+  - hat bağlı değilse yeniler (15 dk'da en fazla bir) ve yine bağlanmazsa Telegram'a 🔴 uyarı atar (saatte en fazla bir);
+  - bağlı görünüp 4 saattir gelen mesaj yoksa, son 20 dk'da konuşma yoksa, önlem olarak sessizce yeniler (4 saatte en fazla bir).
+  - Her yenileme `satis_olaylar`'a `hat_yenile`, her uyarı `hat_uyari` olarak yazılır.
+- Hepsi sunucuda (VPS 1 cron + edge function) çalışır; Mac'in açık olması gerekmez.
