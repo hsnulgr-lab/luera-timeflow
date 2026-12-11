@@ -812,3 +812,22 @@ test('reklam kodları V2 / V1a / V1c (2026-12-10): okunur, ilk cevap reklama ba�
     assert.match(b.message, /📣 Kaynak: V2/);
     for (const ad of ['v2_reklam', 'v1a_reklam', 'v1c_reklam']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
 });
+
+test('Telegram bildirimi (2026-12-11): başlık kalın, HTML kaçışlı, düşük öncelik sessiz, sohbet düğmesi', async () => {
+    const { telegramGovdesi } = await import('../supabase/functions/_shared/satis/satis.ts');
+    const g = telegramGovdesi({ title: 'Yeni konuşma: A&B <x>', message: '💬 Merhaba\n📞 +90 555', click: 'https://wa.me/905550000001', priority: 2, tags: [] });
+    assert.equal(g.parse_mode, 'HTML');
+    assert.equal(g.text, '<b>Yeni konuşma: A&amp;B &lt;x&gt;</b>\n💬 Merhaba\n📞 +90 555');
+    assert.equal(g.disable_notification, true);
+    assert.deepEqual(g.reply_markup, { inline_keyboard: [[{ text: 'Sohbeti aç', url: 'https://wa.me/905550000001' }]] });
+    const acil = telegramGovdesi({ title: 'Android bekliyor: Ayşe', message: '', priority: 5, tags: [] });
+    assert.equal(acil.disable_notification, false);
+    assert.equal(acil.reply_markup, undefined);
+    assert.equal(acil.text, '<b>Android bekliyor: Ayşe</b>');
+    // Kaynakta: bildirim iki kanala gider, Telegram eksikse sessizce atlanır, zamanlı bildirim yalnız ntfy.
+    const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
+    assert.match(src, /Promise\.all\(\[ntfyGonder\(admin, b\), telegramGonder\(admin, b\)\]\)/);
+    assert.match(src, /SATIS_TELEGRAM_TOKEN/);
+    assert.match(src, /if \(b\.delay\) return false;/);
+    assert.match(src, /islem === 'bildirim-deneme'/);
+});

@@ -265,6 +265,26 @@ export function telefonYaz(t: string): string {
     return `+${d}`;
 }
 
+// ── Telegram (2026-12-11) ────────────────────────────────────────────────────
+// ntfy iPhone'a anlık bildirimi iki kez sessizce kesti; Telegram asıl kanal,
+// ntfy yedek. Aynı Bildirim iki kanala da gider. Öncelik ≤ 2 sessiz gelir.
+
+const htmlKac = (t: string) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+/** Telegram sendMessage gövdesi (chat_id hariç). */
+export function telegramGovdesi(b: Bildirim): Record<string, unknown> {
+    const govde: Record<string, unknown> = {
+        text: `<b>${htmlKac(b.title)}</b>${b.message ? `\n${htmlKac(b.message)}` : ''}`.slice(0, 4000),
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        disable_notification: b.priority <= 2,
+    };
+    if (b.click && /^https:\/\//.test(b.click)) {
+        govde.reply_markup = { inline_keyboard: [[{ text: 'Sohbeti aç', url: b.click }]] };
+    }
+    return govde;
+}
+
 export interface Bildirim {
     title: string;
     message: string;

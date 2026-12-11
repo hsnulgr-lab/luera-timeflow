@@ -11,7 +11,7 @@ import {
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     aksaklikBildirimi, bekciBildirimi, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
-    type Aday, type Bildirim, type Tur,
+    telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
 // ============================================================
@@ -124,9 +124,15 @@ function okunduYaziyor(a: Ayarlar, remoteJid: string, msgId: string, telefon: st
     })().catch(() => {});
 }
 
-// ── Bildirim (ntfy) ─────────────────────────────────────────────────────────
+// ── Bildirim (Telegram asıl, ntfy yedek · 2026-12-11) ──────────────────────
 
+/** Bildirimi iki kanala birden gönderir; biri iletirse gönderilmiş sayılır. */
 async function bildir(admin: Admin, b: Bildirim): Promise<boolean> {
+    const [ntfy, tg] = await Promise.all([ntfyGonder(admin, b), telegramGonder(admin, b)]);
+    return ntfy || tg;
+}
+
+async function ntfyGonder(admin: Admin, b: Bildirim): Promise<boolean> {
     const topic = await getSecret(admin, 'SATIS_NTFY_TOPIC');
     if (!topic) { console.error('luera-satis: SATIS_NTFY_TOPIC yok, bildirim gitmedi'); return false; }
     const server = (await getSecret(admin, 'SATIS_NTFY_URL')) || 'https://ntfy.sh';
@@ -141,6 +147,29 @@ async function bildir(admin: Admin, b: Bildirim): Promise<boolean> {
         return res.ok;
     } catch (e) {
         console.error('luera-satis ntfy hata', e);
+        return false;
+    }
+}
+
+/** Telegram: jeton + sohbet kimliği app_secrets'ta yoksa sessizce atlanır. Zamanlı (delay) bildirim yalnız ntfy'den gider. */
+async function telegramGonder(admin: Admin, b: Bildirim): Promise<boolean> {
+    if (b.delay) return false;
+    const [token, chatId] = await Promise.all([getSecret(admin, 'SATIS_TELEGRAM_TOKEN'), getSecret(admin, 'SATIS_TELEGRAM_CHAT_ID')]);
+    if (!token || !chatId) return false;
+    try {
+        const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ chat_id: chatId, ...telegramGovdesi(b) }),
+            signal: AbortSignal.timeout(8000),
+        });
+        if (!res.ok) {
+            console.error('luera-satis telegram', res.status);
+            await olay(admin, 'telegram', null, `Telegram bildirimi gitmedi (${res.status}): ${b.title}`);
+        }
+        return res.ok;
+    } catch (e) {
+        console.error('luera-satis telegram hata', e);
         return false;
     }
 }
@@ -200,6 +229,12 @@ Deno.serve(async (req: Request) => {
     if (payload?.islem === 'takip') return json({ ...(await bekciTuru(admin, a)), ...(await takipTuru(admin, a)) });
     // Deneme: senaryoları modele yeniden oynatır, hiçbir şey yazmaz/göndermez.
     if (payload?.islem === 'deneme') return json(await denemeTuru(admin));
+    // Bildirim denemesi: iki kanala birer deneme bildirimi; hangisinin ilettiğini döner.
+    if (payload?.islem === 'bildirim-deneme') {
+        const b: Bildirim = { title: 'Deneme · Luera bildirimi', message: 'Bu bildirim geldiyse kanal çalışıyor.', priority: 5, tags: ['bell'] };
+        const [ntfy, telegram] = await Promise.all([ntfyGonder(admin, b), telegramGonder(admin, b)]);
+        return json({ ntfy, telegram });
+    }
     const instance: string = payload.instance || payload.data?.instance || '';
     if (instance !== a.instance) return json({ skipped: 'başka instance' });
 
