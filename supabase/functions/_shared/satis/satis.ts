@@ -935,9 +935,16 @@ export function reklamKoduAt(cevap: string): string {
 /** E-posta yeni geldiyse cevapta hesap açılış saati ve App Store bağlantısı mutlaka olsun. */
 export function epostaCevabiniTamamla(cevap: string): string {
     let c = String(cevap ?? '').trim();
-    if (!/kısa süre içinde buradan gönderiyoruz/.test(c)) c = `${c}\n\n${EPOSTA_CEVABI}`.trim();
-    if (!c.includes(APP_STORE_TR)) c = `${c}\n\n${IPHONE_CEVABI}`.trim();
+    if (!/kısa süre içinde buradan gönderiyoruz/.test(c)) c = soruOncesineEkle(c, EPOSTA_CEVABI);
+    if (!c.includes(APP_STORE_TR)) c = soruOncesineEkle(c, IPHONE_CEVABI);
     return c;
+}
+
+/** Paragrafı ekler; cevap bir soruyla bitiyorsa soru en sonda kalsın diye ondan önceye (2026-12-11 telefon testi). */
+function soruOncesineEkle(c: string, ek: string): string {
+    const p = c.split(/\n{2,}/).filter(Boolean);
+    if (p.length > 1 && /\?\s*$/.test(p[p.length - 1])) return [...p.slice(0, -1), ek, p[p.length - 1]].join('\n\n');
+    return `${c}\n\n${ek}`.trim();
 }
 
 /** Onaylı deneme metni gönderildi mi (kişi denemek istedi). */

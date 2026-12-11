@@ -705,6 +705,11 @@ test('e-posta gelince: saat sözü yok (2026-12-11) + App Store bağlantısı', 
     assert.equal(epostaCevabiniTamamla('Teşekkürler, aldım.'), `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`);
     const tam = `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`;
     assert.equal(epostaCevabiniTamamla(tam), tam);
+    // 2026-12-11 telefon testi: model salon adını sordu, bağlantı sona eklenince soru ortada kalmıştı.
+    assert.equal(epostaCevabiniTamamla(`Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\nSalonunuzun adı nedir?`),
+        `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}\n\nSalonunuzun adı nedir?`);
+    assert.equal(epostaCevabiniTamamla('Teşekkürler, aldım.\n\nSalonunuzun adı nedir?'),
+        `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}\n\nSalonunuzun adı nedir?`);
     assert.equal(APP_STORE_TR, `${APP_STORE_URL}?l=tr`);
 });
 
