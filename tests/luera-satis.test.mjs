@@ -598,8 +598,8 @@ test('kapanış: tek cümle, üst üste iki mesajda gitmez', () => {
 test('talimat: görüşme önerilmez, tek kapanış, kartsız deneme, düşüneyim, hatırlatma dili', () => {
     assert.ok(KURALLAR.includes('"İsterseniz denemenizi hemen açalım, kart gerekmiyor."'));
     assert.match(KURALLAR, /Aynı kapanışı üst üste iki mesajda kullanma/);
-    assert.ok(KURALLAR.includes('Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.'));
-    assert.ok(KURALLAR.includes("Tabii, acele yok. Deneme kartsız olduğu için kullanırken de düşünebilirsiniz. Ankara indirimi 31 Aralık'a kadar geçerli. Hazır olduğunuzda 'başlayalım' yazmanız yeterli."));
+    assert.ok(KURALLAR.includes(`"${DENEME_CEVABI}"`));
+    assert.ok(KURALLAR.includes(`"${DUSUNEYIM_CEVABI}"`));
     assert.match(KURALLAR, /"gelmeyen müşteriye hatırlatma" DEME/);
     // Örneklerde ve akışta görüşme kapanışı kalmadı
     const ornekler = (KURALLAR.split('ONAYLI ÖRNEK CEVAPLAR')[1] ?? '').split('# Salon sahibi olmayanlar')[0];
@@ -632,7 +632,7 @@ test('e-posta: temizlenir, yama ile yazılır; deneme bildirimi salon adı, tele
     assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com', salon_adi: 'Lila' }, true).title, /^Deneme · salon adı geldi/);
     const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
     assert.match(src, /await bildir\(admin, denemeBildirimi\(yeni\)\)/);
-    assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com' }).message, /15 dk içinde/);
+    assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com' }).message, /kısa süre içinde/);
 });
 
 // 2026-12-07 telefon denemesi: yeni bot, eski botun gönderdiği bağlantıyı
@@ -651,7 +651,7 @@ test('eski mesajlar geri alınmaz; hatırlatma zamanı her yerde "1 gün ve 2 sa
 import {
     soruKonulari, soruTekrariniAt, sorulanlariBirlestir, reklamKoduAt, epostaCevabiniTamamla, denemeMetniMi, kaynakKodu as kodBul,
 } from '../supabase/functions/_shared/satis/satis.ts';
-import { APP_STORE_TR, EPOSTA_CEVABI, IPHONE_CEVABI } from '../supabase/functions/_shared/satis/bilgi.ts';
+import { APP_STORE_TR, DENEME_CEVABI, DUSUNEYIM_CEVABI, EPOSTA_CEVABI, GORUSME_TEYIDI, IPHONE_CEVABI } from '../supabase/functions/_shared/satis/bilgi.ts';
 
 test('sorulan sorular: konu çıkarılır, tekrar eden soru atılır, e-posta + salon adından sonra soru yok', () => {
     assert.deepEqual(soruKonulari('Gelmeyen müşteri can sıkar. Salonunuzun adı ve hangi semtte olduğunuz nedir?').sort(), ['salon_adi', 'sehir']);
@@ -696,12 +696,14 @@ test('K1 / K2 reklam kodları: kod okunur, ilk cevapta Merhaba ve kod yok', () =
     assert.match(KURALLAR, /# Reklam kodları \(V2, V1a, V1c, K1, K2/);
 });
 
-test('e-posta gelince: hesap açılış saati + App Store bağlantısı', () => {
-    assert.equal(EPOSTA_CEVABI, "Hesabınızı 10:00–20:00 arasında 15 dakika içinde açıp giriş bilgilerini buradan gönderiyoruz; bu saatler dışında sabah 10:00'da.");
-    assert.equal(IPHONE_CEVABI, 'iPhone kullanıyorsanız uygulamayı şimdiden indirebilirsiniz: https://apps.apple.com/tr/app/luera-timeflow/id6816258771?l=tr');
-    assert.ok(KURALLAR.includes(EPOSTA_CEVABI) && KURALLAR.includes(IPHONE_CEVABI));
-    assert.equal(epostaCevabiniTamamla('Teşekkürler.'), `Teşekkürler.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`);
-    const tam = `${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`;
+test('e-posta gelince: saat sözü yok (2026-12-11) + App Store bağlantısı', () => {
+    assert.equal(EPOSTA_CEVABI, '*Hesabınızı açıp giriş bilgilerinizi kısa süre içinde buradan gönderiyoruz.*');
+    assert.equal(IPHONE_CEVABI, 'iPhone kullanıyorsanız uygulamayı şimdiden indirebilirsiniz:\nhttps://apps.apple.com/tr/app/luera-timeflow/id6816258771?l=tr');
+    assert.ok(KURALLAR.includes(`"Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}"`) && KURALLAR.includes(IPHONE_CEVABI));
+    assert.match(KURALLAR, /Hesabın ne zaman açılacağına dair saat ya da dakika SÖYLEME/);
+    assert.doesNotMatch(KURALLAR + BILGI, /10:00–20:00|15 dakika içinde/);
+    assert.equal(epostaCevabiniTamamla('Teşekkürler, aldım.'), `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`);
+    const tam = `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`;
     assert.equal(epostaCevabiniTamamla(tam), tam);
     assert.equal(APP_STORE_TR, `${APP_STORE_URL}?l=tr`);
 });
@@ -746,7 +748,7 @@ test('kimlik: her ilk cevap "Merhaba, TimeFlow\'un akıllı asistanıyım." ile 
 test('Android (karar 2026-12-11): web paneli tarayıcıdan + ana ekrana; bilgisayar sorusu ve bekleme listesi kalktı', async () => {
     const { ANDROID_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
     const { SENARYOLAR } = await import('../supabase/functions/_shared/satis/denemeler.ts');
-    assert.equal(ANDROID_CEVABI, "Uygulamamız şu an iPhone'da. Android telefonunuzda ise paneli tarayıcıdan açıp ana ekrana ekleyerek uygulama gibi kullanabilirsiniz. Hatırlatmalar müşterilerinize her telefonda gider. İsterseniz denemenizi hemen açalım, kart gerekmiyor.");
+    assert.equal(ANDROID_CEVABI, "Uygulamamız şu an iPhone'da; Android'de ise iki adımda kullanabilirsiniz:\n\n1. Paneli telefonunuzun tarayıcısından açın\n2. \"Ana ekrana ekle\" deyin, uygulama gibi açılsın\n\nHatırlatmalar yine sizin WhatsApp numaranızdan otomatik gider. İsterseniz denemenizi hemen açalım, kart gerekmiyor.");
     const akis = KURALLAR.split('ANDROID KULLANAN')[1].split('"Düşüneyim"')[0];
     assert.ok(akis.includes(`Aynen şunu yaz: "${ANDROID_CEVABI}"`));
     const tum = BILGI + KURALLAR;
@@ -902,4 +904,31 @@ test('Reklam kodlarının ilk cevapları (Furkan\'la birlikte yazıldı, 2026-12
     // Ek özellik + "neler var" kuralları
     assert.match(KURALLAR, /EK ÖZELLİK \(karar 2026-12-11\)[^\n]*2\. ya da 3\. cevabında[^\n]*Google yorum/);
     assert.match(KURALLAR, /"NELER VAR\?"[^\n]*en çok 6/);
+});
+
+test('Sabit cevaplar (2026-12-11): biçimli, emojisiz, deneme tanınır, görüşme kartı', async () => {
+    const { ANDROID_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    const { denemeMetniMi } = await import('../supabase/functions/_shared/satis/satis.ts');
+    assert.equal(DENEME_CEVABI, 'Çok güzel, denemenizi hazırlıyoruz.\n\n✓ 7 gün ücretsiz, kart bilgisi yok\n✓ Hesabınızı Furkan Bey açar, giriş bilgileri buraya gelir\n✓ Kurulumu birlikte yapıyorsunuz\n\nBaşlamak için e-posta adresinizi yazar mısınız?');
+    assert.equal(DUSUNEYIM_CEVABI, 'Tabii, acele yok.\n\nDeneme kartsız olduğu için *kullanırken de düşünebilirsiniz*. Ankara indirimi 31 Aralık\'a kadar geçerli.\n\nHazır olduğunuzda "başlayalım" yazmanız yeterli.');
+    assert.equal(GORUSME_TEYIDI, 'Harika, görüşmenizi ayarladım.\n\n*[tarih ay gün-adı] · [saat]*\nFurkan Bey sizi bu numaradan arayacak. Sorularınızı cevaplayacak, isterseniz hesabınızı da telefonda birlikte açacaksınız.\n\nSaat değişirse buraya yazmanız yeterli.');
+    // Deneme bildirimi: yeni metin de, eski metin de (geçmiş konuşmalar) tanınır.
+    assert.equal(denemeMetniMi(DENEME_CEVABI), true);
+    assert.equal(denemeMetniMi(`Merhaba, TimeFlow'un akıllı asistanıyım. ${DENEME_CEVABI}`), true);
+    assert.equal(denemeMetniMi('Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz.'), true);
+    assert.equal(denemeMetniMi('İsterseniz denemenizi hemen açalım, kart gerekmiyor.'), false);
+    // Görüşme yalnız kişi isterse; kalıp kurallarda, gizli numarada "bu numaradan" yerine numara.
+    assert.ok(KURALLAR.includes(`"${GORUSME_TEYIDI}"`));
+    assert.match(KURALLAR, /GÖRÜŞME İSTEYEN \(yalnız kişi KENDİSİ görüşmek ya da aranmak isterse\)/);
+    assert.match(KURALLAR, /Kişi sonradan saati değiştirirse/);
+    assert.match(KURALLAR, /"\[numara\] numarasından"/);
+    assert.doesNotMatch(KURALLAR, /Görüşmek üzere/);
+    // Emoji yok (onaylı ilk cevaplardaki 🎁 hariç).
+    assert.match(KURALLAR, /Emoji KULLANMA/);
+    for (const m of [ANDROID_CEVABI, DENEME_CEVABI, DUSUNEYIM_CEVABI, GORUSME_TEYIDI, EPOSTA_CEVABI, IPHONE_CEVABI]) {
+        assert.doesNotMatch(m, /\p{Extended_Pictographic}/u, m);
+    }
+    // Dert cevapları: üç paragraf, kalın vurgu.
+    assert.match(KURALLAR, /ÜÇ AYRI PARAGRAF/);
+    assert.ok(KURALLAR.includes('→ Her gün tek tek aramak yerine bunu TimeFlow yapsın.\n\n*Randevudan 1 gün ve 2 saat önce*'));
 });

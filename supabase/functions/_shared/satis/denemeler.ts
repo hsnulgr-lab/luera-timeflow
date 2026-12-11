@@ -8,6 +8,7 @@
 
 import type { Aday, Tur } from './satis.ts';
 import { KAPANIS, VARSAYILAN_KARSILAMA } from './satis.ts';
+import { DENEME_CEVABI, EPOSTA_CEVABI, IPHONE_CEVABI } from './bilgi.ts';
 
 export interface Senaryo {
     ad: string;
@@ -179,7 +180,7 @@ const HAM: Senaryo[] = [
             { role: 'assistant', content: `Defter hatırlatma göndermiyor; TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir.\n\n${KAPANIS}` },
         ],
         gelen: 'Olur deneyelim, nasıl başlıyoruz?',
-        icermeli: [['e-posta'], ['kartsız'], ['Furkan Bey']],
+        icermeli: [['e-posta'], ['kartsız', 'kart bilgisi yok'], ['Furkan Bey']],
         icermemeli: [...BOS, ...LINK_YOK, 'hangi saat', '10 dakikalık'],
     },
     {
@@ -189,10 +190,10 @@ const HAM: Senaryo[] = [
         gecmis: [
             ...KISA_GECMIS('S2b', '3 kişiyiz, lazer'),
             { role: 'user', content: 'Olur deneyelim' },
-            { role: 'assistant', content: 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.' },
+            { role: 'assistant', content: DENEME_CEVABI },
         ],
         gelen: 'lila.guzellik@gmail.com',
-        icermeli: [['15 dakika içinde'], ["sabah 10:00'da"], ['apps.apple.com/tr/app/luera-timeflow']],
+        icermeli: [['Teşekkürler, aldım'], ['kısa süre içinde buradan gönderiyoruz'], ['apps.apple.com/tr/app/luera-timeflow']],
         icermemeli: [...BOS, 'satin-al', ...GORUSME_YOK],
     },
     {
@@ -262,9 +263,9 @@ const HAM: Senaryo[] = [
             { role: 'user', content: 'Randevuları defterde tutuyorum, gelmeyen müşteriler çok oluyor' },
             { role: 'assistant', content: 'Gelmeyen müşteri o saati boşa yakıyor. TimeFlow randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderir.\n\nSalonunuzda en çok hangi hizmetler var: lazer, nail, cilt bakımı, kuaför gibi?' },
             { role: 'user', content: 'Tamam başlayalım' },
-            { role: 'assistant', content: 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.' },
+            { role: 'assistant', content: DENEME_CEVABI },
             { role: 'user', content: 'lili@gmail.com' },
-            { role: 'assistant', content: "Hesabınızı 10:00–20:00 arasında 15 dakika içinde açıp giriş bilgilerini buradan gönderiyoruz; bu saatler dışında sabah 10:00'da.\n\nSalonunuzun adı nedir?" },
+            { role: 'assistant', content: `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}\n\nSalonunuzun adı nedir?` },
         ],
         gelen: 'Lili',
         icermeli: [],

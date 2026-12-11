@@ -834,7 +834,7 @@ export function denemeBildirimi(a: Aday, guncelleme = false): Bildirim {
             `📞 ${telefonSatiri(a)}`,
             `✉️ ${a.eposta ?? '-'}`,
             a.kaynak ? `📣 Kaynak: ${a.kaynak}` : null,
-            '👉 Hesabı açıp giriş bilgilerini WhatsApp\'tan gönderin (10:00–20:00 arası 15 dk içinde; dışında sabah 10:00).',
+            '👉 Hesabı açıp giriş bilgilerini WhatsApp\'tan gönderin (kişiye "kısa süre içinde" dendi; saat verilmedi).',
         ].filter(Boolean).join('\n'),
         click: sohbetLinki(a),
         priority: 5,
@@ -935,14 +935,15 @@ export function reklamKoduAt(cevap: string): string {
 /** E-posta yeni geldiyse cevapta hesap açılış saati ve App Store bağlantısı mutlaka olsun. */
 export function epostaCevabiniTamamla(cevap: string): string {
     let c = String(cevap ?? '').trim();
-    if (!/15 dakika içinde/.test(c)) c = `${c}\n\n${EPOSTA_CEVABI}`.trim();
+    if (!/kısa süre içinde buradan gönderiyoruz/.test(c)) c = `${c}\n\n${EPOSTA_CEVABI}`.trim();
     if (!c.includes(APP_STORE_TR)) c = `${c}\n\n${IPHONE_CEVABI}`.trim();
     return c;
 }
 
 /** Onaylı deneme metni gönderildi mi (kişi denemek istedi). */
 export function denemeMetniMi(cevap: string): boolean {
-    return /Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz/.test(String(cevap ?? ''));
+    // 2026-12-11 yeni metin; eski metin de (geçmiş konuşmalar) tanınır.
+    return /denemenizi hazırlıyoruz|Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz/i.test(String(cevap ?? ''));
 }
 
 // ── Kimlik (karar 2026-12-08) ───────────────────────────────────────────────
