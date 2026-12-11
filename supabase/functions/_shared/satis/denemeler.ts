@@ -242,7 +242,7 @@ const HAM: Senaryo[] = [
         aday: { telefon: '900000000018', whatsapp_adi: 'Deneme', kaynak: 'K1' },
         gecmis: [],
         gelen: 'Merhaba, ücretsiz denemek istiyorum (K1)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['kart'], ['10 dakika'], ['ANKARA50'], ['31 Aralık'], ['e-posta']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Hemen başlayalım'], ['Akış ekranı'], ['1 gün ve 2 saat önce'], ['ANKARA50'], ["15'ten fazla özellik"], ['e-posta adresinizi yazar mısınız?']],
         icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K1'],
     },
     {
@@ -251,7 +251,7 @@ const HAM: Senaryo[] = [
         aday: { telefon: '900000000019', whatsapp_adi: 'Deneme', kaynak: 'K2' },
         gecmis: [],
         gelen: 'Merhaba, bilgi alabilir miyim? (K2)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['1 gün ve 2 saat'], ['WhatsApp'], ['Hayır'], ['boşal'], ['kart']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['1 gün ve 2 saat önce'], ['gelebilecek misiniz?'], ["15'ten fazla özellik"], ['Denemenizi hemen açalım mı?']],
         icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K2'],
     },
     {
@@ -312,7 +312,7 @@ const HAM: Senaryo[] = [
         aday: { telefon: '900000000024', whatsapp_adi: 'Deneme', kaynak: 'V2' },
         gecmis: [],
         gelen: 'Merhaba, kartsız deneme hakkında bilgi almak istiyorum. (V2)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['video'], ['kart'], ['WhatsApp']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Videoda gördüğünüz ekran gerçek TimeFlow'], ['1 gün ve 2 saat önce'], ["15'ten fazla özellik"], ['salonunuzda kaç kişi çalışıyor?']],
         icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'V2', '399', '649', 'Tek kişilik:'],
     },
     {
@@ -321,7 +321,7 @@ const HAM: Senaryo[] = [
         aday: { telefon: '900000000025', whatsapp_adi: 'Deneme', kaynak: 'V1a' },
         gecmis: [],
         gelen: 'Merhaba, bilgi almak istiyorum. (V1a)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['arama'], ['bir gün önce'], ['?']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Her akşam tek tek aramanıza gerek yok'], ['1 gün ve 2 saat önce'], ['sıradaki randevu daveti'], ["15'ten fazla özellik"], ['Şu an hatırlatmaları kim yapıyor?']],
         icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'V1a', '399', 'Tek kişilik:'],
     },
     {
@@ -330,8 +330,8 @@ const HAM: Senaryo[] = [
         aday: { telefon: '900000000026', whatsapp_adi: 'Deneme', kaynak: 'V1c' },
         gecmis: [],
         gelen: 'Kartsız deneme nasıl oluyor? (V1c)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['kart'], ['7 gün'], ['10 dakika'], ['açalım']],
-        icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'V1c', 'link', 'bağlantı', '399'],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Çok basit'], ['otomatik ödeme yok'], ["15'ten fazla özellik"], ['e-posta adresinizi yazar mısınız?']],
+        icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'V1c', 'link', 'bağlantı', '399', '10 dakika'],
     },
 ];
 

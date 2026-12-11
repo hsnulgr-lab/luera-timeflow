@@ -1,7 +1,7 @@
 // Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
 // tests/luera-satis.test.mjs doğrudan import eder.
 
-import { APP_STORE_TR, EPOSTA_CEVABI, IPHONE_CEVABI, MUSTERI_CEVABI } from './bilgi.ts';
+import { APP_STORE_TR, EPOSTA_CEVABI, ILK_CEVAPLAR, IPHONE_CEVABI, MUSTERI_CEVABI } from './bilgi.ts';
 
 export interface Aday {
     telefon: string;
@@ -476,10 +476,10 @@ export function gunduzKesisir(bas: number, bit: number): boolean {
 export function dertCozumu(a: Aday): string {
     const t = `${a.dert ?? ''} ${a.kullandigi ?? ''}`.toLocaleLowerCase('tr-TR');
     if (/ar[ıi]yor|arama|teyit|telefonla hat[ıi]rlat/.test(t)) {
-        return 'Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. TimeFlow bu aramaları sizin yerinize yapıyor: randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor. Müşteri Evet/Hayır yazıyor; gelmeyecekse saat önceden boşalıyor.';
+        return 'Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. TimeFlow bu aramaları sizin yerinize yapıyor: randevusu olan müşteriye 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor. Müşteri Evet/Hayır yazıyor; gelmeyecekse saat önceden boşalıyor.';
     }
     if (/gelmeyen|iptal|boş saat|bos saat/.test(t)) {
-        return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
+        return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow randevusu olan müşteriye 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
     }
     if (/telefon|mesaj|yetiş|yetis|susm/.test(t)) {
         return 'Mesajlara yetişmekte zorlandığınızı söylemiştiniz. TimeFlow\'un akıllı asistanı WhatsApp mesajlarına gece de cevap veriyor: boş saati bulup randevuyu takvime yazıyor. Her pakette var, ek ücret yok.';
@@ -490,7 +490,7 @@ export function dertCozumu(a: Aday): string {
     if (/defter|kafam|not al/.test(t)) {
         return 'Randevuları defterde tuttuğunuzu söylemiştiniz. Defter hatırlatma göndermiyor; TimeFlow\'da randevu takvime düşüyor, TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderiyor.';
     }
-    return 'TimeFlow randevusu olan müşteriye bir gün önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, gelmeyecekse saat önceden boşalıyor.';
+    return 'TimeFlow randevusu olan müşteriye 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, gelmeyecekse saat önceden boşalıyor.';
 }
 
 /**
@@ -560,7 +560,8 @@ export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null
     }
     if (tamam) satirlar.push('E-posta ve salon adı alındı: YENİ SORU SORMA. Kişinin sorusu varsa cevapla; yoksa yalnız sonraki adımı söyle (Furkan Bey hesabı açıp giriş bilgilerini buradan gönderecek).');
     const kok = kodKoku(a.kaynak);
-    if (ilkCevap && K_KODLARI.has(kok)) satirlar.push(`İLK CEVAP · ${kok} reklamı: "Merhaba, TimeFlow'un akıllı asistanıyım." ile başla, sonra "Reklam kodları" bölümündeki ${kok} talimatına uy. Koddan hiç bahsetme.`);
+    if (ilkCevap && kok in ILK_CEVAPLAR) satirlar.push(`İLK CEVAP · ${kok} reklamı: "Reklam kodları" bölümündeki ${kok} metnini AYNEN yaz (kişi başka bir şey sorduysa önce tek cümleyle onu cevapla). Koddan hiç bahsetme. Metin:\n${ILK_CEVAPLAR[kok as keyof typeof ILK_CEVAPLAR]}`);
+    else if (ilkCevap && K_KODLARI.has(kok)) satirlar.push(`İLK CEVAP · ${kok} reklamı: "Merhaba, TimeFlow'un akıllı asistanıyım." ile başla, sonra "Reklam kodları" bölümündeki ${kok} talimatına uy. Koddan hiç bahsetme.`);
     if (ilkCevap && !K_KODLARI.has(kok)) {
         satirlar.push('İLK CEVAP: "Merhaba, TimeFlow\'un akıllı asistanıyım." ile başla (randevu almak isteyen müşteriyse onun yerine "Salon sahibi olmayanlar" bölümündeki sabit metni yaz).');
     }
