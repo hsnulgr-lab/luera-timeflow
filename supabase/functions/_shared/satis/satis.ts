@@ -25,6 +25,12 @@ export interface Aday {
     aranacak_telefon?: string | null;
     /** Deneme hesabı için verdiği e-posta (göç 151). */
     eposta?: string | null;
+    /** Göç 154 · deneme hesabını kendiliğinden açma (hesap.ts). */
+    eposta_teyit?: string | null;
+    hesap_damga?: string | null;
+    hesap_user_id?: string | null;
+    hesap_acildi_at?: string | null;
+    baglanti_sayisi?: number | null;
     /** Botun bu konuşmada sorduğu soruların konuları (göç 152): bir daha sorulmaz. */
     sorulanlar?: string[] | null;
     sicak_bildirildi_at?: string | null;
@@ -538,7 +544,7 @@ export function devirBildirimi(a: Aday, sebep: string, ozet: string): Bildirim {
 }
 
 /** Modele her turda giden "bildiklerin" bloğu. */
-export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null, ilkCevap = false): string {
+export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null, ilkCevap = false, hesapNotu: string | null = null): string {
     const satirlar = [
         `Şu an (İstanbul): ${saat}`,
         a.whatsapp_adi ? `WhatsApp adı: ${a.whatsapp_adi}` : null,
@@ -558,7 +564,9 @@ export function bilinenlerMetni(a: Aday, saat: string, karsilama?: string | null
     if ((a.sorulanlar ?? []).length) {
         satirlar.push(`Bu konuşmada SORDUĞUN sorular (cevap gelmese de bir daha SORMA): ${(a.sorulanlar ?? []).map((k) => SORU_ADI[k] ?? k).join(', ')}`);
     }
-    if (tamam) satirlar.push('E-posta ve salon adı alındı: YENİ SORU SORMA. Kişinin sorusu varsa cevapla; yoksa yalnız sonraki adımı söyle (Furkan Bey hesabı açıp giriş bilgilerini buradan gönderecek).');
+    // hesapNotu yalnız otomatik hesap açıkken gelir (hesap.ts · hesapSatiri).
+    if (hesapNotu) satirlar.push(hesapNotu);
+    if (tamam && hesapNotu === null) satirlar.push('E-posta ve salon adı alındı: YENİ SORU SORMA. Kişinin sorusu varsa cevapla; yoksa yalnız sonraki adımı söyle (Furkan Bey hesabı açıp giriş bilgilerini buradan gönderecek).');
     const kok = kodKoku(a.kaynak);
     if (ilkCevap && kok in ILK_CEVAPLAR) satirlar.push(`İLK CEVAP · ${kok} reklamı: "Reklam kodları" bölümündeki ${kok} metnini AYNEN yaz (kişi başka bir şey sorduysa önce tek cümleyle onu cevapla). Koddan hiç bahsetme. Metin:\n${ILK_CEVAPLAR[kok as keyof typeof ILK_CEVAPLAR]}`);
     else if (ilkCevap && K_KODLARI.has(kok)) satirlar.push(`İLK CEVAP · ${kok} reklamı: "Merhaba, TimeFlow'un akıllı asistanıyım." ile başla, sonra "Reklam kodları" bölümündeki ${kok} talimatına uy. Koddan hiç bahsetme.`);
@@ -826,7 +834,7 @@ export function epostaTemizle(v: unknown): string | null {
  * bildirimi (salon adı, telefon, e-posta). Salon adı sonradan gelirse
  * `guncelleme` ile bir kez daha gider.
  */
-export function denemeBildirimi(a: Aday, guncelleme = false): Bildirim {
+export function denemeBildirimi(a: Aday, guncelleme = false, not?: string): Bildirim {
     return {
         title: `${guncelleme ? 'Deneme · salon adı geldi' : 'Sıcak aday · e-posta geldi'}: ${gorunenAd(a)}`,
         message: [
@@ -834,7 +842,7 @@ export function denemeBildirimi(a: Aday, guncelleme = false): Bildirim {
             `📞 ${telefonSatiri(a)}`,
             `✉️ ${a.eposta ?? '-'}`,
             a.kaynak ? `📣 Kaynak: ${a.kaynak}` : null,
-            '👉 Hesabı açıp giriş bilgilerini WhatsApp\'tan gönderin (kişiye "kısa süre içinde" dendi; saat verilmedi).',
+            not ?? '👉 Hesabı açıp giriş bilgilerini WhatsApp\'tan gönderin (kişiye "kısa süre içinde" dendi; saat verilmedi).',
         ].filter(Boolean).join('\n'),
         click: sohbetLinki(a),
         priority: 5,

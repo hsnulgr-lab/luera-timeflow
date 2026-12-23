@@ -631,7 +631,7 @@ test('e-posta: temizlenir, yama ile yazılır; deneme bildirimi salon adı, tele
     assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com' }).message, /Salon adı henüz yok/);
     assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com', salon_adi: 'Lila' }, true).title, /^Deneme · salon adı geldi/);
     const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
-    assert.match(src, /await bildir\(admin, denemeBildirimi\(yeni\)\)/);
+    assert.match(src, /await bildir\(admin, denemeBildirimi\(yeni, false, oto \? epostaBildirimNotu\(yeni\) : undefined\)\)/);
     assert.match(denemeBildirimi({ telefon: '905321234567', eposta: 'x@y.com' }).message, /kısa süre içinde/);
 });
 

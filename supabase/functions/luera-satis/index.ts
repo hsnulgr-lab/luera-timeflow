@@ -14,6 +14,12 @@ import {
     telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
+import {
+    DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, BAGLANTI_YERI, birlestir, DUZELT_METNI, ELLE_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
+    HESAP_ARACI, HESAP_ARACI_SONUCU, hesapAc, hesapBildirimi, hesapSatiri, hesapVerilirMi, otomatikMetin, otomatikMi, teyitCevabi, teyitDurumu, teyitMetni,
+    VARSAYILAN_GUNLUK_HESAP, yanCevap, yenilendiMetni,
+} from '../_shared/satis/hesap.ts';
+
 // ============================================================
 // luera-satis — Luera'nın kendi WhatsApp hattındaki satış botu (göç 146)
 // ------------------------------------------------------------
@@ -87,12 +93,14 @@ async function ayarlar(admin: Admin): Promise<Ayarlar | null> {
 
 // ── Evolution ───────────────────────────────────────────────────────────────
 
-async function gonder(admin: Admin, a: Ayarlar, telefon: string, metin: string): Promise<boolean> {
+async function gonder(admin: Admin, a: Ayarlar, telefon: string, asilMetin: string): Promise<boolean> {
+    // Giriş bağlantısı kişiye gider, deftere yazılmaz.
+    const metin = baglantiGizle(asilMetin);
     try {
         const res = await fetch(`${a.evoUrl}/message/sendText/${a.instance}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', apikey: a.evoKey },
-            body: JSON.stringify({ number: gonderimAdresi(telefon), text: metin }),
+            body: JSON.stringify({ number: gonderimAdresi(telefon), text: asilMetin }),
             signal: AbortSignal.timeout(15_000),
         });
         const j = res.ok ? await res.json().catch(() => null) : null;
@@ -258,7 +266,8 @@ async function gelenMesaj(admin: Admin, a: Ayarlar, d: any): Promise<Record<stri
     const remoteJid: string = d.key?.remoteJid || '';
     const msgId: string = d.key?.id || '';
     const msg = unwrapMessage(d.message);
-    const text: string = (msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '').trim();
+    // Giriş bağlantısı (botun gönderdiği ya da kişinin geri yapıştırdığı) hiçbir kayda girmez.
+    const text: string = baglantiGizle((msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '').trim());
     const isAudio = Boolean(msg?.audioMessage);
     const hasMedia = Boolean(msg?.audioMessage || msg?.imageMessage || msg?.videoMessage || msg?.documentMessage || msg?.stickerMessage);
 
@@ -450,6 +459,10 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     // Furkan devraldıysa sus (mesaj yine kayıtlı; o WhatsApp'tan görüyor).
     if (aday.sessiz_bitis && Date.parse(aday.sessiz_bitis) > Date.now()) return true;
 
+    // Deneme hesabını kendiliğinden açma (göç 154). Anahtar kapalıysa ya da göç
+    // çalışmadıysa aşağıdaki her `otoHesap` dalı atlanır: bot eskisi gibi davranır.
+    const otoHesap = 'hesap_user_id' in row && otomatikMi(await getSecret(admin, 'SATIS_HESAP_OTOMATIK'), telefon);
+
     let gecmis: Tur[] = [];
     try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
     // Sorulmuş sorular: kayıt + geçmişteki bot mesajları (göçten önceki konuşmalar için).
@@ -461,7 +474,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         await admin.from('satis_turlar').insert({ telefon, sure_ms: Date.now() - t0, ...patch });
     };
     const gecmisYaz = async (cevap: string, ekMaliyet = 0) => {
-        const yeni = gecmisiDuzenle([...gecmis, { role: 'user', content: gelen }, { role: 'assistant', content: cevap }], 40);
+        const yeni = gecmisiDuzenle([...gecmis, { role: 'user', content: gelen }, { role: 'assistant', content: baglantiGizle(cevap) }], 40);
         await admin.from('satis_adaylari').update({
             gecmis_json: JSON.stringify(yeni),
             tur: (aday.tur ?? 0) + 1,
@@ -489,6 +502,19 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         await devret(admin, aday, 'diger', 'Bot 10 dakikada 15 cevap verdi, durdu (karşıdaki de bot olabilir). Konuşmaya bakın.');
         await turKaydi({ hata: 'dongu' });
         return true;
+    }
+
+    // "Adres doğru mu?" sorusuna yalın cevap: modele gitmeden (ücretsiz) işlenir.
+    if (otoHesap && hesapVerilirMi(aday) && teyitDurumu(aday) === 'bekliyor') {
+        const v = teyitCevabi(gelen);
+        if (v !== 'belirsiz') {
+            const metin = v === 'evet' ? await hesapAdimi(admin, aday) : DUZELT_METNI;
+            if (v === 'hayir') await admin.from('satis_adaylari').update({ eposta_teyit: null }).eq('telefon', telefon);
+            if (!(await gonder(admin, a, telefon, metin))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
+            await gecmisYaz(metin);
+            await turKaydi({ cagri: 0 });
+            return true;
+        }
     }
 
     // Günlük harcama tavanı.
@@ -519,9 +545,9 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const effort = (await getSecret(admin, 'SATIS_EFFORT')) || DEFAULT_EFFORT;
     const client = new Anthropic({ apiKey, maxRetries: 1 });
     const system = [
-        { type: 'text', text: KURALLAR },
-        { type: 'text', text: BILGI, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati(), karsilama, ilkCevap)}` },
+        { type: 'text', text: otoHesap ? otomatikMetin(KURALLAR) : KURALLAR },
+        { type: 'text', text: otoHesap ? otomatikMetin(BILGI) : BILGI, cache_control: { type: 'ephemeral' } },
+        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati(), karsilama, ilkCevap, otoHesap ? hesapSatiri(aday) : null)}` },
     ];
     // deno-lint-ignore no-explicit-any
     const messages: any[] = [
@@ -536,10 +562,17 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         }
     }
 
+    let hesapIstendi = false;
     const sonuc = await modelDongusu({
         client, model, effort, system, messages, deadline: t0 + RUN_BUDGET_MS,
+        araclar: otoHesap ? [...ARACLAR, HESAP_ARACI] : ARACLAR,
         aracFn: async (ad, girdi) => {
-            const r = await arac(admin, aday, ad, girdi);
+            // Yalnız işaret: hesap, cevap kesinleşince aşağıda açılır.
+            if (otoHesap && ad === HESAP_ARACI.name) {
+                hesapIstendi = true;
+                return { ok: true, not: HESAP_ARACI_SONUCU };
+            }
+            const r = await arac(admin, aday, ad, girdi, otoHesap);
             aday = r.aday;
             return r.out;
         },
@@ -568,7 +601,17 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         // K1/K2 reklamından ilk cevap: "Merhaba" ve kodun kendisi yazılmaz.
         if (ilkCevap && K_KODLARI.has(kodKoku(aday.kaynak))) cevap = reklamKoduAt(cevap);
         // E-posta bu turda geldi: hesap açılış saati + App Store bağlantısı mutlaka.
-        if (aday.eposta && aday.eposta !== oncekiEposta) cevap = epostaCevabiniTamamla(cevap);
+        if (!otoHesap && aday.eposta && aday.eposta !== oncekiEposta) cevap = epostaCevabiniTamamla(cevap);
+    }
+    // Otomatik hesap: teyit sorusunu, bağlantıyı ve uyarıları kod yazar (model hata verse de).
+    let teyitSoruldu: string | null = null;
+    if (otoHesap && hesapVerilirMi(aday)) {
+        const r = await otomatikHesap(admin, aday, { gelen, cevap, oncekiEposta, hesapIstendi });
+        aday = r.aday as typeof aday;
+        cevap = r.cevap;
+        teyitSoruldu = r.teyitSoruldu;
+    }
+    if (cevap) {
         // Kimlik: ilk cevap tanıtımla başlar, sonra tekrar etmez; eski kimlik hiç gitmez.
         cevap = kimlikDuzelt(cevap, { ilk: ilkCevap, reklamdan: Boolean(aday.kaynak || karsilama), kimlikSoruldu: kimlikSorusuMu(gelen) });
     }
@@ -581,6 +624,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     // Sorulan soruları konuşma durumunda tut.
     const sorulanlar = sorulanlariBirlestir(aday.sorulanlar, [cevap]);
     const durumYama: Record<string, unknown> = { sorulanlar };
+    if (teyitSoruldu) durumYama.eposta_teyit = teyitSoruldu;
     // Kişi denemek istedi (onaylı deneme metni gitti): sıcak aday bildirimi, bir kez.
     if (denemeMetniMi(cevap) && !aday.sicak_bildirildi_at) {
         await bildir(admin, denemeIstediBildirimi(aday));
@@ -592,10 +636,60 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     return true;
 }
 
+// ── Deneme hesabını kendiliğinden açma (göç 154 · kurallar hesap.ts) ────────
+
+/** Hesabı açar / bağlantıyı yeniler, Furkan'a bildirir; kişiye gidecek metni döner. */
+async function hesapAdimi(admin: Admin, aday: Aday): Promise<string> {
+    const sinir = Number(await getSecret(admin, 'SATIS_HESAP_GUNLUK')) || VARSAYILAN_GUNLUK_HESAP;
+    const s = await hesapAc(admin, aday, sinir);
+    await olay(admin, 'hesap', aday.telefon, s.tur === 'elle' ? `elle: ${s.sebep}` : s.tur);
+    if (s.tur === 'acildi' || s.tur === 'elle') await bildir(admin, hesapBildirimi(aday, s));
+    if (s.tur === 'acildi') return acildiMetni(s.baglanti);
+    if (s.tur === 'yenilendi') return yenilendiMetni(s.baglanti);
+    if (s.tur === 'girmis') return GIRMIS_METNI;
+    return aday.hesap_user_id ? YEDEK_CEVAP : ELLE_METNI;
+}
+
+async function otomatikHesap(admin: Admin, ilkAday: Aday, o: {
+    gelen: string; cevap: string; oncekiEposta: string | null; hesapIstendi: boolean;
+}): Promise<{ aday: Aday; cevap: string; teyitSoruldu: string | null }> {
+    let aday = ilkAday;
+    const yazilan = epostaBul(o.gelen);
+    // Kişi adresini yazdı ama model kaydetmedi (yalnız e-posta beklenirken).
+    if (yazilan && yazilan !== aday.eposta && aday.eposta === o.oncekiEposta && !aday.hesap_user_id
+        && (aday.durum === 'deneme' || aday.eposta || (aday.sorulanlar ?? []).includes('eposta'))) {
+        aday = (await arac(admin, aday, 'aday_kaydet', { eposta: yazilan }, true)).aday;
+    }
+    const temiz = o.cevap.split(BAGLANTI_YERI).join('').trim();
+    const istendi = o.hesapIstendi || o.cevap.includes(BAGLANTI_YERI);
+    const yan = yanCevap(temiz, o.gelen);
+    const degisti = Boolean(aday.eposta) && aday.eposta !== o.oncekiEposta;
+    const durum = teyitDurumu(aday);
+    const itiraz = /hay[ıi]r|yanl[ıi][şs]|de[ğg]il/iu.test(o.gelen);
+
+    if (durum === 'acik') {
+        // Açılmış hesabın adresi değişmek isteniyor: Furkan'a bildirim gitti.
+        if (degisti) return { aday, cevap: YEDEK_CEVAP, teyitSoruldu: null };
+        return { aday, cevap: istendi ? birlestir(yan, await hesapAdimi(admin, aday)) : temiz, teyitSoruldu: null };
+    }
+    // Onayladı ya da aynı adresi yeniden yazdı → aç.
+    if (durum === 'bekliyor' && !degisti && !itiraz && (istendi || yazilan === aday.eposta)) {
+        return { aday, cevap: birlestir(yan, await hesapAdimi(admin, aday)), teyitSoruldu: null };
+    }
+    // Yeni (ya da henüz teyit edilmemiş) adres → "Adres doğru mu?"
+    if (aday.eposta && (degisti || yazilan === aday.eposta || (istendi && durum === 'yok'))) {
+        const uygun = epostaUygunMu(aday.eposta);
+        return { aday, cevap: birlestir(yan, uygun ? teyitMetni(aday.eposta) : hataliMetni(aday.eposta)), teyitSoruldu: uygun ? aday.eposta : null };
+    }
+    if (istendi && durum === 'bekliyor') return { aday, cevap: DUZELT_METNI, teyitSoruldu: null };
+    if (istendi) return { aday, cevap: DENEME_CEVABI_OTO, teyitSoruldu: null };
+    return { aday, cevap: temiz, teyitSoruldu: null };
+}
+
 // ── Araçlar ─────────────────────────────────────────────────────────────────
 
 async function arac(
-    admin: Admin, aday: Aday, ad: string, girdi: Record<string, unknown>,
+    admin: Admin, aday: Aday, ad: string, girdi: Record<string, unknown>, oto = false,
 ): Promise<{ aday: Aday; out: unknown }> {
     if (ad === 'aday_kaydet') {
         const yama: Record<string, string> = adayYamasi(girdi);
@@ -620,14 +714,14 @@ async function arac(
         if (yeniEposta) {
             if (!yama.durum && ['yeni', 'bilgi_tamam', 'devredildi', ''].includes(String(aday.durum ?? ''))) patch.durum = 'deneme';
             yeni = { ...yeni, durum: (patch.durum as string) ?? yeni.durum };
-            await bildir(admin, denemeBildirimi(yeni));
+            await bildir(admin, denemeBildirimi(yeni, false, oto ? epostaBildirimNotu(yeni) : undefined));
             if (!aday.sicak_bildirildi_at) {
                 patch.sicak_bildirildi_at = nowIso();
                 yeni = { ...yeni, sicak_bildirildi_at: patch.sicak_bildirildi_at as string };
             }
         } else if (yama.salon_adi && !aday.salon_adi && aday.eposta) {
             // Deneme bildirimi salon adı olmadan gitmişti: adı gelince bir kez daha.
-            await bildir(admin, denemeBildirimi(yeni, true));
+            await bildir(admin, denemeBildirimi(yeni, true, oto ? epostaBildirimNotu(yeni) : undefined));
         } else if (yama.durum === 'deneme' && !yeni.sicak_bildirildi_at) {
             // Kişi denemek istedi (e-posta henüz yok): sıcak aday bildirimi, bir kez.
             await bildir(admin, denemeIstediBildirimi(yeni));
@@ -947,6 +1041,8 @@ async function modelDongusu(o: {
     messages: any[];
     deadline: number;
     aracFn: (ad: string, girdi: Record<string, unknown>) => Promise<unknown>;
+    /** Verilmezse ARACLAR. */
+    araclar?: readonly unknown[];
 }): Promise<DonguSonucu> {
     const { client, model, effort, system, messages, deadline } = o;
     const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -968,7 +1064,7 @@ async function modelDongusu(o: {
                 thinking: { type: 'adaptive', block_binding: { prefix_mismatch_behavior: 'drop_block' } },
                 output_config: { effort },
                 system,
-                tools: ARACLAR,
+                tools: o.araclar ?? ARACLAR,
                 messages,
             } as never, { timeout: remaining });
             calls++;

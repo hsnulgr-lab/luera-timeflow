@@ -1,0 +1,342 @@
+/**
+ * Satış botu · deneme hesabını kendiliğinden açma (göç 154).
+ * Saf parçalar + gerçek index.ts'in sahte Evolution / Supabase / Claude ile
+ * uçtan uca koşusu (ağa çıkmaz, para harcamaz).
+ */
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stripTypeScriptTypes } from 'node:module';
+import test from 'node:test';
+import { BILGI, DENEME_CEVABI, KURALLAR } from '../supabase/functions/_shared/satis/bilgi.ts';
+import { bosCevapMi, denemeMetniMi } from '../supabase/functions/_shared/satis/satis.ts';
+import * as H from '../supabase/functions/_shared/satis/hesap.ts';
+
+const kok = new URL('../', import.meta.url);
+const oku = (p) => readFileSync(new URL(p, kok), 'utf8');
+const JETON = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+const TEL = '905550000001';
+
+test('anahtar: boş kapalı, "acik" herkese, liste yalnız o numaralara', () => {
+    for (const v of [null, undefined, '', ' ', 'kapali', 'hayır', '1']) assert.equal(H.otomatikMi(v, TEL), false, String(v));
+    assert.equal(H.otomatikMi('acik', TEL), true);
+    assert.equal(H.otomatikMi('905559999999, 905550000001', TEL), true);
+    assert.equal(H.otomatikMi('905559999999', TEL), false);
+});
+
+test('e-posta: Türkçe harf ve bozuk adres geçmez', () => {
+    for (const e of ['nisa@gmail.com', 'a.b+c@alan-adi.com.tr', 'x_1@y.co']) assert.equal(H.epostaUygunMu(e), true, e);
+    for (const e of ['nisandır@gmail.com', 'a..b@c.com', '.a@b.com', 'a.@b.com', 'a@b', 'a@-b.com', 'a@b..com', '', null]) assert.equal(H.epostaUygunMu(e), false, String(e));
+    assert.equal(H.epostaBul('mailim NISA@Gmail.com, teşekkürler'), 'nisa@gmail.com');
+    assert.equal(H.epostaBul('info@lueratech.com sizin mi'), null);
+    assert.equal(H.epostaBul('yok'), null);
+});
+
+test('teyit cevabı: yalnız yalın evet / hayır; gerisi modele', () => {
+    for (const s of ['evet', 'Evet.', 'EVET', 'evet doğru', 'Doğru teşekkürler', 'aynen', 'tamam', '👍', '👍🏻', 'Evet 👍']) assert.equal(H.teyitCevabi(s), 'evet', s);
+    for (const s of ['hayır', 'Yanlış', 'doğru değil', 'pardon yanlış yazmışım']) assert.equal(H.teyitCevabi(s), 'hayir', s);
+    for (const s of ['evet ama fiyat ne kadar?', 'hayır teşekkürler istemiyorum', 'yok kalsın', 'evet nisa@x.com', '[sesli mesaj]', '', '😂', 'teşekkürler', 'evet istemiyorum']) assert.equal(H.teyitCevabi(s), 'belirsiz', s);
+});
+
+test('bağlantı gizlenir: adres, protokolsüz, metin içinde', () => {
+    const u = `https://timeflow.lueratech.com/baglanti#t=${JETON}&git=panel`;
+    for (const m of [u, `Bakın: ${u}\n\nson`, u.replace('https://', '')]) {
+        assert.ok(!H.baglantiGizle(m).includes(JETON), m);
+        assert.ok(H.baglantiGizle(m).includes(H.BAGLANTI_YERI));
+    }
+    assert.ok(H.baglantiGizle(`Bakın: ${u}\n\nson`).endsWith('\n\nson'));
+    assert.equal(H.baglantiGizle('https://timeflow.lueratech.com/satin-al?plan=pro'), 'https://timeflow.lueratech.com/satin-al?plan=pro');
+});
+
+test('talimat: her eski cümle yerinde duruyor, değişince elle açılış kalmıyor', () => {
+    const tum = KURALLAR + BILGI;
+    for (const [eski] of H.DEGISIMLER) assert.ok(tum.includes(eski), eski.slice(0, 80));
+    const yeni = H.otomatikMetin(KURALLAR) + H.otomatikMetin(BILGI);
+    assert.doesNotMatch(yeni, /Furkan Bey (?:hesab|kişinin e-posta)|Hesabınızı Furkan Bey|kısa süre içinde buradan gönderiyoruz/);
+    assert.match(yeni, /hesap_ac çağır/);
+    assert.ok(yeni.includes(H.DENEME_CEVABI_OTO));
+    assert.notEqual(H.DENEME_CEVABI_OTO, DENEME_CEVABI);
+    assert.equal(denemeMetniMi(H.DENEME_CEVABI_OTO), true);
+    for (const s of ['E-posta adresinizi not ettim.', 'Hesabınız için gereken her şey hazır.']) assert.equal(bosCevapMi(s), false, s);
+});
+
+test('metinler: kısa, emojisiz, bağlantı kendi satırında', () => {
+    const m = H.acildiMetni('https://x/baglanti#t=1&git=panel');
+    assert.match(m, /\nhttps:\/\/x\/baglanti#t=1&git=panel\n/);
+    for (const x of [m, H.teyitMetni('a@b.co'), H.hataliMetni('a@b.co'), H.yenilendiMetni('u'), H.GIRMIS_METNI, H.DENEME_CEVABI_OTO, H.DUZELT_METNI]) {
+        assert.doesNotMatch(x, /[\u{1F300}-\u{1FAFF}]/u);
+        assert.ok(x.length < 700, String(x.length));
+    }
+});
+
+// ── Sahte sunucu ────────────────────────────────────────────────────────────
+
+/** İstenen kadar PostgREST: eq/is/gte/lte/gt/in/or, select/insert/update/upsert, count. */
+function sahteSunucu({ kullanicilar = [], sirlar = {}, hataVer = {} } = {}) {
+    const t = { satis_adaylari: [], satis_mesajlar: [], satis_turlar: [], satis_olaylar: [], organizations: [], settings: [], org_entitlement: [],
+        app_secrets: Object.entries({ SATIS_WEBHOOK_SECRET: 'sir', EVOLUTION_API_URL: 'https://evo.test', EVOLUTION_API_KEY: 'k', SATIS_NTFY_TOPIC: 'konu', SATIS_ANTHROPIC_API_KEY: 'a', ...sirlar }).map(([key, value]) => ({ key, value })) };
+    const varsayilan = { satis_adaylari: () => ({ eposta: null, eposta_teyit: null, hesap_damga: null, hesap_user_id: null, hesap_acildi_at: null, baglanti_sayisi: 0, sorulanlar: [], durum: 'yeni', gecmis_json: '[]', tur: 0, maliyet_usd: 0, sessiz_bitis: null, kilit_bitis: null, kaynak: null }), satis_mesajlar: () => ({ islendi_at: null, provider_msg_id: null }) };
+    let sira = 1;
+    const yeniSatir = (tablo, r) => { const s = { id: sira++, created_at: new Date().toISOString(), ...(varsayilan[tablo]?.() ?? {}), ...r }; t[tablo].push(s); return s; };
+    const from = (tablo) => {
+        const s = { kosul: [], is: 'select', yuk: null, sinir: Infinity, tek: false, azalan: false, sirala: null, say: false, bas: false };
+        const calistir = () => {
+            if (hataVer[`${tablo}.${s.is}`]) return { data: null, count: null, error: { message: 'bozuk' } };
+            if (s.is === 'insert') { yeniSatir(tablo, s.yuk); return { data: null, error: null }; }
+            if (s.is === 'upsert') { if (!t[tablo].some((r) => r.telefon === s.yuk.telefon)) yeniSatir(tablo, s.yuk); return { data: null, error: null }; }
+            let l = t[tablo].filter((r) => s.kosul.every((k) => k(r)));
+            if (s.is === 'update') for (const r of l) Object.assign(r, s.yuk);
+            if (s.sirala) l = [...l].sort((a, b) => (a[s.sirala] > b[s.sirala] ? 1 : -1) * (s.azalan ? -1 : 1));
+            const n = l.length;
+            l = l.slice(0, s.sinir).map((r) => ({ ...r }));
+            return { data: s.bas ? null : s.tek ? (l[0] ?? null) : l, count: s.say ? n : null, error: null };
+        };
+        const z = {
+            select: (_k, o) => { if (o?.count) s.say = true; if (o?.head) s.bas = true; return z; },
+            insert: (r) => { s.is = 'insert'; s.yuk = r; return z; }, update: (r) => { s.is = 'update'; s.yuk = r; return z; }, upsert: (r) => { s.is = 'upsert'; s.yuk = r; return z; },
+            eq: (k, v) => { s.kosul.push((r) => r[k] === v); return z; }, is: (k, v) => { s.kosul.push((r) => (r[k] ?? null) === v); return z; },
+            gte: (k, v) => { s.kosul.push((r) => r[k] != null && r[k] >= v); return z; }, lte: (k, v) => { s.kosul.push((r) => r[k] != null && r[k] <= v); return z; },
+            gt: (k, v) => { s.kosul.push((r) => r[k] > v); return z; }, in: (k, v) => { s.kosul.push((r) => v.includes(r[k])); return z; },
+            or: () => z, order: (k, o) => { s.sirala = k; s.azalan = o?.ascending === false; return z; }, limit: (n) => { s.sinir = n; return z; },
+            maybeSingle: () => { s.tek = true; return z; }, then: (ok, no) => Promise.resolve().then(calistir).then(ok, no),
+        };
+        return z;
+    };
+    const cagri = { createUser: [], generateLink: [] };
+    const admin = {
+        from, cagri, t, kullanicilar,
+        rpc: async (ad, { p_email }) => { assert.equal(ad, 'checkout_claim_user'); return hataVer.rpc ? { data: null, error: { message: 'x' } } : { data: kullanicilar.find((u) => u.email === p_email)?.id ?? null, error: null }; },
+        auth: { admin: {
+            createUser: async (o) => {
+                cagri.createUser.push(o);
+                if (hataVer.createUser) return { data: null, error: { message: 'olmadı' } };
+                const u = { id: `u${kullanicilar.length + 1}`, email: o.email, app_metadata: o.app_metadata, last_sign_in_at: null };
+                kullanicilar.push(u);
+                const org = yeniSatir('organizations', { owner_id: u.id, name: o.email });
+                yeniSatir('settings', { organization_id: org.id, user_id: u.id, business_name: o.email });
+                yeniSatir('org_entitlement', { organization_id: org.id, state: 'trial' });
+                return { data: { user: u }, error: null };
+            },
+            getUserById: async (id) => { const u = kullanicilar.find((x) => x.id === id); return { data: { user: u ?? null }, error: u ? null : { message: 'yok' } }; },
+            generateLink: async (o) => { cagri.generateLink.push(o); return hataVer.generateLink ? { data: null, error: { message: 'x' } } : { data: { properties: { hashed_token: JETON } }, error: null }; },
+        } },
+    };
+    return admin;
+}
+
+const aday = (ek = {}) => ({ telefon: TEL, eposta: 'nisa@gmail.com', eposta_teyit: 'nisa@gmail.com', salon_adi: 'Lülü', durum: 'deneme', baglanti_sayisi: 0, ...ek });
+async function ac(a, o = {}, sinir) {
+    const s = sahteSunucu(o);
+    await s.from('satis_adaylari').insert(a);
+    return { s, r: await H.hesapAc(s, a, sinir), satir: () => s.t.satis_adaylari[0] };
+}
+
+test('hesapAc: açar, damgalar, salon adını yazar, bağlantıyı kaydetmez', async () => {
+    const { s, r, satir } = await ac(aday());
+    assert.equal(r.tur, 'acildi');
+    assert.equal(r.denemeVar, true);
+    assert.equal(r.baglanti, `https://timeflow.lueratech.com/baglanti#t=${JETON}&git=panel`);
+    const [c] = s.cagri.createUser;
+    assert.equal(c.email_confirm, true);
+    assert.equal(c.user_metadata, undefined); // kurulum, kişi adıyla aynı işletme adını siler
+    assert.equal(c.app_metadata.satis_hesap, satir().hesap_damga);
+    assert.equal(satir().hesap_user_id, 'u1');
+    assert.equal(satir().baglanti_sayisi, 1);
+    assert.equal(s.t.organizations[0].name, 'Lülü');
+    assert.equal(s.t.settings[0].business_name, 'Lülü');
+    assert.ok(!JSON.stringify(s.t).includes(JETON));
+});
+
+test('hesapAc: kayıtlı e-postaya ASLA bağlantı verilmez', async () => {
+    for (const meta of [{}, { satis_hesap: 'baskasinin-damgasi' }, { checkout_claim: 'x' }]) {
+        const { s, r } = await ac(aday({ hesap_damga: 'benim' }), { kullanicilar: [{ id: 'eski', email: 'nisa@gmail.com', app_metadata: meta }] });
+        assert.equal(r.tur, 'elle');
+        assert.match(r.sebep, /zaten bir hesap var/);
+        assert.equal(s.cagri.generateLink.length + s.cagri.createUser.length, 0);
+    }
+});
+
+test('hesapAc: yarıda kalan kendi hesabı tanınır, ikinci hesap açılmaz', async () => {
+    const { s, r } = await ac(aday({ hesap_damga: 'benim' }), { kullanicilar: [{ id: 'u9', email: 'nisa@gmail.com', app_metadata: { satis_hesap: 'benim' }, last_sign_in_at: null }] });
+    assert.equal(r.tur, 'acildi');
+    assert.equal(s.cagri.createUser.length, 0);
+});
+
+test('hesapAc: teyitsiz / hatalı adres, sınır ve her sunucu hatası elle yola düşer', async () => {
+    for (const a of [aday({ eposta_teyit: null }), aday({ eposta_teyit: 'baska@x.com' }), aday({ eposta: 'nisandır@gmail.com', eposta_teyit: 'nisandır@gmail.com' })]) {
+        const { s, r } = await ac(a);
+        assert.equal(r.tur, 'elle'); assert.equal(s.cagri.createUser.length, 0);
+    }
+    assert.match((await ac(aday(), {}, 0)).r.sebep, /sınırı doldu/);
+    for (const h of ['rpc', 'createUser', 'generateLink', 'satis_adaylari.update', 'satis_adaylari.select']) assert.equal((await ac(aday(), { hataVer: { [h]: true } })).r.tur, 'elle', h);
+});
+
+test('yeni bağlantı: yalnız hiç girilmemiş, bu konuşmanın açtığı hesaba, sınırlı sayıda', async () => {
+    const u = (ek) => ({ kullanicilar: [{ id: 'u1', email: 'nisa@gmail.com', app_metadata: { satis_hesap: 'benim' }, last_sign_in_at: null, ...ek }] });
+    const a = aday({ hesap_user_id: 'u1', hesap_damga: 'benim', baglanti_sayisi: 1 });
+    assert.equal((await ac(a, u())).r.tur, 'yenilendi');
+    const girmis = await ac(a, u({ last_sign_in_at: '2026-12-24' }));
+    assert.equal(girmis.r.tur, 'girmis');
+    assert.equal(girmis.s.cagri.generateLink.length, 0);
+    assert.equal((await ac({ ...a, baglanti_sayisi: H.BAGLANTI_SINIRI }, u())).r.tur, 'elle');
+    assert.equal((await ac(a, u({ app_metadata: {} }))).r.tur, 'elle');
+    assert.equal((await ac(a)).r.tur, 'elle');
+});
+
+// ── Uçtan uca: gerçek index.ts ──────────────────────────────────────────────
+
+async function botKur(o = {}) {
+    const s = sahteSunucu(o);
+    const dizin = mkdtempSync(join(tmpdir(), 'satis-'));
+    const taban = new URL('supabase/functions/_shared/', kok).href;
+    const kaynak = stripTypeScriptTypes(oku('supabase/functions/luera-satis/index.ts'), { mode: 'transform' })
+        .replace(/import Anthropic from 'npm:[^']+';/, 'const Anthropic = globalThis.__satis.Anthropic;')
+        .replace(/import \{ createClient \} from '[^']+';/, 'const createClient = () => globalThis.__satis.admin;')
+        .replace(/import \{ getSecret, lidToPhone[^}]*\} from '\.\.\/_shared\/wa\.ts';/, 'const { getSecret, lidToPhone } = globalThis.__satis;')
+        .replaceAll("'../_shared/", `'${taban}`);
+    const dosya = join(dizin, 'index.mjs');
+    writeFileSync(dosya, kaynak);
+    const giden = []; const bildirimler = []; const model = [];
+    class Anthropic { static APIError = class extends Error {}; beta = { messages: { create: async (p) => { model.push(p); const f = o.model?.[model.length - 1]; if (!f) throw new Error('beklenmeyen model çağrısı'); return { usage: {}, ...f }; } } }; }
+    let isleyici; const isler = [];
+    const eski = { Deno: globalThis.Deno, fetch: globalThis.fetch, zaman: globalThis.setTimeout, EdgeRuntime: globalThis.EdgeRuntime, hata: console.error };
+    globalThis.__satis = { admin: s, Anthropic, lidToPhone: async () => null, getSecret: async (_a, k) => s.t.app_secrets.find((r) => r.key === k)?.value ?? null };
+    globalThis.Deno = { env: { get: () => 'x' }, serve: (f) => { isleyici = f; } };
+    globalThis.EdgeRuntime = { waitUntil: (p) => isler.push(p) };
+    globalThis.setTimeout = (f, _ms, ...r) => eski.zaman(f, 0, ...r);
+    console.error = () => {};
+    globalThis.fetch = async (url, i) => {
+        const g = i?.body ? JSON.parse(i.body) : {};
+        if (String(url).includes('/message/sendText/')) { giden.push(g.text); return Response.json({ key: { id: `OUT${giden.length}` } }); }
+        if (String(url).startsWith('https://ntfy.sh')) bildirimler.push(g);
+        return Response.json({});
+    };
+    await import(`${new URL(`file://${dosya}`).href}?${Math.random()}`);
+    let n = 0;
+    const olay = async (text, fromMe = false, id = `IN${++n}`) => {
+        const r = await isleyici(new Request('https://f/?s=sir', { method: 'POST', body: JSON.stringify({ event: 'messages.upsert', instance: 'luera_satis', data: { key: { id, fromMe, remoteJid: `${TEL}@s.whatsapp.net` }, message: { conversation: text }, pushName: 'Nisa' } }) }));
+        await Promise.all(isler.splice(0));
+        return r.json();
+    };
+    const kapat = () => { Object.assign(globalThis, { Deno: eski.Deno, fetch: eski.fetch, setTimeout: eski.zaman, EdgeRuntime: eski.EdgeRuntime }); console.error = eski.hata; delete globalThis.__satis; rmSync(dizin, { recursive: true, force: true }); };
+    return { s, giden, bildirimler, model, yaz: olay, kapat };
+}
+const metin = (text) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
+const arac = (name, input = {}) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `t${Math.random()}`, name, input }] });
+const GECMIS = JSON.stringify([{ role: 'user', content: 'denemek istiyorum' }, { role: 'assistant', content: H.DENEME_CEVABI_OTO }]);
+const ACIK = { sirlar: { SATIS_HESAP_OTOMATIK: 'acik' } };
+
+test('uçtan uca: e-posta → teyit → evet → hesap + bağlantı; jeton hiçbir kayıtta yok', async () => {
+    const b = await botKur({ ...ACIK, model: [arac('aday_kaydet', { eposta: 'nisa@gmail.com', salon_adi: 'Lülü', durum: 'deneme' }), metin('E-posta adresinizi not ettim.')] });
+    try {
+        await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'deneme', sorulanlar: ['eposta'], gecmis_json: GECMIS });
+        await b.yaz('nisa@gmail.com Lülü');
+        assert.equal(b.giden.at(-1), H.teyitMetni('nisa@gmail.com'));
+        assert.equal(b.s.cagri.createUser.length, 0);
+        assert.match(b.bildirimler.find((x) => /e-posta geldi/.test(x.title)).message, /kendiliğinden açılır/);
+        const sistem = b.model[0].system.map((x) => x.text).join('\n');
+        assert.match(sistem, /hesap_ac çağır/);
+        assert.ok(b.model[0].tools.some((x) => x.name === 'hesap_ac'));
+
+        await b.yaz('Evet');
+        assert.equal(b.model.length, 2, 'yalın evet modele gitmez');
+        assert.ok(b.giden.at(-1).includes(`/baglanti#t=${JETON}&git=panel`));
+        assert.equal(b.giden.length, 2);
+        assert.ok(b.bildirimler.some((x) => /^Deneme açıldı: /.test(x.title)));
+        assert.ok(!JSON.stringify(b.s.t).includes(JETON), 'jeton veritabanında');
+        assert.ok(!JSON.stringify(b.bildirimler).includes(JETON), 'jeton bildirimde');
+
+        // Botun kendi mesajının yankısı "Furkan yazdı" sayılıp botu susturmamalı.
+        await b.yaz(b.giden.at(-1), true, 'YANKI');
+        assert.equal(b.s.t.satis_adaylari[0].sessiz_bitis, null);
+        assert.ok(!JSON.stringify(b.s.t).includes(JETON));
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: hayır → yeni adres → teyit; eski adrese hesap açılmaz', async () => {
+    const b = await botKur({ ...ACIK, model: [arac('aday_kaydet', { eposta: 'nisan@gmail.com' }), metin('Not ettim.')] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday());
+        await b.yaz('yanlış');
+        assert.equal(b.giden.at(-1), H.DUZELT_METNI);
+        await b.yaz('nisan@gmail.com');
+        assert.equal(b.giden.at(-1), H.teyitMetni('nisan@gmail.com'));
+        await b.yaz('evet');
+        assert.deepEqual(b.s.cagri.createUser.map((x) => x.email), ['nisan@gmail.com']);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: Türkçe harfli adres geri sorulur; model hiç kaydetmese de adres yakalanır', async () => {
+    const b = await botKur({ ...ACIK, model: [metin('Teşekkürler.')] });
+    try {
+        await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'deneme', gecmis_json: GECMIS });
+        await b.yaz('nisandır@gmail.com');
+        assert.equal(b.giden.at(-1), H.hataliMetni('nisandır@gmail.com'));
+        assert.equal(b.s.t.satis_adaylari[0].eposta_teyit, null);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: onayla birlikte soru → önce cevap, sonra bağlantı', async () => {
+    const b = await botKur({ ...ACIK, model: [arac('hesap_ac'), metin('Hayır, 7 gün boyunca kart istenmez.')] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ gecmis_json: GECMIS }));
+        await b.yaz('evet doğru, kart isteyecek mi?');
+        assert.ok(b.giden[0].startsWith('Hayır, 7 gün boyunca kart istenmez.\n\nHesabınız hazır'), b.giden[0]);
+        assert.equal(b.s.cagri.createUser.length, 1);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: Claude çökmüşken de e-posta teyit edilir, hesap açılır', async () => {
+    const b = await botKur(ACIK);
+    try {
+        await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'deneme', gecmis_json: GECMIS });
+        await b.yaz('nisa@gmail.com');
+        assert.equal(b.giden.at(-1), H.teyitMetni('nisa@gmail.com'));
+        await b.yaz('evet');
+        assert.ok(b.giden.at(-1).includes(JETON));
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: yeni bağlantı isteği; girilmiş hesapta giriş ekranına yönlenir', async () => {
+    const b = await botKur({ ...ACIK, model: [arac('hesap_ac'), metin('Hesabınız için gereken her şey hazır.'), arac('hesap_ac'), metin('Hesabınız için gereken her şey hazır.')] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ gecmis_json: GECMIS }));
+        await b.yaz('evet');
+        await b.yaz('link açılmıyor');
+        assert.equal(b.giden.at(-1), H.yenilendiMetni(`https://timeflow.lueratech.com/baglanti#t=${JETON}&git=panel`));
+        b.s.kullanicilar[0].last_sign_in_at = '2026-12-24T10:00:00Z';
+        await b.yaz('yeniden link atar mısın');
+        assert.equal(b.giden.at(-1), H.GIRMIS_METNI);
+        assert.equal(b.s.cagri.createUser.length, 1);
+        assert.equal(b.s.cagri.generateLink.length, 2);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: kayıtlı e-posta → onaylı elle metin + acil bildirim, bağlantı yok', async () => {
+    const b = await botKur({ ...ACIK, kullanicilar: [{ id: 'eski', email: 'nisa@gmail.com', app_metadata: {} }] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday());
+        await b.yaz('evet');
+        assert.equal(b.giden[0], H.ELLE_METNI);
+        assert.equal(b.s.cagri.generateLink.length, 0);
+        const n = b.bildirimler.find((x) => /^Hesabı siz açın/.test(x.title));
+        assert.equal(n.priority, 5);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: anahtar kapalıyken ya da başka numarada bot bugünkü gibi', async () => {
+    for (const sirlar of [{}, { SATIS_HESAP_OTOMATIK: '905559999999' }]) {
+        const b = await botKur({ sirlar, model: [arac('aday_kaydet', { eposta: 'nisa@gmail.com' }), metin('Teşekkürler, aldım.')] });
+        try {
+            await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'deneme', salon_adi: 'Lülü', gecmis_json: GECMIS });
+            await b.yaz('nisa@gmail.com');
+            assert.equal(b.giden[0], H.ELLE_METNI);
+            assert.ok(b.model[0].system.map((x) => x.text).join('\n').startsWith(`${KURALLAR}\n${BILGI}`));
+            assert.ok(!b.model[0].tools.some((x) => x.name === 'hesap_ac'));
+            assert.equal(b.s.t.satis_adaylari[0].eposta_teyit, null);
+            assert.match(b.bildirimler.find((x) => /e-posta geldi/.test(x.title)).message, /Hesabı açıp giriş bilgilerini/);
+            assert.equal(b.s.cagri.createUser.length, 0);
+        } finally { b.kapat(); }
+    }
+});

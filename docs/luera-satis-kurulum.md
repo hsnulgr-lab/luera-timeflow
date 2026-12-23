@@ -122,6 +122,17 @@ yalnız deneme isteyince, e-posta gelince, görüşme isteyince (ve bot cevap ve
 fiyat listesi ilk mesajda yok. V1c bağlantı göndermez, "Denemenizi hemen açalım mı?" der. Bildirimde "📣 Kaynak: V2".
 Tanınmayan kod → genel karşılama. Reklamın konusu kişinin derdi diye kaydedilmez.
 
+**Deneme hesabını kendiliğinden açma (göç 154, 2026-12-23):** Anahtar `app_secrets.SATIS_HESAP_OTOMATIK`:
+yok = kapalı (bot eskisi gibi, hesabı Furkan açar), `acik` = herkese, virgüllü numara listesi = yalnız onlara
+(deneme için). Açıkken: e-posta → "Adres doğru mu?" → "evet" → hesap açılır (kartsız 7 gün, göç 124), giriş
+bağlantısı aynı konuşmaya gider, "Deneme açıldı" bildirimi gelir. Kurallar `_shared/satis/hesap.ts`:
+- Kayıtlı e-postaya bağlantı ASLA gitmez → "Hesabı siz açın" acil bildirimi, kişiye elle yol metni.
+- Numara başına tek hesap; 24 saatte en çok 10 (`SATIS_HESAP_GUNLUK` ile değişir); kişi başına 5 bağlantı.
+- Hesaba bir kez girildiyse yeni bağlantı verilmez, giriş ekranına ("Şifremi unuttum") yönlendirilir.
+- Bağlantı hiçbir tabloya / bildirime yazılmaz; yerinde "[giriş bağlantısı]" durur.
+- Yalın "evet / hayır" Claude'a gitmez. Olaylar: `satis_olaylar.tur = 'hesap'`.
+Kapatmak: `delete from app_secrets where key = 'SATIS_HESAP_OTOMATIK';` (anında, yükleme gerekmez).
+
 ## Adaylara bakmak
 Studio → SQL:
 ```sql
