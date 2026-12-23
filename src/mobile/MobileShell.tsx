@@ -5,10 +5,11 @@ import { T } from './theme';
 
 // Mobil kabuk: cihaz durum çubuğu yok, içerik scroll alanı + alt sekme çubuğu.
 // Tasarım koyu temadır (iPhone 15 Pro dark) — tema her zaman dark, handoff token'ları.
-// "/new" (yeni randevu) tam ekran akış olduğu için alt çubuk gizlenir.
+// "/new" (yeni randevu) ve "/kurulum" (kurulum sihirbazı) tam ekran akış olduğu
+// için alt çubuk gizlenir: sihirbazın kendi alt çubuğu ("Devam") onun altında kalıyordu.
 export const MobileShell = () => {
     const location = useLocation();
-    const fullscreenFlow = location.pathname.startsWith('/new');
+    const fullscreenFlow = location.pathname.startsWith('/new') || location.pathname.startsWith('/kurulum');
 
     return (
         <div className="flex flex-col h-[100dvh] overflow-hidden"
