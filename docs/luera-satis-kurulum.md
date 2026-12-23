@@ -125,7 +125,7 @@ Tanınmayan kod → genel karşılama. Reklamın konusu kişinin derdi diye kayd
 **Deneme hesabını kendiliğinden açma (göç 154, 2026-12-23):** Anahtar `app_secrets.SATIS_HESAP_OTOMATIK`:
 yok = kapalı (bot eskisi gibi, hesabı Furkan açar), `acik` = herkese, virgüllü numara listesi = yalnız onlara
 (deneme için). Açıkken: e-posta → "Adres doğru mu?" → "evet" → hesap açılır (kartsız 7 gün, göç 124), giriş
-bağlantısı aynı konuşmaya gider, "Deneme açıldı" bildirimi gelir. Kurallar `_shared/satis/hesap.ts`:
+bağlantısı aynı konuşmaya gider (önizlemesiz; iPhone bilgisi ayrı ikinci mesaj), "Deneme açıldı" bildirimi gelir. Kurallar `_shared/satis/hesap.ts`:
 - Kayıtlı e-postaya bağlantı ASLA gitmez → "Hesabı siz açın" acil bildirimi, kişiye elle yol metni.
 - Numara başına tek hesap; 24 saatte en çok 10 (`SATIS_HESAP_GUNLUK` ile değişir); kişi başına 5 bağlantı.
 - Hesaba bir kez girildiyse yeni bağlantı verilmez, giriş ekranına ("Şifremi unuttum") yönlendirilir.

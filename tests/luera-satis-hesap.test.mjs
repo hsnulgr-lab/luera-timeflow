@@ -55,6 +55,10 @@ test('talimat: her eski cümle yerinde duruyor, değişince elle açılış kalm
     const yeni = H.otomatikMetin(KURALLAR) + H.otomatikMetin(BILGI);
     assert.doesNotMatch(yeni, /Furkan Bey (?:hesab|kişinin e-posta)|Hesabınızı Furkan Bey|kısa süre içinde buradan gönderiyoruz/);
     assert.match(yeni, /hesap_ac çağır/);
+    // Telefon görüşmesi önerilmez; yalnız "GÖRÜŞME İSTEYEN" akışı (kişi isterse) kalır.
+    assert.doesNotMatch(yeni, /Furkan Bey telefonda|telefonda birlikte (?:kurar|yapar|yapıyor|kuruyor)/);
+    assert.match(yeni, /telefonla aramayı sen ÖNERMEZSİN/);
+    assert.match(yeni, /GÖRÜŞME İSTEYEN \(yalnız kişi KENDİSİ/);
     assert.ok(yeni.includes(H.DENEME_CEVABI_OTO));
     assert.notEqual(H.DENEME_CEVABI_OTO, DENEME_CEVABI);
     assert.equal(denemeMetniMi(H.DENEME_CEVABI_OTO), true);
@@ -64,7 +68,9 @@ test('talimat: her eski cümle yerinde duruyor, değişince elle açılış kalm
 test('metinler: kısa, emojisiz, bağlantı kendi satırında', () => {
     const m = H.acildiMetni('https://x/baglanti#t=1&git=panel');
     assert.match(m, /\nhttps:\/\/x\/baglanti#t=1&git=panel\n/);
-    for (const x of [m, H.teyitMetni('a@b.co'), H.hataliMetni('a@b.co'), H.yenilendiMetni('u'), H.GIRMIS_METNI, H.DENEME_CEVABI_OTO, H.DUZELT_METNI]) {
+    assert.equal(m, 'Hesabınız hazır, 7 günlük ücretsiz denemeniz başladı.\n\n*Giriş bağlantınız:*\nhttps://x/baglanti#t=1&git=panel\n\n24 saat geçerli, tek kullanımlık.\n\nTakılırsanız buraya yazın, yardımcı oluruz.');
+    assert.match(H.DENEME_CEVABI_OTO, /\n✓ Kurulum ve müşteri listenizin aktarımı bizden\n/);
+    for (const x of [m, H.IPHONE_METNI, H.teyitMetni('a@b.co'), H.hataliMetni('a@b.co'), H.yenilendiMetni('u'), H.GIRMIS_METNI, H.DENEME_CEVABI_OTO, H.DUZELT_METNI]) {
         assert.doesNotMatch(x, /[\u{1F300}-\u{1FAFF}]/u);
         assert.ok(x.length < 700, String(x.length));
     }
@@ -197,7 +203,7 @@ async function botKur(o = {}) {
         .replaceAll("'../_shared/", `'${taban}`);
     const dosya = join(dizin, 'index.mjs');
     writeFileSync(dosya, kaynak);
-    const giden = []; const bildirimler = []; const model = [];
+    const giden = []; const govdeler = []; const bildirimler = []; const model = [];
     class Anthropic { static APIError = class extends Error {}; beta = { messages: { create: async (p) => { model.push(p); const f = o.model?.[model.length - 1]; if (!f) throw new Error('beklenmeyen model çağrısı'); return { usage: {}, ...f }; } } }; }
     let isleyici; const isler = [];
     const eski = { Deno: globalThis.Deno, fetch: globalThis.fetch, zaman: globalThis.setTimeout, EdgeRuntime: globalThis.EdgeRuntime, hata: console.error };
@@ -208,7 +214,7 @@ async function botKur(o = {}) {
     console.error = () => {};
     globalThis.fetch = async (url, i) => {
         const g = i?.body ? JSON.parse(i.body) : {};
-        if (String(url).includes('/message/sendText/')) { giden.push(g.text); return Response.json({ key: { id: `OUT${giden.length}` } }); }
+        if (String(url).includes('/message/sendText/')) { giden.push(g.text); govdeler.push(g); return Response.json({ key: { id: `OUT${giden.length}` } }); }
         if (String(url).startsWith('https://ntfy.sh')) bildirimler.push(g);
         return Response.json({});
     };
@@ -220,7 +226,7 @@ async function botKur(o = {}) {
         return r.json();
     };
     const kapat = () => { Object.assign(globalThis, { Deno: eski.Deno, fetch: eski.fetch, setTimeout: eski.zaman, EdgeRuntime: eski.EdgeRuntime }); console.error = eski.hata; delete globalThis.__satis; rmSync(dizin, { recursive: true, force: true }); };
-    return { s, giden, bildirimler, model, yaz: olay, kapat };
+    return { s, giden, govdeler, bildirimler, model, yaz: olay, kapat };
 }
 const metin = (text) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
 const arac = (name, input = {}) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `t${Math.random()}`, name, input }] });
@@ -241,14 +247,18 @@ test('uçtan uca: e-posta → teyit → evet → hesap + bağlantı; jeton hiçb
 
         await b.yaz('Evet');
         assert.equal(b.model.length, 2, 'yalın evet modele gitmez');
-        assert.ok(b.giden.at(-1).includes(`/baglanti#t=${JETON}&git=panel`));
-        assert.equal(b.giden.length, 2);
+        // Hesap mesajı + ayrı iPhone mesajı; bağlantılı mesaj önizlemesiz gider.
+        assert.equal(b.giden.length, 3);
+        assert.equal(b.giden[1], H.acildiMetni(`https://timeflow.lueratech.com/baglanti#t=${JETON}&git=panel`));
+        assert.equal(b.giden[2], H.IPHONE_METNI);
+        assert.deepEqual(b.govdeler.map((x) => x.linkPreview), [undefined, false, undefined]);
         assert.ok(b.bildirimler.some((x) => /^Deneme açıldı: /.test(x.title)));
         assert.ok(!JSON.stringify(b.s.t).includes(JETON), 'jeton veritabanında');
         assert.ok(!JSON.stringify(b.bildirimler).includes(JETON), 'jeton bildirimde');
 
         // Botun kendi mesajının yankısı "Furkan yazdı" sayılıp botu susturmamalı.
-        await b.yaz(b.giden.at(-1), true, 'YANKI');
+        await b.yaz(b.giden[1], true, 'YANKI');
+        await b.yaz(b.giden[2], true, 'YANKI2');
         assert.equal(b.s.t.satis_adaylari[0].sessiz_bitis, null);
         assert.ok(!JSON.stringify(b.s.t).includes(JETON));
     } finally { b.kapat(); }
@@ -294,7 +304,8 @@ test('uçtan uca: Claude çökmüşken de e-posta teyit edilir, hesap açılır'
         await b.yaz('nisa@gmail.com');
         assert.equal(b.giden.at(-1), H.teyitMetni('nisa@gmail.com'));
         await b.yaz('evet');
-        assert.ok(b.giden.at(-1).includes(JETON));
+        assert.ok(b.giden.at(-2).includes(JETON));
+        assert.equal(b.giden.at(-1), H.IPHONE_METNI);
     } finally { b.kapat(); }
 });
 
@@ -310,6 +321,19 @@ test('uçtan uca: yeni bağlantı isteği; girilmiş hesapta giriş ekranına y�
         assert.equal(b.giden.at(-1), H.GIRMIS_METNI);
         assert.equal(b.s.cagri.createUser.length, 1);
         assert.equal(b.s.cagri.generateLink.length, 2);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: aynı numara başka e-postayla ikinci deneme açamaz', async () => {
+    const b = await botKur({ ...ACIK, model: [arac('aday_kaydet', { eposta: 'ikinci@gmail.com' }), arac('hesap_ac'), metin('E-posta adresinizi not ettim.'), arac('hesap_ac'), metin('Hesabınız için gereken her şey hazır.')] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ gecmis_json: GECMIS }));
+        await b.yaz('evet');
+        await b.yaz('bir de ikinci@gmail.com ile açın');
+        await b.yaz('evet açın lütfen onu da');
+        assert.deepEqual(b.s.cagri.createUser.map((x) => x.email), ['nisa@gmail.com']);
+        assert.ok(b.s.cagri.generateLink.every((x) => x.email === 'nisa@gmail.com'));
+        assert.match(b.bildirimler.find((x) => /ikinci@/.test(x.message)).message, /başka adresle açılmıştı/);
     } finally { b.kapat(); }
 });
 

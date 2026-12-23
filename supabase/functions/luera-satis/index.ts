@@ -15,7 +15,7 @@ import {
 } from '../_shared/satis/satis.ts';
 
 import {
-    DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, BAGLANTI_YERI, birlestir, DUZELT_METNI, ELLE_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
+    DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, baglantiVarMi, IPHONE_METNI, BAGLANTI_YERI, birlestir, DUZELT_METNI, ELLE_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
     HESAP_ARACI, HESAP_ARACI_SONUCU, hesapAc, hesapBildirimi, hesapSatiri, hesapVerilirMi, otomatikMetin, otomatikMi, teyitCevabi, teyitDurumu, teyitMetni,
     VARSAYILAN_GUNLUK_HESAP, yanCevap, yenilendiMetni,
 } from '../_shared/satis/hesap.ts';
@@ -100,7 +100,8 @@ async function gonder(admin: Admin, a: Ayarlar, telefon: string, asilMetin: stri
         const res = await fetch(`${a.evoUrl}/message/sendText/${a.instance}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', apikey: a.evoKey },
-            body: JSON.stringify({ number: gonderimAdresi(telefon), text: asilMetin }),
+            // Önizleme kapalı: Evolution tek kullanımlık giriş bağlantısını hiç açmasın.
+            body: JSON.stringify({ number: gonderimAdresi(telefon), text: asilMetin, ...(baglantiVarMi(asilMetin) ? { linkPreview: false } : {}) }),
             signal: AbortSignal.timeout(15_000),
         });
         const j = res.ok ? await res.json().catch(() => null) : null;
@@ -508,10 +509,11 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     if (otoHesap && hesapVerilirMi(aday) && teyitDurumu(aday) === 'bekliyor') {
         const v = teyitCevabi(gelen);
         if (v !== 'belirsiz') {
-            const metin = v === 'evet' ? await hesapAdimi(admin, aday) : DUZELT_METNI;
+            const { metin, ek } = v === 'evet' ? await hesapAdimi(admin, aday) : { metin: DUZELT_METNI, ek: null };
             if (v === 'hayir') await admin.from('satis_adaylari').update({ eposta_teyit: null }).eq('telefon', telefon);
             if (!(await gonder(admin, a, telefon, metin))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
-            await gecmisYaz(metin);
+            else if (ek) await gonder(admin, a, telefon, ek);
+            await gecmisYaz(ek ? `${metin}\n\n${ek}` : metin);
             await turKaydi({ cagri: 0 });
             return true;
         }
@@ -605,11 +607,13 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     }
     // Otomatik hesap: teyit sorusunu, bağlantıyı ve uyarıları kod yazar (model hata verse de).
     let teyitSoruldu: string | null = null;
+    let ekMesaj: string | null = null;
     if (otoHesap && hesapVerilirMi(aday)) {
         const r = await otomatikHesap(admin, aday, { gelen, cevap, oncekiEposta, hesapIstendi });
         aday = r.aday as typeof aday;
         cevap = r.cevap;
         teyitSoruldu = r.teyitSoruldu;
+        ekMesaj = r.ek ?? null;
     }
     if (cevap) {
         // Kimlik: ilk cevap tanıtımla başlar, sonra tekrar etmez; eski kimlik hiç gitmez.
@@ -620,7 +624,8 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         await devret(admin, aday, 'diger', `Bot cevap üretemedi (${error ?? 'boş'}). Son mesaj: ${gelen.slice(0, 200)}`);
     }
     if (!(await gonder(admin, a, telefon, cevap))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
-    await gecmisYaz(cevap, maliyet);
+    else if (ekMesaj) await gonder(admin, a, telefon, ekMesaj);
+    await gecmisYaz(ekMesaj ? `${cevap}\n\n${ekMesaj}` : cevap, maliyet);
     // Sorulan soruları konuşma durumunda tut.
     const sorulanlar = sorulanlariBirlestir(aday.sorulanlar, [cevap]);
     const durumYama: Record<string, unknown> = { sorulanlar };
@@ -638,21 +643,21 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
 
 // ── Deneme hesabını kendiliğinden açma (göç 154 · kurallar hesap.ts) ────────
 
-/** Hesabı açar / bağlantıyı yeniler, Furkan'a bildirir; kişiye gidecek metni döner. */
-async function hesapAdimi(admin: Admin, aday: Aday): Promise<string> {
+/** Hesabı açar / bağlantıyı yeniler, Furkan'a bildirir; kişiye gidecek metni (ve varsa ikinci mesajı) döner. */
+async function hesapAdimi(admin: Admin, aday: Aday): Promise<{ metin: string; ek: string | null }> {
     const sinir = Number(await getSecret(admin, 'SATIS_HESAP_GUNLUK')) || VARSAYILAN_GUNLUK_HESAP;
     const s = await hesapAc(admin, aday, sinir);
     await olay(admin, 'hesap', aday.telefon, s.tur === 'elle' ? `elle: ${s.sebep}` : s.tur);
     if (s.tur === 'acildi' || s.tur === 'elle') await bildir(admin, hesapBildirimi(aday, s));
-    if (s.tur === 'acildi') return acildiMetni(s.baglanti);
-    if (s.tur === 'yenilendi') return yenilendiMetni(s.baglanti);
-    if (s.tur === 'girmis') return GIRMIS_METNI;
-    return aday.hesap_user_id ? YEDEK_CEVAP : ELLE_METNI;
+    if (s.tur === 'acildi') return { metin: acildiMetni(s.baglanti), ek: IPHONE_METNI };
+    if (s.tur === 'yenilendi') return { metin: yenilendiMetni(s.baglanti), ek: null };
+    if (s.tur === 'girmis') return { metin: GIRMIS_METNI, ek: null };
+    return { metin: aday.hesap_user_id ? YEDEK_CEVAP : ELLE_METNI, ek: null };
 }
 
 async function otomatikHesap(admin: Admin, ilkAday: Aday, o: {
     gelen: string; cevap: string; oncekiEposta: string | null; hesapIstendi: boolean;
-}): Promise<{ aday: Aday; cevap: string; teyitSoruldu: string | null }> {
+}): Promise<{ aday: Aday; cevap: string; teyitSoruldu: string | null; ek?: string | null }> {
     let aday = ilkAday;
     const yazilan = epostaBul(o.gelen);
     // Kişi adresini yazdı ama model kaydetmedi (yalnız e-posta beklenirken).
@@ -670,11 +675,14 @@ async function otomatikHesap(admin: Admin, ilkAday: Aday, o: {
     if (durum === 'acik') {
         // Açılmış hesabın adresi değişmek isteniyor: Furkan'a bildirim gitti.
         if (degisti) return { aday, cevap: YEDEK_CEVAP, teyitSoruldu: null };
-        return { aday, cevap: istendi ? birlestir(yan, await hesapAdimi(admin, aday)) : temiz, teyitSoruldu: null };
+        if (!istendi) return { aday, cevap: temiz, teyitSoruldu: null };
+        const h = await hesapAdimi(admin, aday);
+        return { aday, cevap: birlestir(yan, h.metin), teyitSoruldu: null, ek: h.ek };
     }
     // Onayladı ya da aynı adresi yeniden yazdı → aç.
     if (durum === 'bekliyor' && !degisti && !itiraz && (istendi || yazilan === aday.eposta)) {
-        return { aday, cevap: birlestir(yan, await hesapAdimi(admin, aday)), teyitSoruldu: null };
+        const h = await hesapAdimi(admin, aday);
+        return { aday, cevap: birlestir(yan, h.metin), teyitSoruldu: null, ek: h.ek };
     }
     // Yeni (ya da henüz teyit edilmemiş) adres → "Adres doğru mu?"
     if (aday.eposta && (degisti || yazilan === aday.eposta || (istendi && durum === 'yok'))) {

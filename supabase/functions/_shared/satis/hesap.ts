@@ -35,10 +35,10 @@ export function otomatikMi(deger: string | null | undefined, telefon: string): b
 
 // ── Metinler ────────────────────────────────────────────────────────────────
 
-export const DENEME_CEVABI_OTO = DENEME_CEVABI.replace(
-    '✓ Hesabınızı Furkan Bey açar, giriş bilgileri buraya gelir',
-    '✓ Hesabınız hemen açılır, giriş bağlantınız buraya gelir',
-);
+// Furkan onayladı, 2026-12-23.
+export const DENEME_CEVABI_OTO = DENEME_CEVABI
+    .replace('✓ Hesabınızı Furkan Bey açar, giriş bilgileri buraya gelir', '✓ Hesabınız hemen açılır, giriş bağlantınız buraya gelir')
+    .replace('✓ Kurulumu birlikte yapıyorsunuz', '✓ Kurulum ve müşteri listenizin aktarımı bizden');
 export const teyitMetni = (eposta: string) =>
     `Teşekkürler. Hesabınızı bu adrese açıyoruz:\n\n*${eposta}*\n\nAdres doğru mu?`;
 export const hataliMetni = (eposta: string) =>
@@ -47,10 +47,11 @@ export const DUZELT_METNI = 'Tabii, doğru adresi yazar mısınız?';
 export const acildiMetni = (baglanti: string) => [
     'Hesabınız hazır, 7 günlük ücretsiz denemeniz başladı.',
     `*Giriş bağlantınız:*\n${baglanti}`,
-    '✓ Şifre gerekmez, dokunmanız yeterli\n✓ 24 saat geçerli ve tek kullanımlık, kimseyle paylaşmayın\n✓ Kurulum ekranı sizi adım adım götürür',
-    'Takılırsanız buraya yazın, Furkan Bey kurulumu telefonda sizinle birlikte yapar.',
-    `*iPhone uygulaması:*\n${APP_STORE_TR}\nUygulamada e-postanızı yazıp "Şifremi unuttum"a dokunun, gelen kodla şifrenizi belirleyin.`,
+    '24 saat geçerli, tek kullanımlık.',
+    'Takılırsanız buraya yazın, yardımcı oluruz.',
 ].join('\n\n');
+/** Hesap açılınca, bağlantıdan sonra AYRI mesaj olarak gider. */
+export const IPHONE_METNI = `*iPhone uygulaması:*\n${APP_STORE_TR}\n\nUygulamada e-postanızı yazıp "Şifremi unuttum"a dokunun, gelen kodla şifrenizi belirleyin.`;
 export const yenilendiMetni = (baglanti: string) =>
     `*Yeni giriş bağlantınız:*\n${baglanti}\n\n24 saat geçerli ve tek kullanımlık.`;
 export const GIRMIS_METNI = `Hesabınız açık, buradan girebilirsiniz:\n${UYGULAMA}/login\n\nŞifreniz yoksa e-postanızı yazıp "Şifremi unuttum"u seçin, gelen kodla şifrenizi belirleyin.`;
@@ -90,6 +91,8 @@ export function teyitCevabi(gelen: string): 'evet' | 'hayir' | 'belirsiz' {
 
 /** Kayıtlara giden yerine geçer; model de geçmişte yalnız bunu görür. */
 export const BAGLANTI_YERI = '[giriş bağlantısı]';
+/** Metinde giriş bağlantısı var mı (o mesaj önizlemesiz gönderilir). */
+export const baglantiVarMi = (metin: string) => baglantiGizle(metin) !== String(metin ?? '');
 export function baglantiGizle(metin: string): string {
     return String(metin ?? '').replace(/(?:https?:\/\/)?[^\s/]*\/baglanti\/?#\S+/gi, BAGLANTI_YERI);
 }
@@ -125,13 +128,20 @@ export const HESAP_ARACI_SONUCU = 'Sistem hesabı ve bağlantıyı bu mesajda ki
 /** Elle açılışı anlatan cümlelerin karşılığı. Soldaki metin bilgi.ts'te AYNEN durmalı (test denetler). */
 export const DEGISIMLER: [string, string][] = [
     ["Hesabı Furkan Bey kişinin e-posta adresiyle açar, uygulama linkini WhatsApp'tan gönderir, kurulumu birlikte yaparlar.",
-        'Kişi e-postasını yazıp adresi onaylayınca hesap hemen açılır, giriş bağlantısı bu konuşmaya gelir. Bağlantı telefonun tarayıcısında açılır, kurulum ekranı adım adım götürür; isterse Furkan Bey telefonda birlikte kurar.'],
+        'Kişi e-postasını yazıp adresi onaylayınca hesap hemen açılır, giriş bağlantısı bu konuşmaya gelir. Bağlantı telefonun tarayıcısında açılır, kurulum ekranı adım adım götürür; kurulumda ve müşteri listesinin aktarımında biz yardımcı oluruz. Listeyi bu sohbette isteme; kişi aktarım istediğinde furkana_ilet (sebep: diger) çağır ve "Aktarım için size buradan yazacağız." de.'],
     ['Hesabı ve kurulumu Furkan Bey yapar. Ürünümüz', 'Deneme hesabını sistem açar, kuruluma Furkan Bey yardım eder. Ürünümüz'],
     ['KARTSIZ DENEMEYE davet etmek. Hesabı ve kurulumu Furkan Bey yapar.', 'KARTSIZ DENEMEYE davet etmek. Deneme hesabını sistem açar, kuruluma Furkan Bey yardım eder.'],
     ['Hesabınızı ve kurulumu Furkan Bey bizzat yapıyor.', 'Kurulumda Furkan Bey size bizzat yardımcı oluyor.'],
     ['("hesabınızı açacağım" değil, "Furkan Bey hesabınızı açacak")', '("sizi arayacağım" değil, "Furkan Bey sizi arayacak")'],
     ['(Bağlantı YOK; deneme hesabını Furkan Bey açar.)', '(Bağlantı YOK; giriş bağlantısını sistem gönderir.)'],
     [DENEME_CEVABI, DENEME_CEVABI_OTO],
+    // Bot telefon görüşmesi önermez; yalnız kişi isterse (2026-12-23).
+    ['Görüşmeyi sen önermezsin.', 'Görüşmeyi ve telefonla aramayı sen ÖNERMEZSİN; "telefonda birlikte kuralım", "sizi arayalım" gibi cümle kurma.'],
+    ['- Kurulum: Furkan Bey telefonda birlikte yapar, yaklaşık 10 dakika. Hesap açılır, hizmetler', '- Kurulum: biz yardımcı oluruz, yaklaşık 10 dakika. Hizmetler'],
+    ['siz uğraşmıyorsunuz, Furkan Bey telefonda 10 dakikada birlikte kuruyor.', 'siz uğraşmıyorsunuz, kurulum ve müşteri listenizin aktarımı bizden.'],
+    ['(Furkan Bey telefonda birlikte kurar)', '(müşteri listesinin aktarımı da bizden)'],
+    ['randevu sınırı yok, kurulumu Furkan Bey telefonda birlikte yapıyor. Rakip', 'randevu sınırı yok, kurulum ve müşteri listesinin aktarımı bizden. Rakip'],
+    ['kurulumu da Furkan Bey telefonda sizinle birlikte yapar.', 'kurulum ve müşteri listenizin aktarımı da bizden.'],
     [`ve kişiye aynen şunu yaz: "Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}" Ardından ayrı paragrafta: "${IPHONE_CEVABI}" Hesabın ne zaman açılacağına dair saat ya da dakika SÖYLEME. Salonun adı henüz bilinmiyorsa ve daha önce SORMADIYSAN en sona tek soru olarak sor; sorduysan sorma. E-posta ve salon adı alındıktan sonra yeni soru sorma.`,
         '. Adresi teyit eden mesajı SİSTEM yazar: kişi aynı mesajda bir şey sorduysa yalnız onu cevapla, sormadıysa tek cümle yaz: "E-posta adresinizi not ettim." Teyit beklenirken kişi adresin doğru olduğunu söylerse hesap_ac çağır; düzeltirse yeni adresi aday_kaydet ile yaz. Hesap açıldıktan sonra bağlantı çalışmıyorsa ya da kişi yenisini isterse yine hesap_ac çağır. Giriş bağlantısını sen YAZMA, uydurma. E-posta alındıktan sonra yeni soru sorma.'],
 ];
