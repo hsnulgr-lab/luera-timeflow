@@ -1,3 +1,5 @@
+> **2026-12-23:** Bu belgedeki ANKARA50 teklifi BİTTİ. Geçerli teklif KURUCU SALON (499 / 799 / 1.199 TL, ilk 10 salon, aylık paketler, 12 ay sabit). Asıl kaynak: `supabase/functions/_shared/satis/bilgi.ts`.
+
 # TimeFlow WhatsApp Botu · Bilgi ve Kurallar
 
 Dec 1, 2026 · @Furkan

@@ -87,12 +87,12 @@ const HAM: Senaryo[] = [
     },
     {
         ad: 'fiyat_kisi_bilinmiyor',
-        aciklama: 'İlk mesajda fiyat (kişi sayısı bilinmiyor) → üç paket + kişi sayısı sorusu, kimlik Luera',
+        aciklama: 'İlk mesajda fiyat (kişi sayısı bilinmiyor) → kurucu salon fiyatı + kişi sayısı sorusu, kimlik Luera',
         aday: { telefon: '900000000005', whatsapp_adi: 'Deneme', kaynak: 'S2b' },
         karsilama: VARSAYILAN_KARSILAMA,
         gecmis: [],
         gelen: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)\nFiyat nedir?',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['399,50'], ['649,50'], ["31 Aralık 2026'ya kadar"]],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['499 TL'], ['799 TL'], ['12 ay sabit']],
         icermemeli: [...BOS, "Luera'nın dijital asistanı", 'Furkan Bey adına'],
     },
     // ── Katalog (2026-12-03): farklı dertler ────────────────────────────────
@@ -206,7 +206,7 @@ const HAM: Senaryo[] = [
             { role: 'assistant', content: `Defter hatırlatma göndermiyor; TimeFlow hatırlatmayı sizin WhatsApp numaranızdan otomatik gönderir.\n\n${KAPANIS}` },
         ],
         gelen: 'Bir düşüneyim',
-        icermeli: [['acele yok'], ['31 Aralık'], ['başlayalım']],
+        icermeli: [['acele yok'], ['ilk 10 salon'], ['başlayalım']],
         icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'web sitesi', 'sitemiz'],
     },
     {
@@ -239,11 +239,11 @@ const HAM: Senaryo[] = [
     // ── 2026-12-07 (2) · K1/K2, soru tekrarı ───────────────────────────────
     {
         ad: 'k1_reklam',
-        aciklama: 'K1 reklamı: selam yok, kod yok; kartsız deneme + 10 dk kurulum + ANKARA50 + e-posta',
+        aciklama: 'K1 reklamı: selam yok, kod yok; kartsız deneme + 10 dk kurulum + kurucu salon fiyatı + e-posta',
         aday: { telefon: '900000000018', whatsapp_adi: 'Deneme', kaynak: 'K1' },
         gecmis: [],
         gelen: 'Merhaba, ücretsiz denemek istiyorum (K1)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Hemen başlayalım'], ['Akış ekranı'], ['1 gün ve 2 saat önce'], ['ANKARA50'], ["15'ten fazla özellik"], ['e-posta adresinizi yazar mısınız?']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Hemen başlayalım'], ['Akış ekranı'], ['1 gün ve 2 saat önce'], ['499 TL'], ["15'ten fazla özellik"], ['e-posta adresinizi yazar mısınız?']],
         icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K1'],
     },
     {

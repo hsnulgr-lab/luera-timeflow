@@ -128,7 +128,7 @@ export const HESAP_ARACI_SONUCU = 'Sistem hesabı ve bağlantıyı bu mesajda ki
 /** Elle açılışı anlatan cümlelerin karşılığı. Soldaki metin bilgi.ts'te AYNEN durmalı (test denetler). */
 export const DEGISIMLER: [string, string][] = [
     ["Hesabı Furkan Bey kişinin e-posta adresiyle açar, uygulama linkini WhatsApp'tan gönderir, kurulumu birlikte yaparlar.",
-        'Kişi e-postasını yazıp adresi onaylayınca hesap hemen açılır, giriş bağlantısı bu konuşmaya gelir. Bağlantı telefonun tarayıcısında açılır, kurulum ekranı adım adım götürür; kurulumda ve müşteri listesinin aktarımında biz yardımcı oluruz. Listeyi bu sohbette isteme; kişi aktarım istediğinde furkana_ilet (sebep: diger) çağır ve "Aktarım için size buradan yazacağız." de.'],
+        'Kişi e-postasını yazıp adresi onaylayınca hesap hemen açılır, giriş bağlantısı bu konuşmaya gelir. Bağlantı telefonun tarayıcısında açılır, kurulum ekranı adım adım götürür; kurulumda ve müşteri listesinin aktarımında biz yardımcı oluruz. Aktarım sorulursa "Defterdeki müşterilerim ne olacak" cevabını ver.'],
     ['Hesabı ve kurulumu Furkan Bey yapar. Ürünümüz', 'Deneme hesabını sistem açar, kuruluma Furkan Bey yardım eder. Ürünümüz'],
     ['KARTSIZ DENEMEYE davet etmek. Hesabı ve kurulumu Furkan Bey yapar.', 'KARTSIZ DENEMEYE davet etmek. Deneme hesabını sistem açar, kuruluma Furkan Bey yardım eder.'],
     ['Hesabınızı ve kurulumu Furkan Bey bizzat yapıyor.', 'Kurulumda Furkan Bey size bizzat yardımcı oluyor.'],

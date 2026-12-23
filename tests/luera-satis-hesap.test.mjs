@@ -211,7 +211,7 @@ async function botKur(o = {}) {
     globalThis.Deno = { env: { get: () => 'x' }, serve: (f) => { isleyici = f; } };
     globalThis.EdgeRuntime = { waitUntil: (p) => isler.push(p) };
     globalThis.setTimeout = (f, _ms, ...r) => eski.zaman(f, 0, ...r);
-    console.error = () => {};
+    console.error = process.env.HATA ? eski.hata : () => {};
     globalThis.fetch = async (url, i) => {
         const g = i?.body ? JSON.parse(i.body) : {};
         if (String(url).includes('/message/sendText/')) { giden.push(g.text); govdeler.push(g); return Response.json({ key: { id: `OUT${giden.length}` } }); }
@@ -363,4 +363,52 @@ test('uçtan uca: anahtar kapalıyken ya da başka numarada bot bugünkü gibi',
             assert.equal(b.s.cagri.createUser.length, 0);
         } finally { b.kapat(); }
     }
+});
+
+// ── 2026-12-23 · Furkan'ın telefon denemesi, düzeltmelerle ──────────────────
+test('uçtan uca: K4 ve K3A hazır mesajı → sabit cevap, model yok, Furkan\'a iletme yok, kod adayda', async () => {
+    const { ILK_CEVAPLAR } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    for (const [yazi, kod] of [['Merhaba, kurucu salon fiyatı için yazıyorum. (Kod K4)', 'K4'], ['Merhaba, hatırlatma için yazıyorum. (Kod: K3A)', 'K3A']]) {
+        const b = await botKur({ ...ACIK });
+        try {
+            await b.yaz(yazi);
+            assert.deepEqual(b.giden, [ILK_CEVAPLAR[kod]]);
+            assert.equal(b.model.length, 0);
+            const a = b.s.t.satis_adaylari[0];
+            assert.equal(a.kaynak, kod);
+            assert.ok(!a.devir_sebebi);
+            assert.ok(!b.bildirimler.some((x) => /iletildi|Cevaplayamadığı/.test(x.title)));
+            assert.deepEqual(a.sorulanlar, [kod === 'K4' ? 'ekip' : 'hatirlatma']);
+        } finally { b.kapat(); }
+    }
+});
+
+test('uçtan uca: araçla birlikte yazılan cevap baştan yazılırsa tek gider; eski teklif bir kez yeniden yazdırılır', async () => {
+    const { DEFTER_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    const ilet = arac('furkana_ilet', { sebep: 'diger', ozet: 'defter' });
+    ilet.content.unshift({ type: 'text', text: DEFTER_CEVABI });
+    const b = await botKur({ ...ACIK, model: [ilet, metin(DEFTER_CEVABI.replace('biz gireriz', 'biz giriyoruz').replace('kullanın', 'kullanabilirsiniz')),
+        metin('*Ekip paketi*\n~1.299 TL~ → *649,50 TL*/ay (ilk 2 ay, ANKARA50)'), metin('Size *Ekip* paketi uygun: ayda *799 TL*, 12 ay sabit.')] });
+    try {
+        await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'yeni', gecmis_json: GECMIS });
+        await b.yaz('Defterdeki müşterilerim ne olacak');
+        assert.equal(b.giden[0], DEFTER_CEVABI);
+        assert.match(JSON.stringify(b.model[1].messages), /TEKRAR ETME/);
+        await b.yaz('Üç kişiyiz');
+        assert.equal(b.giden[1], 'Size *Ekip* paketi uygun: ayda *799 TL*, 12 ay sabit.');
+        assert.equal(b.model.length, 4);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: istenen defter fotoğrafı → modelsiz teşekkür, Furkan\'a bir kez bildirim', async () => {
+    const { DEFTER_ALINDI, DEFTER_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    const b = await botKur({ ...ACIK });
+    try {
+        await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'deneme', devir_bildirildi_at: new Date().toISOString(), gecmis_json: JSON.stringify([{ role: 'user', content: 'defter' }, { role: 'assistant', content: DEFTER_CEVABI }]) });
+        await b.yaz('[görsel]'); await b.yaz('[görsel]');
+        assert.deepEqual(b.giden, [DEFTER_ALINDI, DEFTER_ALINDI]);
+        assert.equal(b.model.length, 0);
+        assert.equal(b.bildirimler.filter((x) => /^Defter fotoğrafı geldi/.test(x.title)).length, 1);
+        assert.equal(b.s.t.satis_adaylari[0].durum, 'deneme');
+    } finally { b.kapat(); }
 });

@@ -1,7 +1,7 @@
 // Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
 // tests/luera-satis.test.mjs doğrudan import eder.
 
-import { APP_STORE_TR, EPOSTA_CEVABI, ILK_CEVAPLAR, IPHONE_CEVABI, MUSTERI_CEVABI } from './bilgi.ts';
+import { APP_STORE_TR, EPOSTA_CEVABI, FIYAT_CEVABI, ILK_CEVAPLAR, IPHONE_CEVABI, MUSTERI_CEVABI } from './bilgi.ts';
 
 export interface Aday {
     telefon: string;
@@ -99,7 +99,7 @@ export function notEkle(eski: string | null | undefined, yeni: string): string {
 export function eksikAlanlar(a: Aday): string[] {
     const eksik: string[] = [];
     const sorulan = new Set(a.sorulanlar ?? []);
-    if (!a.sehir && !sorulan.has('sehir')) eksik.push('sehir');
+    // Semt sorulmaz (karar 2026-12-23); kişi söylerse yine kaydedilir.
     if (!a.ekip && !sorulan.has('ekip')) eksik.push('ekip');
     if (!a.sektor && !sorulan.has('sektor')) eksik.push('sektor');
     if (!a.salon_adi && !sorulan.has('salon_adi')) eksik.push('salon_adi');
@@ -115,6 +115,13 @@ export function bildirimeHazir(a: Aday): boolean {
     return Boolean(a.aranma_zamani) && !KAPALI.has(String(a.durum ?? ''));
 }
 
+/** "k3" + "a" → "K3A" (K3 ailesi büyük harfli yazılır), "v1" + "A" → "V1a". */
+function kodYaz(harf: string, sayi: string, ek?: string): string {
+    const kok = `${harf.toUpperCase()}${sayi}`;
+    const e = (ek ?? '').replace(/\s+/g, '');
+    return kok === 'K3' ? `${kok}${e.toUpperCase()}` : `${kok}${e.toLowerCase()}`;
+}
+
 /**
  * Reklamın ön mesajı: "(Kod: S2b)" → "S2b", "Kod: S2+" → "S2+",
  * "kod:A1 v2" → "A1v2". Harf kısmı büyük, ek küçük harf.
@@ -124,9 +131,9 @@ export function kaynakKodu(metin: string): string | null {
     if (!m) {
         // 2026-12-07+ reklamları: ön mesajın sonunda yalnız "(K1)", "(V2)", "(V1a)".
         const k = /\(\s*([A-Z]{1,2})\s*(\d{1,2})\s*([a-z])?\s*\)/i.exec(String(metin ?? ''));
-        return k ? `${k[1].toUpperCase()}${k[2]}${(k[3] ?? '').toLowerCase()}` : null;
+        return k ? kodYaz(k[1], k[2], k[3]) : null;
     }
-    return `${m[1].toUpperCase()}${m[2]}${(m[3] ?? '').replace(/\s+/g, '').toLowerCase()}`;
+    return kodYaz(m[1], m[2], m[3]);
 }
 
 /**
@@ -528,6 +535,7 @@ const SEBEP: Record<string, string> = {
     demo_istiyor: 'Asistanı görmek istiyor',
     android_bekliyor: 'Android bekliyor',
     baska_sektor: 'Salon dışı işletme',
+    defter_fotografi: 'Defter fotoğrafı geldi, müşterileri siz gireceksiniz',
     is_birligi: 'İş birliği teklifi',
     sikayet: 'Şikâyet',
     diger: 'Size iletildi',
@@ -622,6 +630,9 @@ export function istanbulSaati(d = new Date()): string {
  */
 export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Kişiye cevabını bu araçtan ÖNCE yazdıysan TEKRAR ETME: yalnız eksikse tek bir soru ekle, eksik değilse hiçbir şey yazma. Henüz yazmadıysan şimdi yaz: derdine özel çözüm (katalog) + tek adım. "Kaydettim", "kaydı güncelledim", "mesajınızı aldım", "Not:" gibi ifadeler YAZMA.';
 
+/** furkana_ilet sonrası (2026-12-23: bu not yokken model cevabını baştan yazıyordu). */
+export const ILETILDI_NOTU = 'İletildi (kişi bunu görmez). Kişiye cevabını bu araçtan ÖNCE yazdıysan TEKRAR ETME, hiçbir şey yazma. Henüz yazmadıysan şimdi yaz.';
+
 /**
  * Bir turdaki metin parçalarını birleştirir: model asıl cevabı araç
  * çağrısıyla aynı adımda yazıp, araçtan sonra yalnız kısa bir ek yazabiliyor;
@@ -647,9 +658,72 @@ export function turMetni(parcalar: string[]): string {
             if (temiz[temiz.length - 1].trim().endsWith('?') && !t.includes('?')) continue;
         }
         if (temiz.some((x) => x === t || x.includes(t))) continue;
-        temiz.push(t);
+        const yeni = tekrarParagraflariAt(temiz.join('\n\n'), t);
+        if (yeni) temiz.push(yeni);
     }
     return temiz.join('\n\n');
+}
+
+/** Karşılaştırma için kelime kökleri (ilk 5 harf; "kullanır" ≈ "kullanırsınız"). */
+function kokler(metin: string): Set<string> {
+    return new Set((metin.toLocaleLowerCase('tr-TR').match(/[\p{L}\d]{3,}/gu) ?? []).map((w) => w.slice(0, 5)));
+}
+function benzerlik(a: string, b: string): number {
+    const x = kokler(a); const y = kokler(b);
+    const kucuk = Math.min(x.size, y.size);
+    return kucuk < 4 ? 0 : [...x].filter((w) => y.has(w)).length / kucuk;
+}
+
+/**
+ * Model cevabını araçtan sonra başka kelimelerle BAŞTAN yazabiliyor (2026-12-23,
+ * defter cevabı aynı mesajda iki kez gitti). Bütünü öncekine benziyorsa ondan
+ * yalnız yeni soru kalır; değilse yalnız tekrar eden paragrafları atılır.
+ */
+function tekrarParagraflariAt(onceki: string, yeni: string): string {
+    const eski = onceki.split(/\n{2,}/);
+    const bastan = benzerlik(onceki, yeni) >= 0.6;
+    return yeni.split(/\n{2,}/)
+        .filter((p) => !eski.some((e) => e.trim() === p.trim() || benzerlik(e, p) >= 0.6))
+        .filter((p) => !bastan || (p.includes('?') && !onceki.trim().endsWith('?')))
+        .join('\n\n').trim();
+}
+
+// ── Teklif (2026-12-23) ──────────────────────────────────────────────────────
+/** Bitmiş ANKARA50 teklifi ya da üstü çizili fiyat cevaba sızdı mı (eski konuşmaların geçmişinde duruyor). */
+export function eskiTeklifMi(cevap: string, gelen = ''): boolean {
+    if (/~[^~\n]*\d[^~\n]*~/.test(cevap)) return true;
+    if (/ankara\s*50|%\s*50|yar[ıi] fiyat|indirim|kupon/i.test(gelen)) return false;
+    return /ankara\s*50|%\s*50|yar[ıi] fiyat|ankara indirimi|\b(?:399|649|999),50/i.test(cevap);
+}
+export const ESKI_TEKLIF_NOTU = '[Sistem notu, kişi görmez] Cevabında bitmiş teklif (ANKARA50, %50, yarı fiyat) ya da üstü çizili fiyat vardı. Geçerli tek teklif KURUCU SALON. Kişinin son mesajına cevabını bu teklifle, kısa olarak yeniden yaz.';
+/** Yeniden yazdırma da sızdırırsa: o satırlar atılır; geriye bir şey kalmazsa fiyat cevabı. */
+export function eskiTeklifiAt(cevap: string, gelen = ''): string {
+    if (!eskiTeklifMi(cevap, gelen)) return cevap;
+    const kalan = cevap.split('\n').filter((x) => !eskiTeklifMi(x, gelen)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return kalan || FIYAT_CEVABI;
+}
+
+const SADE_KELIME = /^(merhaba(lar)?|selam(lar)?|iyi|günler|akşamlar|kolay|gelsin|bilgi|bilgisi|hakkında|alabilir|alabilirmiyim|öğrenebilir|miyim|almak|öğrenmek|istiyorum|istiyordum|için|yazıyorum|acaba|lütfen|peki|ne|kadar|nedir|kaç|para|tl|aylık|aylığı|ayda|paket(ler|leri|leriniz)?|program(ı|ın|ınız|ınızın)?|timeflow|kurucu|salon|teklif(i|iniz)?|hatırlatma|fiyat\p{L}*|ücret(i|ler|leri|iniz|leriniz)?)$/u;
+
+/**
+ * Reklamın hazır ilk mesajı ya da yalın fiyat sorusu: cevap sabittir, modele
+ * gitmez (aynen gider, Furkan'a iletilmez). Kişi başka bir şey de yazdıysa null.
+ */
+export function hazirIlkCevap(gelen: string, kaynak: string | null | undefined): string | null {
+    const kok = kodKoku(kaynak);
+    if (kok && !/^K(4|3[ABC])$/.test(kok)) return null;
+    const kelime = String(gelen ?? '').replace(/\(?\s*kod\s*[:：]?\s*k\s*\d\s*[a-z]?(-ig)?\s*\)?|\(\s*k\s*\d\s*[a-z]?\s*\)/gi, ' ')
+        .toLocaleLowerCase('tr-TR').match(/[\p{L}\d]+/gu) ?? [];
+    if (!kelime.every((w) => SADE_KELIME.test(w))) return null;
+    if (kelime.some((w) => /^(fiyat|ücret)/.test(w)) || /\b(ne kadar|kaç (para|tl))/.test(kelime.join(' '))) return FIYAT_CEVABI;
+    return kok ? ILK_CEVAPLAR[kok as keyof typeof ILK_CEVAPLAR] : null;
+}
+
+/** Defter fotoğrafı istenmiş ve gelen yalnız görsel mi. */
+export function defterFotografiMi(gelen: string, gecmis: Tur[]): boolean {
+    const satir = String(gelen ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+    return satir.length > 0 && satir.every((x) => x === '[görsel]')
+        && gecmis.some((t) => t.role === 'assistant' && t.content.includes('Defter sayfalarının fotoğrafını buradan'));
 }
 
 /** İçi boş / iç işi sızdıran cevap: gönderilmeden bir kez yeniden yazdırılır. */
@@ -861,6 +935,7 @@ const SORU_KALIPLARI: [string, RegExp][] = [
     ['ekip', /kaç kişi/],
     ['sektor', /hangi hizmet|hizmetler var|hangi alanda|ne iş yap/],
     ['kullandigi', /nasıl tutuyorsunuz|nerede tutuyorsunuz|defter, telefon|hangi program|hatırlatmaları kim/],
+    ['hatirlatma', /hatırlatmaları kim|hatırlatmayı şu an|tek tek mi ar[ıi]yorsunuz/],
     ['dert', /ne yoruyor|en büyük dert|en çok zorlan|en çok ne/],
     ['salon_sahibi', /sahibi (?:ya da yöneticisi )?siz misiniz|yöneticisi siz misiniz|kendi salonunuz için mi/],
     ['eposta', /e-?posta/],
@@ -875,7 +950,7 @@ const SORU_KORUNAN = new Set(['eposta', 'gorusme', 'numara']);
 
 export const SORU_ADI: Record<string, string> = {
     salon_adi: 'salon adı', sehir: 'semt', ekip: 'kişi sayısı', sektor: 'hizmetler',
-    kullandigi: 'randevuyu nasıl tuttuğu', dert: 'en büyük dert', salon_sahibi: 'salon sahibi mi',
+    kullandigi: 'randevuyu nasıl tuttuğu', hatirlatma: 'hatırlatmayı nasıl yaptığı', dert: 'en büyük dert', salon_sahibi: 'salon sahibi mi',
     eposta: 'e-posta', gorusme: 'görüşme saati', numara: 'aranacak numara',
     bilgisayar: 'salonda bilgisayar var mı', android_haber: 'Android hazır olunca haber verelim mi',
 };
@@ -921,7 +996,7 @@ export function soruTekrariniAt(cevap: string, sorulanlar: string[] | null | und
 
 // ── Reklam kodları K1 / K2 (karar 2026-12-07) ───────────────────────────────
 /** İlk cevabı "Reklam kodları" bölümünde tanımlı reklamlar (2026-12-10: V2, V1a, V1c eklendi). */
-export const K_KODLARI = new Set(['K1', 'K2', 'V2', 'V1a', 'V1c']);
+export const K_KODLARI = new Set(['K1', 'K2', 'K3A', 'K3B', 'K3C', 'K4', 'V2', 'V1a', 'V1c']);
 
 /** Kodun kökü: "A1v2" → "A1" (sürüm eki atılır); "V2" kendisi kalır. */
 export function kodKoku(kaynak: string | null | undefined): string {
@@ -931,8 +1006,8 @@ export function kodKoku(kaynak: string | null | undefined): string {
 /** Reklamdan gelen ilk cevapta kodun kendisi yazılmaz (selam kimlikDuzelt'te başa konur). */
 export function reklamKoduAt(cevap: string): string {
     const temiz = String(cevap ?? '')
-        .replace(/\s*\(\s*(?:K\s*\d|V\s*\d\s*[a-z]?)\s*\)/gi, '')
-        .replace(/\b(?:K[12]|V1[ac]|V2)\b\s*(?:reklam[a-zçğıöşü]*\s*)?/g, '')
+        .replace(/\s*\(\s*(?:(?:Kod\s*:?\s*)?[KV]\s*\d\s*[a-z]?)\s*\)/gi, '')
+        .replace(/\b(?:K[124]|K3[ABC]?|V1[ac]|V2)\b\s*(?:reklam[a-zçğıöşü]*\s*)?/g, '')
         .replace(/^\s*merhaba\s*[👋!,.]*\s*/iu, '')
         .replace(/[ \t]{2,}/g, ' ')
         .trim();

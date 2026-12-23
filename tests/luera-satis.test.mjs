@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PLANS, TRIAL_DAYS } from '../src/lib/plans.ts';
 import { APP_STORE_URL } from '../src/lib/uygulamaBaglantisi.ts';
-import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KUPON, KURALLAR, satinAlLinki } from '../supabase/functions/_shared/satis/bilgi.ts';
+import { APP_STORE, ARACLAR, BILGI, FIYATLAR, GORUSME_SAATLERI, KURALLAR } from '../supabase/functions/_shared/satis/bilgi.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     karsilamaMetni, ekipYaz, gorusmeAni, metaKarsilamasiMi, hatirlatmaBildirimi, saatDegistiBildirimi, kaynakKodu, notEkle, otomatikKarsilamaMi, telefonYaz, VARSAYILAN_KARSILAMA,
@@ -22,17 +22,18 @@ test('fiyatlar plans.ts ile aynı', () => {
         assert.equal(f.ad, p.name);
         assert.equal(f.aylik, p.monthly);
         assert.equal(f.yillik, p.yearlyTotal);
-        assert.equal(f.indirimli, (p.monthly / 2).toFixed(2).replace('.', ','));
     }
     assert.equal(TRIAL_DAYS, 7);
     assert.match(BILGI, /7 gün ücretsiz/);
     assert.equal(APP_STORE, APP_STORE_URL);
 });
 
-test('bağlantılar: aylıkta kupon var, yıllıkta yok', () => {
-    assert.equal(satinAlLinki('pro'), `https://timeflow.lueratech.com/satin-al?plan=pro&cycle=monthly&kod=${KUPON}`);
-    assert.equal(satinAlLinki('pro', true), 'https://timeflow.lueratech.com/satin-al?plan=pro&cycle=yearly');
-    for (const id of ['baslangic', 'pro', 'isletme']) assert.ok(BILGI.includes(satinAlLinki(id)), id);
+test('teklif: kurucu salon fiyatları, satın alma bağlantısı yok', () => {
+    assert.deepEqual(Object.values(FIYATLAR).map((f) => f.kurucu), [499, 799, 1199]);
+    assert.match(BILGI, /Yalnız ilk 10 salona, yalnız AYLIK paketlerde, fiyat 12 ay sabit/);
+    assert.match(BILGI, /İlk ay memnun kalmazsa iade/);
+    // Kurucu fiyatın ödeme bağlantısı hazır olana dek bot normal fiyatlı bağlantı göndermez.
+    assert.doesNotMatch(BILGI + KURALLAR, /satin-al\?/);
 });
 
 test('olmayanlar ayrı listede, var olanlar listesinde geçmiyor', () => {
@@ -51,11 +52,10 @@ test('kurallar: tek soru, tekrar yok, Furkan Bey, görüşme önce', () => {
     assert.doesNotMatch(KURALLAR, /Furkan(?! Bey)(?! Ülger)[ '’,.]/);
     assert.match(KURALLAR, /GÖRÜŞME İSTEYEN/);
     assert.match(KURALLAR, /Görüşmeyi sen önermezsin/);
-    assert.match(KURALLAR, /Satın alma bağlantısını yalnız kişi ödeme yapmak istediğini söylerse gönder; kendiliğinden, istenmeden gönderme/);
+    assert.match(KURALLAR, /Satın alma bağlantısı GÖNDERME; ödeme yapmak isteyene bağlantıyı Furkan Bey gönderir/);
     assert.ok(KURALLAR.includes(GORUSME_SAATLERI));
     assert.equal(GORUSME_SAATLERI, 'her gün 10:00–22:00');
     assert.match(KURALLAR, /başına "ben" koyma/);
-    assert.match(KURALLAR, /aylık paketlerde · 31 Aralık 2026'ya kadar/);
     assert.doesNotMatch(BILGI + KURALLAR, /2026'a /);
     assert.deepEqual(ARACLAR.map((a) => a.name), ['aday_kaydet', 'furkana_ilet']);
 });
@@ -85,7 +85,7 @@ test('adayYamasi: yalnız izinli alanlar, boşlar düşer', () => {
 
 test('eksikAlanlar + bildirimler', () => {
     const a = { telefon: '905321234567', whatsapp_adi: 'Ayşe', salon_adi: 'Lila', sektor: 'nail bar', kaynak: 'S2b' };
-    assert.deepEqual(eksikAlanlar(a), ['sehir', 'ekip']);
+    assert.deepEqual(eksikAlanlar(a), ['ekip']);
     assert.equal(bildirimeHazir(a), false);
     const tam = { ...a, aranma_zamani: 'yarın 14:00', dert: 'gelmeyen müşteri' };
     assert.equal(bildirimeHazir(tam), true);
@@ -116,7 +116,7 @@ test('bilinenlerMetni eksikleri ve kaynağı söyler', () => {
     const m = bilinenlerMetni({ telefon: '9055', whatsapp_adi: 'Ayşe', kaynak: 'A1', sektor: 'kuaför' }, 'Salı 14:00');
     assert.match(m, /Geldiği reklam: A1/);
     assert.match(m, /- sektor: kuaför/);
-    assert.match(m, /Uygun anda öğrenilecek: sehir, ekip, salon_adi(\n|$)/);
+    assert.match(m, /Uygun anda öğrenilecek: ekip, salon_adi(\n|$)/);
     assert.doesNotMatch(m, /karşılama/);
     assert.match(bilinenlerMetni({ telefon: '1' }, 'x'), /Reklam kodu yok/);
     assert.doesNotMatch(bilinenlerMetni({ telefon: '1', durum: 'kayip' }, 'x'), /öğrenilecek/);
@@ -165,20 +165,14 @@ test('karşılama: hatta düşen metin, yoksa reklam kodu varsa şablon', () => 
     assert.equal(otomatikKarsilamaMi(VARSAYILAN_KARSILAMA), true);
 });
 
-test('teklif biçimi: kalın paket, üstü çizili eski fiyat, doğru rakamlar', () => {
-    assert.ok(KURALLAR.includes('• *Ekip:* ~1.299 TL~ → *649,50 TL*/ay'));
-    assert.ok(KURALLAR.includes('• *Tek kişilik:* ~799 TL~ → *399,50 TL*/ay'));
-    assert.ok(KURALLAR.includes('• *İşletme:* ~1.999 TL~ → *999,50 TL*/ay'));
-    assert.match(KURALLAR, /31 Aralık 2026'ya kadar; 3\. aydan/);
-});
-
-test('tek paket kartı: cümle içine gömülmez, rakamlar doğru', () => {
-    assert.match(KURALLAR, /CÜMLE İÇİNE GÖMME/);
-    assert.ok(KURALLAR.includes('*Ekip paketi*\n~1.299 TL~ → *649,50 TL*/ay (ilk 2 ay, ANKARA50)'));
-    assert.ok(KURALLAR.includes('*Tek kişilik paket* — ~799 TL~ → *399,50 TL*/ay'));
-    assert.ok(KURALLAR.includes('*İşletme paketi* — ~1.999 TL~ → *999,50 TL*/ay'));
-    assert.ok(KURALLAR.includes("_Aylık paketlerde, yeni müşterilere, 31 Aralık 2026'ya kadar. Dilediğiniz an paket değiştirebilirsiniz._"));
-    assert.doesNotMatch(KURALLAR + BILGI, /Kesin kararı/);
+test('eski teklif talimatta yok: ANKARA50 yalnız "sorarsa" kuralında, üstü çizili fiyat hiç yok', () => {
+    const tum = KURALLAR + BILGI;
+    assert.doesNotMatch(tum, /~[^~\n]*TL~|399,50|649,50|999,50|İlk 2 ay %50 indirim/);
+    for (const satir of tum.split('\n').filter((x) => /ANKARA50|%50|yarı fiyat/.test(x))) assert.match(satir, /ESKİ TEKLİF|deme \(tek istisna/);
+    assert.match(KURALLAR, /EN ÇOK 5 SATIR, tek fayda, özellik listesi/);
+    assert.match(KURALLAR, /Semt SORMA/);
+    assert.match(KURALLAR, /"kurucu salon" soruları için furkana_ilet ÇAĞIRMA/);
+    assert.doesNotMatch(tum, /Kesin kararı/);
 });
 
 test('uygulama bölümü: müdür, personel kumandası, tek kişilik, mahremiyet', () => {
@@ -187,7 +181,7 @@ test('uygulama bölümü: müdür, personel kumandası, tek kişilik, mahremiyet
         assert.ok(app.includes(k), k);
     }
     assert.match(KURALLAR, /Personel cironuzu ve başkasının müşterisinin numarasını göremez/);
-    assert.match(KURALLAR, /Personele kendi uygulaması: işlemi başlatır, bitirir, adisyonu kasaya gönderir/);
+    assert.match(KURALLAR, /her personelin kendi uygulaması var: kendi gününü görür/);
     assert.doesNotMatch(KURALLAR, /Her personel kendi randevusunu telefonundan görür/);
 });
 
@@ -374,7 +368,7 @@ test('deneme senaryoları: Işıl\'ın gerçek cevabı kalır, istenen cevap ge�
     assert.equal(denetle(den, 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.').gecti, true);
     assert.equal(denetle(den, 'Harika! Buradan başlayabilirsiniz: https://timeflow.lueratech.com/satin-al').gecti, false);
     const dus = SENARYOLAR.find((s) => s.ad === 'dusuneyim');
-    assert.equal(denetle(dus, "Tabii, acele yok. Deneme kartsız olduğu için kullanırken de düşünebilirsiniz. Ankara indirimi 31 Aralık'a kadar geçerli. Hazır olduğunuzda 'başlayalım' yazmanız yeterli.").gecti, true);
+    assert.equal(denetle(dus, "Tabii, acele yok. Deneme kartsız olduğu için kullanırken de düşünebilirsiniz. Kurucu salon fiyatı ilk 10 salon için geçerli. Hazır olduğunuzda 'başlayalım' yazmanız yeterli.").gecti, true);
     assert.equal(denetle(dus, 'Tabii, acele yok. Ayrıntılar web sitesinde: lueratech.com').gecti, false);
     for (const ad of ['telefon_susmuyor', 'paket_seans', 'baska_program', 'fiyat_kisi_bilinmiyor']) assert.ok(SENARYOLAR.some((s) => s.ad === ad), ad);
 });
@@ -415,7 +409,7 @@ test('boş cevap emniyeti: "Mesajınızı aldım", "Kaydı güncelledim" yeniden
     assert.match(ARAC_SONRASI_NOT, /YAZMA/);
     const src = readFileSync(new URL('../supabase/functions/luera-satis/index.ts', import.meta.url), 'utf8');
     assert.match(src, /out: \{ ok: true, eksik, not: ARAC_SONRASI_NOT \}/);
-    assert.match(src, /bosCevapMi\(finalText\) && !duzeltildi/);
+    assert.match(src, /bosCevapMi\(finalText\) \? BOS_CEVAP_NOTU : o\.duzelt\?\.\(finalText\);\n\s*if \(not && !duzeltildi/);
 });
 
 import { turMetni } from '../supabase/functions/_shared/satis/satis.ts';
@@ -674,7 +668,7 @@ test('sorulan sorular: konu çıkarılır, tekrar eden soru atılır, e-posta + 
     // "Bu kişi" bloğu
     const m = bilinenlerMetni({ telefon: '1', sorulanlar: ['sektor', 'salon_adi'] }, 'x');
     assert.match(m, /SORDUĞUN sorular \(cevap gelmese de bir daha SORMA\): hizmetler, salon adı/);
-    assert.match(m, /Uygun anda öğrenilecek: sehir, ekip$|Uygun anda öğrenilecek: sehir, ekip\n/);
+    assert.match(m, /Uygun anda öğrenilecek: ekip$|Uygun anda öğrenilecek: ekip\n/);
     const t = bilinenlerMetni({ telefon: '1', eposta: 'a@b.co', salon_adi: 'Lili' }, 'x');
     assert.match(t, /E-posta ve salon adı alındı: YENİ SORU SORMA/);
     assert.doesNotMatch(t, /Uygun anda öğrenilecek/);
@@ -693,7 +687,7 @@ test('K1 / K2 reklam kodları: kod okunur, ilk cevapta Merhaba ve kod yok', () =
     assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'K1' }, 'x', null, true), /İLK CEVAP · K1 reklamı/);
     assert.match(bilinenlerMetni({ telefon: '1', kaynak: 'K2' }, 'x', null, true), /İLK CEVAP · K2 reklamı/);
     assert.doesNotMatch(bilinenlerMetni({ telefon: '1', kaynak: 'K1' }, 'x', null, false), /İLK CEVAP/);
-    assert.match(KURALLAR, /# Reklam kodları \(V2, V1a, V1c, K1, K2/);
+    assert.match(KURALLAR, /# Reklam kodları \(V2, V1a, V1c, K1, K2, K3A, K3B, K3C, K4/);
 });
 
 test('e-posta gelince: saat sözü yok (2026-12-11) + App Store bağlantısı', () => {
@@ -837,7 +831,7 @@ test('reklam kodları V2 / V1a / V1c (2026-12-10): okunur, ilk cevap reklama ba�
     assert.match(r, /Ortak teklif[^\n]*1 gün ve 2 saat önce salonun kendi WhatsApp numarasından otomatik/);
     assert.match(r, /Reklamın konusu kişinin derdi DEĞİLDİR/);
     assert.match(BILGI, /- V2 — 18 sn video/);
-    assert.deepEqual(soruKonulari('Şu an hatırlatmaları kim yapıyor?'), ['kullandigi']);
+    assert.deepEqual(soruKonulari('Şu an hatırlatmaları kim yapıyor?'), ['kullandigi', 'hatirlatma']);
     // Bildirim: "Kaynak: V2"
     const b = devirBildirimi({ telefon: '905551112233', whatsapp_adi: 'Ayşe', kaynak: 'V2' }, 'diger', 'x');
     assert.match(b.message, /📣 Kaynak: V2/);
@@ -895,8 +889,12 @@ test('Reklam kodlarının ilk cevapları (Furkan\'la birlikte yazıldı, 2026-12
         V2: "Merhaba, TimeFlow'un akıllı asistanıyım. Videoda gördüğünüz ekran gerçek TimeFlow: randevuyu yazıyorsunuz, hatırlatmayı 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik gönderiyor. Gelemeyecek müşteri \"Hayır\" yazınca o saat önceden boşalıyor.\n\n7 gün ücretsiz deneyebilirsiniz; kart istemiyoruz, hesabınızı açıp kurulumu biz yapıyoruz. Denerken keşfedeceğiniz 15'ten fazla özellik daha var 🎁\n\nSize uygun paketi önerebilmem için soruyorum: salonunuzda kaç kişi çalışıyor?",
         V1a: "Merhaba, TimeFlow'un akıllı asistanıyım. Her akşam tek tek aramanıza gerek yok, hatırlatmayı TimeFlow gönderiyor.\n\n• 1 gün ve 2 saat önce WhatsApp'tan, otomatik\n• Gelmeyecek müşterinin saati önceden boşalır\n• Asistan mesajlara gece gündüz cevap verir\n• İşlem bitince sıradaki randevu daveti gider\n• Ve denerken keşfedeceğiniz 15'ten fazla özellik daha 🎁\n\nŞu an hatırlatmaları kim yapıyor?",
         V1c: "Merhaba, TimeFlow'un akıllı asistanıyım. Çok basit: 7 gün ücretsiz, kart bilgisi istemiyoruz. Hesabınızı açıyor, kurulumu yapıyoruz.\n\n• Hatırlatmalar 1 gün ve 2 saat önce WhatsApp'tan otomatik gider\n• Asistan gece gündüz mesajlara cevap verir, randevuyu takviminize yazar\n• 7 gün sonunda otomatik ödeme yok\n• Ve denerken keşfedeceğiniz 15'ten fazla özellik daha 🎁\n\nHesabınızı açmamız için e-posta adresinizi yazar mısınız?",
-        K1: "Merhaba, TimeFlow'un akıllı asistanıyım. Hemen başlayalım: 7 gün ücretsiz, kart bilgisi istemiyoruz. Hesabınızı açıyor, kurulumu yapıyoruz.\n\n• Görseldeki Akış ekranı: kim geldi, kim işlemde, kim bekliyor, tek bakışta\n• Hatırlatmalar 1 gün ve 2 saat önce WhatsApp'tan otomatik gider\n• Devam ederseniz ANKARA50 ile ilk 2 ay yarı fiyat (aylık paketlerde, 31 Aralık'a kadar)\n• Ve denerken keşfedeceğiniz 15'ten fazla özellik daha 🎁\n\nHesabınızı açmamız için e-posta adresinizi yazar mısınız?",
+        K1: "Merhaba, TimeFlow'un akıllı asistanıyım. Hemen başlayalım: 7 gün ücretsiz, kart bilgisi istemiyoruz. Hesabınızı açıyor, kurulumu yapıyoruz.\n\n• Görseldeki Akış ekranı: kim geldi, kim işlemde, kim bekliyor, tek bakışta\n• Hatırlatmalar 1 gün ve 2 saat önce WhatsApp'tan otomatik gider\n• Kurucu salon fiyatı: tek kişi 499 TL, ekip 799 TL (ilk 10 salona, aylık paketlerde, 12 ay sabit)\n• Ve denerken keşfedeceğiniz 15'ten fazla özellik daha 🎁\n\nHesabınızı açmamız için e-posta adresinizi yazar mısınız?",
         K2: "Merhaba, TimeFlow'un akıllı asistanıyım. Hatırlatmayı TimeFlow, randevudan 1 gün ve 2 saat önce salonunuzun kendi WhatsApp numarasından otomatik gönderiyor.\n\n• Müşteri \"Evet\" ya da \"Hayır\" yazar; gelmeyecekse saat önceden boşalır\n• Cevap vermeyen müşteriye kısa bir \"gelebilecek misiniz?\" mesajı gider\n• Ve denerken keşfedeceğiniz 15'ten fazla özellik daha 🎁\n\n7 gün ücretsiz, kart istemiyoruz. Denemenizi hemen açalım mı?",
+        K3A: "Merhaba, TimeFlow'un akıllı asistanıyım. Siz randevuyu yazıyorsunuz, TimeFlow hatırlatmayı 1 gün ve 2 saat önce kendi WhatsApp numaranızdan gönderiyor.\n\n7 gün ücretsiz deniyorsunuz, kart istemiyoruz.\n\nHatırlatmayı şu an nasıl yapıyorsunuz, tek tek mi arıyorsunuz?",
+        K3B: "Merhaba, TimeFlow'un akıllı asistanıyım. Siz randevuyu yazıyorsunuz, TimeFlow hatırlatmayı 1 gün ve 2 saat önce kendi WhatsApp numaranızdan gönderiyor.\n\n7 gün ücretsiz deniyorsunuz, kart istemiyoruz.\n\nHatırlatmayı şu an nasıl yapıyorsunuz, tek tek mi arıyorsunuz?",
+        K3C: "Merhaba, TimeFlow'un akıllı asistanıyım. Siz randevuyu yazıyorsunuz, TimeFlow hatırlatmayı 1 gün ve 2 saat önce kendi WhatsApp numaranızdan gönderiyor.\n\n7 gün ücretsiz deniyorsunuz, kart istemiyoruz.\n\nHatırlatmayı şu an nasıl yapıyorsunuz, tek tek mi arıyorsunuz?",
+        K4: "Merhaba, TimeFlow'un akıllı asistanıyım. Kurucu salon fiyatımız tek çalışıyorsanız ayda *499 TL*, ekibiniz varsa *799 TL*.\n\nİlk 10 salona, aylık paketlerde, 12 ay sabit. 7 gün ücretsiz deniyorsunuz, kart istemiyoruz.\n\nSalonunuzda kaç kişi çalışıyorsunuz?",
     };
     assert.deepEqual({ ...ILK_CEVAPLAR }, BEK);
     for (const [kod, metin] of Object.entries(BEK)) {
@@ -915,7 +913,7 @@ test('Sabit cevaplar (2026-12-11): biçimli, emojisiz, deneme tanınır, görü�
     const { ANDROID_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
     const { denemeMetniMi } = await import('../supabase/functions/_shared/satis/satis.ts');
     assert.equal(DENEME_CEVABI, 'Çok güzel, denemenizi hazırlıyoruz.\n\n✓ 7 gün ücretsiz, kart bilgisi yok\n✓ Hesabınızı Furkan Bey açar, giriş bilgileri buraya gelir\n✓ Kurulumu birlikte yapıyorsunuz\n\nBaşlamak için e-posta adresinizi yazar mısınız?');
-    assert.equal(DUSUNEYIM_CEVABI, 'Tabii, acele yok.\n\nDeneme kartsız olduğu için *kullanırken de düşünebilirsiniz*. Ankara indirimi 31 Aralık\'a kadar geçerli.\n\nHazır olduğunuzda "başlayalım" yazmanız yeterli.');
+    assert.equal(DUSUNEYIM_CEVABI, 'Tabii, acele yok.\n\nDeneme kartsız olduğu için *kullanırken de düşünebilirsiniz*. Kurucu salon fiyatı ilk 10 salon için geçerli.\n\nHazır olduğunuzda "başlayalım" yazmanız yeterli.');
     assert.equal(GORUSME_TEYIDI, 'Harika, görüşmenizi ayarladım.\n\n*[tarih ay gün-adı] · [saat]*\nFurkan Bey sizi bu numaradan arayacak. Sorularınızı cevaplayacak, isterseniz hesabınızı da telefonda birlikte açacaksınız.\n\nSaat değişirse buraya yazmanız yeterli.');
     // Deneme bildirimi: yeni metin de, eski metin de (geçmiş konuşmalar) tanınır.
     assert.equal(denemeMetniMi(DENEME_CEVABI), true);
@@ -936,4 +934,45 @@ test('Sabit cevaplar (2026-12-11): biçimli, emojisiz, deneme tanınır, görü�
     // Dert cevapları: üç paragraf, kalın vurgu.
     assert.match(KURALLAR, /ÜÇ AYRI PARAGRAF/);
     assert.ok(KURALLAR.includes('→ Her gün tek tek aramak yerine bunu TimeFlow yapsın.\n\n*Randevudan 1 gün ve 2 saat önce*'));
+});
+
+// ── 2026-12-23 · telefon denemesinden düzeltmeler ───────────────────────────
+test('turMetni: baştan yazılan aynı cevap ikinci kez gitmez (gerçek deneme, defter)', () => {
+    const bir = "Defterinizi atmanız gerekmiyor. Müşteri listenizin aktarımı bizden, kurulumda Furkan Bey de defterdeki müşterileri ve randevuları nasıl gireceğinizi sizinle birlikte yapar.\n\nİsterseniz bir hafta defterle TimeFlow'u yan yana kullanır, geçişi rahat yaparsınız. Aktarım için size buradan yazacağız.\n\nİsterseniz denemenizi hemen açalım, kart gerekmiyor.";
+    const iki = "Defterinizi atmanız gerekmiyor. Müşteri listenizin aktarımı bizden. Kurulumda Furkan Bey, defterdeki müşterileri ve randevuları nasıl gireceğinizi sizinle birlikte yapar.\n\nİsterseniz bir hafta defterle TimeFlow'u yan yana kullanırsınız. Aktarım için size buradan yazacağız.\n\nİsterseniz denemenizi hemen açalım, kart gerekmiyor.";
+    assert.equal(turMetni([bir, iki]), bir);
+    assert.equal(turMetni([bir, `${iki}\n\nSalonunuzda kaç kişi çalışıyor?`]), `${bir}\n\nSalonunuzda kaç kişi çalışıyor?`);
+    // Farklı içerik korunur.
+    const fark = 'Personel cirosunu göremez; her çalışanın kendi uygulaması ve kendi şifresi olur.';
+    assert.equal(turMetni([bir, fark]), `${bir}\n\n${fark}`);
+});
+
+test('K4 / K3A / K3B / K3C: kod tanınır, kaynak alanına yazılacak biçim', () => {
+    assert.equal(kaynakKodu('Merhaba, kurucu salon fiyatı için yazıyorum. (Kod K4)'), 'K4');
+    assert.equal(kaynakKodu('Merhaba, kurucu salon fiyatı için yazıyorum. (Kod: K4)'), 'K4');
+    for (const k of ['K3A', 'K3B', 'K3C']) {
+        assert.equal(kaynakKodu(`Merhaba, hatırlatma için yazıyorum. (Kod: ${k})`), k);
+        assert.equal(kaynakKodu(`merhaba (${k.toLowerCase()})`), k);
+        assert.equal(karsilamaMetni(null, k), null, k);
+    }
+    assert.equal(reklamKoduAt('Fiyatımız 499 TL (Kod: K4). Hatırlatma (K3A) gider.'), 'Fiyatımız 499 TL. Hatırlatma gider.');
+});
+
+test('sabit ilk cevap: yalnız reklamın hazır mesajı ya da yalın fiyat sorusu', async () => {
+    const { hazirIlkCevap } = await import('../supabase/functions/_shared/satis/satis.ts');
+    const { FIYAT_CEVABI, ILK_CEVAPLAR } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    for (const [m, k] of [['Merhaba, kurucu salon fiyatı için yazıyorum. (Kod: K4)', 'K4'], ['Merhaba (K4)', 'K4'], ['Fiyat nedir?', null], ['Merhaba, aylık ne kadar?', null], ['İyi günler, fiyat bilgisi alabilir miyim', null], ['Ücreti ne kadar', null]]) assert.equal(hazirIlkCevap(m, k), FIYAT_CEVABI, m);
+    assert.equal(hazirIlkCevap('Merhaba, hatırlatma için yazıyorum. (Kod: K3B)', 'K3B'), ILK_CEVAPLAR.K3B);
+    for (const [m, k] of [['Merhaba', null], ['Ücretsiz mi', null], ['Lazer fiyatları ne kadar', null], ['Cilt bakımı fiyatı nedir', null], ['3 kişiyiz fiyat nedir (Kod: K4)', 'K4'], ['Android var mı? (Kod: K4)', 'K4'], ['Fiyat nedir? (V2)', 'V2'], ['[görsel]', null], ['Merhaba yarın için fiyat', null]]) assert.equal(hazirIlkCevap(m, k), null, m);
+});
+
+test('eski teklif cevaba sızarsa yakalanır; daha önce alan sorarsa serbest', async () => {
+    const { eskiTeklifMi, eskiTeklifiAt } = await import('../supabase/functions/_shared/satis/satis.ts');
+    const { FIYAT_CEVABI, ILK_CEVAPLAR, DEFTER_CEVABI, DUSUNEYIM_CEVABI: D } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    assert.equal(eskiTeklifMi('*Ekip paketi*\n~1.299 TL~ → *649,50 TL*/ay (ilk 2 ay, ANKARA50)'), true);
+    assert.equal(eskiTeklifMi('Ayda ~1.299 TL~ 799 TL', 'indirim var mı'), true);
+    assert.equal(eskiTeklifMi("ANKARA50 31 Aralık 2026'ya kadar geçerli.", 'ankara50 almıştım'), false);
+    for (const m of [...Object.values(ILK_CEVAPLAR), DEFTER_CEVABI, D]) assert.equal(eskiTeklifMi(m), false, m.slice(0, 60));
+    assert.equal(eskiTeklifiAt('Ekip paketi size uygun.\n~1.299 TL~ → *649,50 TL*/ay'), 'Ekip paketi size uygun.');
+    assert.equal(eskiTeklifiAt('İlk 2 ay %50 indirim'), FIYAT_CEVABI);
 });

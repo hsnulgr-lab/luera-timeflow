@@ -4,14 +4,14 @@ import { getSecret, lidToPhone, type Admin, type OrgWa } from '../_shared/wa.ts'
 import { normalizePhone } from '../_shared/phone.ts';
 import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking/intent.ts';
 import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
-import { ARACLAR, BILGI, KURALLAR } from '../_shared/satis/bilgi.ts';
+import { ARACLAR, BILGI, DEFTER_ALINDI, KURALLAR } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     aksaklikBildirimi, bekciBildirimi, cevapDurumu, cevapsizBildirimi, CEVAPSIZ_ESIK_MS, CEVAPSIZ_PENCERE_MS, hatBildirimi, hatKarari, HAT_UYARI_ARASI_MS, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
-    telegramGovdesi, type Aday, type Bildirim, type Tur,
+    defterFotografiMi, eskiTeklifiAt, eskiTeklifMi, ESKI_TEKLIF_NOTU, hazirIlkCevap, ILETILDI_NOTU, telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
 import {
@@ -487,7 +487,9 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     // Taşkın: aynı numara saatte çok yazıyorsa modele gitme.
     const { count: saatlik } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
         .eq('telefon', telefon).eq('yon', 'in').gte('created_at', new Date(Date.now() - 3600_000).toISOString());
-    if ((saatlik ?? 0) > SAATLIK_SINIR) {
+    // Defter sayfaları art arda gelir: taşkın sayılmaz (aşağıda modele gitmeden cevaplanır).
+    const defterFoto = defterFotografiMi(gelen, gecmis);
+    if ((saatlik ?? 0) > SAATLIK_SINIR && !defterFoto) {
         // Sessizce düşürme: Furkan bilsin (devret 6 saatte bir bildirir).
         await devret(admin, aday, 'diger', 'Bu kişi bir saatte çok fazla mesaj yazdı, bot durdu. Konuşmaya bakın.');
         await turKaydi({ hata: 'taskin' });
@@ -502,6 +504,18 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     if ((sonCevap ?? 0) >= DONGU_SINIRI) {
         await devret(admin, aday, 'diger', 'Bot 10 dakikada 15 cevap verdi, durdu (karşıdaki de bot olabilir). Konuşmaya bakın.');
         await turKaydi({ hata: 'dongu' });
+        return true;
+    }
+
+    // Sabit cevaplar (2026-12-23), modele gitmeden: reklamın hazır ilk mesajı /
+    // yalın fiyat sorusu ve istenen defter fotoğrafları.
+    const sabit = defterFoto ? DEFTER_ALINDI : ilkCevap && !aday.ekip ? hazirIlkCevap(gelen, aday.kaynak) : null;
+    if (sabit) {
+        if (defterFoto) await devret(admin, aday, 'defter_fotografi', 'Defter sayfalarının fotoğrafını gönderdi (ilk 300 müşteri).');
+        if (!(await gonder(admin, a, telefon, sabit))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
+        await gecmisYaz(sabit);
+        await admin.from('satis_adaylari').update({ sorulanlar: sorulanlariBirlestir(aday.sorulanlar, [sabit]) }).eq('telefon', telefon);
+        await turKaydi({ cagri: 0 });
         return true;
     }
 
@@ -568,6 +582,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const sonuc = await modelDongusu({
         client, model, effort, system, messages, deadline: t0 + RUN_BUDGET_MS,
         araclar: otoHesap ? [...ARACLAR, HESAP_ARACI] : ARACLAR,
+        duzelt: (m) => eskiTeklifMi(m, gelen) ? ESKI_TEKLIF_NOTU : null,
         aracFn: async (ad, girdi) => {
             // Yalnız işaret: hesap, cevap kesinleşince aşağıda açılır.
             if (otoHesap && ad === HESAP_ARACI.name) {
@@ -582,7 +597,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const { usage, calls, finalText, error } = sonuc;
 
     const maliyet = costUsd(model, usage);
-    let cevap = sanitizeForWhatsApp(finalText);
+    let cevap = eskiTeklifiAt(sanitizeForWhatsApp(finalText), gelen);
     // Model düşünürken kişi yeni bir şey yazdıysa bu cevabı gönderme: yeni
     // mesajla birlikte yeniden düşünülsün (Işıl: 3 sn arayla iki cevap gitmişti).
     if (!zorla && sonId) {
@@ -755,7 +770,7 @@ async function arac(
     }
     if (ad === 'furkana_ilet') {
         const r = await devret(admin, aday, String(girdi.sebep ?? 'diger'), String(girdi.ozet ?? ''));
-        return { aday: r, out: { ok: true, iletildi: true } };
+        return { aday: r, out: { ok: true, iletildi: true, not: ILETILDI_NOTU } };
     }
     return { aday, out: { ok: false, reason: 'bilinmeyen_arac' } };
 }
@@ -764,8 +779,9 @@ async function arac(
 async function devret(admin: Admin, aday: Aday, sebep: string, ozet: string): Promise<Aday> {
     // 2026-12-08: Android bekleme listesi ayrı yol — kişi başına bir kez, 6 saat
     // sınırına takılmadan bildirilir; aşama değişmez (kişi kayıp ya da devredilmiş değil).
-    if (sebep === 'android_bekliyor') {
-        if (String(aday.devir_sebebi ?? '').startsWith('android_bekliyor')) return aday;
+    // 2026-12-23: defter fotoğrafı da öyle (6 saat sınırı bildirimi yutmasın).
+    if (sebep === 'android_bekliyor' || sebep === 'defter_fotografi') {
+        if (String(aday.devir_sebebi ?? '').startsWith(sebep)) return aday;
         const p: Record<string, unknown> = { devir_sebebi: `${sebep}: ${ozet}`.slice(0, 400), updated_at: nowIso() };
         await bildir(admin, devirBildirimi(aday, sebep, ozet));
         await admin.from('satis_adaylari').update(p).eq('telefon', aday.telefon);
@@ -1049,6 +1065,8 @@ async function modelDongusu(o: {
     messages: any[];
     deadline: number;
     aracFn: (ad: string, girdi: Record<string, unknown>) => Promise<unknown>;
+    /** Cevap yeniden yazılmalıysa modele gidecek not (en çok bir kez). */
+    duzelt?: (metin: string) => string | null;
     /** Verilmezse ARACLAR. */
     araclar?: readonly unknown[];
 }): Promise<DonguSonucu> {
@@ -1112,9 +1130,10 @@ async function modelDongusu(o: {
             ]);
             // Emniyet: "Mesajınızı aldım" / "Kaydı güncelledim" gibi boş cevap
             // gönderilmez; model bir kez düzgün cevap yazmaya zorlanır.
-            if (bosCevapMi(finalText) && !duzeltildi && calls < MAX_CALLS && deadline - Date.now() > 8000) {
+            const not = bosCevapMi(finalText) ? BOS_CEVAP_NOTU : o.duzelt?.(finalText);
+            if (not && !duzeltildi && calls < MAX_CALLS && deadline - Date.now() > 8000) {
                 duzeltildi = true;
-                messages.push({ role: 'user', content: BOS_CEVAP_NOTU });
+                messages.push({ role: 'user', content: not });
                 finalText = '';
                 oncekiMetin = [];
                 continue;
