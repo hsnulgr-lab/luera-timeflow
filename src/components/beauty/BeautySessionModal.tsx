@@ -39,6 +39,7 @@ export interface SessionPreset {
     slot?: string;          // HH:mm
     staffId?: string;
     resourceId?: string;
+    serviceId?: string;     // boş saate seçilen iş (tek kişilik panel)
 }
 
 interface Props {
@@ -159,7 +160,9 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
     // Tek seansta birden fazla işlem çok yaygın (kaş + cilt bakımı, dolgu +
     // diş temizliği); süre ve ücret seçilenlerin toplamıdır.
     const [selectedPlan, setSelectedPlan] = useState<TreatmentPlan | null>(null);
-    const [selectedServices, setSelectedServices] = useState<Service[]>([]);
+    const [selectedServices, setSelectedServices] = useState<Service[]>(
+        () => (settings.services || []).filter((s) => s.id === preset?.serviceId),
+    );
     const [staffId, setStaffId] = useState(preset?.staffId || '');
     const [resourceId, setResourceId] = useState(preset?.resourceId || '');
     const [date, setDate] = useState(() => preset?.date || toISODate(new Date()));
@@ -464,7 +467,7 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
     // Bilinçli kapatma için çarpı ve Esc var. Pakedin kendiliğinden seçilmesi
     // kullanıcı girişi sayılmaz.
     const dirty = Boolean(
-        (customer && customer !== initialCustomer) || query.trim() || hasServices || slot !== (preset?.slot || '')
+        (customer && customer !== initialCustomer) || query.trim() || selectedServices.some((s) => s.id !== preset?.serviceId) || slot !== (preset?.slot || '')
         || date !== (preset?.date || todayISO) || resourceId !== (preset?.resourceId || ''),
     );
     const [nudge, setNudge] = useState(false);

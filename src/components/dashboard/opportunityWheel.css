@@ -57,8 +57,8 @@
     padding-left: 14px;
 }
 
-/* Boş durum — modül yerini korur, sessizleşir. Orta bant durmaya devam eder ki
-   kuyruk dolduğunda kaydın nereye oturacağı önceden öğrenilmiş olsun. */
+/* Boş durum — modül yerini korur, sessizleşir. Orta bant çizilmez: iki satırlık
+   yazının arkasında kaymış bir şerit gibi görünüyordu. */
 .gz-ops .opp-mod.is-empty {
     padding-right: 0;
 }
@@ -427,6 +427,10 @@
 .gz-ops .opp-wc-acts .b-out { border: 1px solid var(--dc-border2); color: var(--dc-ink); background: none; }
 .gz-ops .opp-wc-acts .b-out:hover { background: var(--dc-surface2); }
 .gz-ops .opp-wc-acts .b-fill { background: var(--dc-inkbox); color: var(--dc-inkbox-fg); }
+/* Koyu temada mürekkep kutusu kartın zeminiyle aynı tonda kalıyor, düğme düz
+   yazı gibi duruyordu: ana düğme orada krem zemin, siyah yazı olur. */
+.gz-ops.dark .opp-wc-acts .b-fill,
+.dash-theme.dark .gz-ops .opp-wc-acts .b-fill { background: var(--dc-inkbox-fg); color: #0E0E0E; }
 .gz-ops .opp-wc-acts .b-fill:hover { opacity: .87; }
 
 /* Dar ekranda çark kendi satırına iner. Sınır 1279 → 1366 (cila, 2026-10-20):
@@ -451,8 +455,9 @@
     .gz-ops .opp-datebox .day-ring { width: 56px; height: 56px; }
     .gz-ops .opp-datebox .dd { font-size: 23px; }
     .gz-ops .opp-wc-main h1 { font-size: 21px; }
-    .gz-ops .opp-wc-acts { flex: 1 1 100%; }
-    .gz-ops .opp-wc-acts button { flex: 1; padding: 0 12px; }
+    /* Yan yana: alt alta dururken flex:1 yüksekliği 44'ten ~22'ye basıyordu */
+    .gz-ops .opp-wc-acts { flex: 1 1 100%; flex-direction: row; }
+    .gz-ops .opp-wc-acts button { flex: 1 1 0; min-width: 0; padding: 0 12px; }
     .gz-ops .opp-mod { flex-wrap: wrap; padding: 0 10px 10px; }
     .gz-ops .opp-pick { flex: 1 1 100%; }
     .gz-ops .opp-mod .opp-right { width: 100%; justify-content: space-between; }

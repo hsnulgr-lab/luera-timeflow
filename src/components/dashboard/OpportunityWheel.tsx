@@ -135,7 +135,6 @@ export function OpportunityWheel({ items, busy, onAct }: {
         return (
             <div className="opp-mod is-empty">
                 <div className="opp-pick">
-                    <div className="opp-band" />
                     <div className="opp-empty">
                         <strong>Bugün takip işi yok</strong>
                         <span>Biten paket, hediye hak eden müşteri ve uzaklaşanlar burada sıraya girer.</span>
