@@ -101,7 +101,7 @@ export function baglantiGizle(metin: string): string {
 export function yanCevap(cevap: string, gelen: string): string {
     if (!/\?|(?:^|\s)m[ıiuü](?:s|y|d|\s|$)/iu.test(gelen)) return '';
     return String(cevap ?? '').split(/\n{2,}/).map((p) => p.trim())
-        .filter((p) => p && !/\?\s*$/.test(p) && !/hesab|e-posta|adres|teşekkür|apps\.apple|giriş bağlantı/iu.test(p))
+        .filter((p) => p && !/\?\s*$/.test(p) && !/hesab|e-posta|adres|teşekkür|apps\.apple|giriş bağlantı|ödeme bağlantı/iu.test(p))
         .join('\n\n');
 }
 export const birlestir = (once: string, sabit: string) => (once ? `${once}\n\n${sabit}` : sabit);
@@ -141,7 +141,6 @@ export const DEGISIMLER: [string, string][] = [
     ['siz uğraşmıyorsunuz, Furkan Bey telefonda 10 dakikada birlikte kuruyor.', 'siz uğraşmıyorsunuz, kurulum ve müşteri listenizin aktarımı bizden.'],
     ['(Furkan Bey telefonda birlikte kurar)', '(müşteri listesinin aktarımı da bizden)'],
     ['randevu sınırı yok, kurulumu Furkan Bey telefonda birlikte yapıyor. Rakip', 'randevu sınırı yok, kurulum ve müşteri listesinin aktarımı bizden. Rakip'],
-    ['kurulumu da Furkan Bey telefonda sizinle birlikte yapar.', 'kurulum ve müşteri listenizin aktarımı da bizden.'],
     [`ve kişiye aynen şunu yaz: "Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}" Ardından ayrı paragrafta: "${IPHONE_CEVABI}" Hesabın ne zaman açılacağına dair saat ya da dakika SÖYLEME. Salonun adı henüz bilinmiyorsa ve daha önce SORMADIYSAN en sona tek soru olarak sor; sorduysan sorma. E-posta ve salon adı alındıktan sonra yeni soru sorma.`,
         '. Adresi teyit eden mesajı SİSTEM yazar: kişi aynı mesajda bir şey sorduysa yalnız onu cevapla, sormadıysa tek cümle yaz: "E-posta adresinizi not ettim." Teyit beklenirken kişi adresin doğru olduğunu söylerse hesap_ac çağır; düzeltirse yeni adresi aday_kaydet ile yaz. Hesap açıldıktan sonra bağlantı çalışmıyorsa ya da kişi yenisini isterse yine hesap_ac çağır. Giriş bağlantısını sen YAZMA, uydurma. E-posta alındıktan sonra yeni soru sorma.'],
 ];
@@ -272,6 +271,26 @@ async function baglantiUret(admin: any, aday: Aday, eposta: string): Promise<str
     if (error || !jeton) return null;
     await admin.from('satis_adaylari').update({ baglanti_sayisi: (aday.baglanti_sayisi ?? 0) + 1 }).eq('telefon', aday.telefon);
     return `${UYGULAMA}/baglanti#t=${encodeURIComponent(jeton)}&git=panel`;
+}
+
+/** Kişinin TimeFlow hesabı var mı (bot açtı ya da e-postası kayıtlı). Ödeme bağlantısı hesapsıza gitmez. */
+// deno-lint-ignore no-explicit-any
+export async function hesabiVarMi(admin: any, aday: Aday): Promise<boolean> {
+    if (aday.hesap_user_id) return true;
+    if (!epostaUygunMu(aday.eposta)) return false;
+    const { data } = await admin.rpc('checkout_claim_user', { p_email: aday.eposta });
+    return Boolean(data);
+}
+
+/** Bu hesabın kartsız denemesi ne zaman bitiyor; deneme değilse ya da kartla abone olduysa null. */
+// deno-lint-ignore no-explicit-any
+export async function denemeBitisi(admin: any, userId: string): Promise<number | null> {
+    const { data: org } = await admin.from('organizations').select('id').eq('owner_id', userId).limit(1).maybeSingle();
+    if (!org?.id) return null;
+    const { data: hak } = await admin.from('org_entitlement').select('state, trial_ends_at, dodo_subscription_id').eq('organization_id', org.id).maybeSingle();
+    if (hak?.state !== 'trial' || hak.dodo_subscription_id) return null;
+    const t = Date.parse(hak.trial_ends_at ?? '');
+    return Number.isFinite(t) ? t : null;
 }
 
 /** Salon adını işletmeye yazar, 7 günlük denemenin başladığına bakar. Olmazsa akış durmaz. */

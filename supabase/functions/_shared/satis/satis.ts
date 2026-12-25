@@ -1,7 +1,9 @@
 // Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
 // tests/luera-satis.test.mjs doğrudan import eder.
 
-import { APP_STORE_TR, EPOSTA_CEVABI, FIYAT_CEVABI, ILK_CEVAPLAR, IPHONE_CEVABI, MUSTERI_CEVABI } from './bilgi.ts';
+import { APP_STORE_TR, EPOSTA_CEVABI, FIYAT_CEVABI, FIYATLAR, ILK_CEVAPLAR, IPHONE_CEVABI, KAPANIS, MUSTERI_CEVABI, ODEME, odemeMetni, type PlanKodu } from './bilgi.ts';
+
+export { KAPANIS };
 
 export interface Aday {
     telefon: string;
@@ -102,7 +104,8 @@ export function eksikAlanlar(a: Aday): string[] {
     // Semt sorulmaz (karar 2026-12-23); kişi söylerse yine kaydedilir.
     if (!a.ekip && !sorulan.has('ekip')) eksik.push('ekip');
     if (!a.sektor && !sorulan.has('sektor')) eksik.push('sektor');
-    if (!a.salon_adi && !sorulan.has('salon_adi')) eksik.push('salon_adi');
+    // Salon adı ancak e-postadan sonra (2026-12-25: araya başka soru girmesin).
+    if (a.eposta && !a.salon_adi && !sorulan.has('salon_adi')) eksik.push('salon_adi');
     // Görüşme saati artık bot sormaz (karar 2026-12-07): yalnız kişi isterse.
     return eksik;
 }
@@ -628,7 +631,7 @@ export function istanbulSaati(d = new Date()): string {
  * güncelledim", "Mesajınızı aldım" deyip geçiyordu (Işıl 2 Aralık + deneme
  * 2026-12-03). Araç sonucu modele bunu hatırlatır.
  */
-export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Kişiye cevabını bu araçtan ÖNCE yazdıysan TEKRAR ETME: yalnız eksikse tek bir soru ekle, eksik değilse hiçbir şey yazma. Henüz yazmadıysan şimdi yaz: derdine özel çözüm (katalog) + tek adım. "Kaydettim", "kaydı güncelledim", "mesajınızı aldım", "Not:" gibi ifadeler YAZMA.';
+export const ARAC_SONRASI_NOT = 'Kaydedildi (kişi bunu görmez). Kişiye cevabını bu araçtan ÖNCE yazdıysan TEKRAR ETME: yalnız eksikse tek bir soru ekle, eksik değilse hiçbir şey yazma. Henüz yazmadıysan şimdi yaz: yalnız akıştaki sıradaki adım, kısa. "Kaydettim", "kaydı güncelledim", "mesajınızı aldım", "Not:" gibi ifadeler YAZMA.';
 
 /** furkana_ilet sonrası (2026-12-23: bu not yokken model cevabını baştan yazıyordu). */
 export const ILETILDI_NOTU = 'İletildi (kişi bunu görmez). Kişiye cevabını bu araçtan ÖNCE yazdıysan TEKRAR ETME, hiçbir şey yazma. Henüz yazmadıysan şimdi yaz.';
@@ -703,6 +706,75 @@ export function eskiTeklifiAt(cevap: string, gelen = ''): string {
     return kalan || FIYAT_CEVABI;
 }
 
+// ── Fiyat (2026-12-25) ───────────────────────────────────────────────────────
+/** Kişi fiyat mı soruyor ("ücretsiz mi" fiyat sorusu değildir). */
+export function fiyatSorusuMu(gelen: string): boolean {
+    return /fiyat|ücret(?!siz)|ne kadar|kaç (?:para|tl|lira)|kaça/i.test(String(gelen ?? '').toLocaleLowerCase('tr-TR'));
+}
+/** Fiyat cevabında kural dışı bir şey varsa modele gidecek not; yoksa null. */
+export function fiyatNotu(cevap: string, gelen: string): string | null {
+    const c = String(cevap ?? '');
+    if (fiyatSorusuMu(gelen) && /furkan bey[^.!?\n]*(?:dönecek|dönsün|yazacak|iletece|bilgi verecek|söyleyecek|paylaşacak)/i.test(c)) {
+        return '[Sistem notu, kişi görmez] Fiyat sorusunu Furkan Bey\'e bırakma, fiyatı sen söylersin. Kişi sayısı bilinmiyorsa yalnız onu sor; biliniyorsa yalnız ona uyan tek fiyatı "ilk 10 salona, aylık pakette, 12 ay sabit" koşuluyla yaz.';
+    }
+    // Paketleri karşılaştıran soruda birden çok fiyat olağandır.
+    if (/işletme|paketler|arasında|fark/i.test(String(gelen ?? '').toLocaleLowerCase('tr-TR'))) return null;
+    const kac = Object.values(FIYATLAR).filter((f) => new RegExp(`(?<![\\d.])${f.kurucu.toLocaleString('tr-TR').replace('.', '\\.?')}(?!\\d)`).test(c)).length;
+    return kac > 1
+        ? '[Sistem notu, kişi görmez] Cevabında birden çok paketin fiyatı var. Kişi sayısı biliniyorsa yalnız ona uyan tek fiyatı koşuluyla yaz; bilinmiyorsa fiyat yazma, yalnız kişi sayısını sor.'
+        : null;
+}
+
+// ── Ödeme bağlantısı (2026-12-25) ────────────────────────────────────────────
+// Bağlantıyı yalnız kod yazar (odemeMetni): model uyduramaz, erken gönderemez.
+/** Geçmişte bağlantının yerine geçer; model bunu görür. */
+export const ODEME_YERI = '[ödeme bağlantısı]';
+const odemeKalibi = () => /(?:https?:\/\/)?[^\s/]*\/satin-al[^\s)*]*/gi;
+export const odemeVarMi = (metin: string) => odemeKalibi().test(String(metin ?? ''));
+export const odemeGizle = (metin: string) => String(metin ?? '').replace(odemeKalibi(), ODEME_YERI);
+/** Modelin kendi yazdığı ödeme bağlantısını / kodunu taşıyan satırları atar. */
+export function odemeyiAt(cevap: string): string {
+    const kod = new RegExp(Object.values(ODEME).map((o) => `\\b${o.kod}\\b`).join('|'), 'i');
+    return String(cevap ?? '').split('\n').filter((x) => !odemeVarMi(x) && !x.includes(ODEME_YERI) && !kod.test(x))
+        .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+export const ODEME_SONUCU = 'Giriş adımını, bağlantıyı ve kodu SİSTEM bu mesajda kişiye kendisi yazacak. Kişi ayrıca bir soru sorduysa yalnız onu cevapla; sormadıysa tek cümle yaz: "Ödeme bağlantınız hazır." Bağlantı ve kod YAZMA.';
+
+export function paketKodu(ad: unknown): PlanKodu | null {
+    return (Object.keys(FIYATLAR) as PlanKodu[]).find((k) => FIYATLAR[k].ad === ad) ?? null;
+}
+/** Kişiye uyan paket: önerilen paket, yoksa kişi sayısı. Belli değilse null (o zaman sorulur). */
+export function uyanPaket(a: Aday): PlanKodu | null {
+    const onerilen = paketKodu(a.onerilen_paket);
+    if (onerilen) return onerilen;
+    const e = String(a.ekip ?? '').toLocaleLowerCase('tr-TR');
+    if (/(?:personelim|çalışanım|elemanım|kalfam|yardımcım)/.test(e)) return 'pro';
+    const n = Number(/\d+/.exec(e)?.[0] ?? 0);
+    if (n >= 2 || /\b(?:iki|dört|beş|altı|yedi|sekiz|dokuz|on)\b|(?:^|\s)üç(?:\s|$)|ekib|ekip/u.test(e)) return 'pro';
+    return n === 1 || /tek|yaln[ıi]z|sadece ben|kendim|bir kişi/.test(e) ? 'baslangic' : null;
+}
+
+/** Denemenin son günü, bir kez: paketi belliyse tek bağlantı, değilse kişi sayısı sorulur. */
+export const DENEME_BITIS_MS = 24 * 3600_000;
+export function denemeBitisMetni(a: Aday, bitis: number, simdi = Date.now()): string {
+    const gun = (t: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Istanbul' }).format(new Date(t));
+    const giris = `Merhaba, 7 günlük TimeFlow denemeniz ${gun(bitis) === gun(simdi) ? 'bugün' : 'yarın'} bitiyor.`;
+    const paket = uyanPaket(a);
+    return paket
+        ? `${giris} Devam etmek isterseniz:\n\n${odemeMetni(paket)}`
+        : `${giris} Devam etmek isterseniz yazın, ödeme bağlantınızı gönderelim.\n\nSalonunuzda kaç kişi çalışıyorsunuz?`;
+}
+export function denemeBitisBildirimi(a: Aday): Bildirim {
+    const paket = uyanPaket(a);
+    return {
+        title: `Denemesi bitiyor: ${gorunenAd(a)}`,
+        message: [paket ? `💬 ${FIYATLAR[paket].ad} paketinin ödeme bağlantısı gönderildi.` : '💬 Paketi belli değildi, bot kişi sayısını sordu.', ...adayDokumu(a)].filter(Boolean).join('\n'),
+        click: sohbetLinki(a),
+        priority: 4,
+        tags: ['hourglass'],
+    };
+}
+
 const SADE_KELIME = /^(merhaba(lar)?|selam(lar)?|iyi|günler|akşamlar|kolay|gelsin|bilgi|bilgisi|hakkında|alabilir|alabilirmiyim|öğrenebilir|miyim|almak|öğrenmek|istiyorum|istiyordum|için|yazıyorum|acaba|lütfen|peki|ne|kadar|nedir|kaç|para|tl|aylık|aylığı|ayda|paket(ler|leri|leriniz)?|program(ı|ın|ınız|ınızın)?|timeflow|kurucu|salon|teklif(i|iniz)?|hatırlatma|fiyat\p{L}*|ücret(i|ler|leri|iniz|leriniz)?)$/u;
 
 /**
@@ -723,7 +795,7 @@ export function hazirIlkCevap(gelen: string, kaynak: string | null | undefined):
 export function defterFotografiMi(gelen: string, gecmis: Tur[]): boolean {
     const satir = String(gelen ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
     return satir.length > 0 && satir.every((x) => x === '[görsel]')
-        && gecmis.some((t) => t.role === 'assistant' && t.content.includes('Defter sayfalarının fotoğrafını buradan'));
+        && gecmis.some((t) => t.role === 'assistant' && /Defter sayfalarının fotoğrafını buradan|Defterinizin fotoğrafını gönderin/.test(t.content));
 }
 
 /** İçi boş / iç işi sızdıran cevap: gönderilmeden bir kez yeniden yazdırılır. */
@@ -736,7 +808,7 @@ export function bosCevapMi(metin: string): boolean {
 }
 
 /** Boş cevaptan sonra modele giden düzeltme notu (kişi görmez). */
-export const BOS_CEVAP_NOTU = '[Sistem notu, kişi görmez] Son cevabın içi boştu ya da iç işini anlatıyordu. Kişinin son mesajına şimdi gerçek cevabını yaz: önce derdine özel tek çözüm (katalogdan), sonra tek adım. "Mesajınızı aldım", "kaydettim" deme.';
+export const BOS_CEVAP_NOTU = '[Sistem notu, kişi görmez] Son cevabın içi boştu ya da iç işini anlatıyordu. Kişinin son mesajına şimdi gerçek cevabını yaz: akıştaki sıradaki adım, kısa. "Mesajınızı aldım", "kaydettim" deme.';
 
 /** Model metni boş/bozuksa ve hata olduysa kişiye giden tek cümle. */
 export const YEDEK_CEVAP = 'Mesajınızı aldım. Furkan Bey en kısa sürede size buradan dönecek.';
@@ -882,9 +954,8 @@ export function kacanMesajlar(kayitlar: any[], kayitliIdler: Set<string>, simdi 
 // ── Kapanış + kartsız deneme (karar 2026-12-07) ─────────────────────────────
 // Bot görüşme önermez; cevabın sonunda çağrı gerekiyorsa tek kapanış cümlesi.
 // Aynı kapanış üst üste iki mesajda gitmez (talimata ek, kodda da emniyet).
-export const KAPANIS = 'İsterseniz denemenizi hemen açalım, kart gerekmiyor.';
-
-const kapanisKalibi = () => /[^\n.!?]*denemenizi hemen açalım, kart gerekmiyor[.!]?/i;
+// 2026-12-25: cümle değişti (bilgi.ts · KAPANIS); eskisi süren konuşmalarda duruyor, o da tanınır.
+const kapanisKalibi = () => /7 gün ücretsiz, kart yok\.\s*E-postanızı yazın, hesabınız açılsın[.!]?|[^\n.!?]*denemenizi hemen açalım, kart gerekmiyor[.!]?/i;
 
 export function kapanisVarMi(metin: string | null | undefined): boolean {
     return kapanisKalibi().test(String(metin ?? ''));
@@ -973,8 +1044,23 @@ export function soruKonulari(metin: string): string[] {
 /** Konuşma geçmişindeki bot mesajlarından + kayıttan sorulmuş konular. */
 export function sorulanlariBirlestir(kayitli: string[] | null | undefined, botMesajlari: string[]): string[] {
     const s = new Set(kayitli ?? []);
-    for (const m of botMesajlari) for (const k of soruKonulari(m)) s.add(k);
+    for (const m of botMesajlari) {
+        for (const k of soruKonulari(m)) s.add(k);
+        // Yeni kapanış soru değil ama e-posta ister (gelen adres kaydedilsin diye).
+        if (/e-postanızı yazın/i.test(m)) s.add('eposta');
+    }
     return [...s];
+}
+
+/**
+ * Sorulmuş olsa da yeniden sorulabilecek konular (2026-12-25): fiyat soruldu ama
+ * kişi sayısı belli değil; ya da "hangi alanda, kaç kişi" sorusunun yalnız yarısı
+ * cevaplandı (eksik yarı bir kez daha sorulur).
+ */
+export function yenidenSorulabilir(a: Aday, gelen: string, botMesajlari: string[]): string[] {
+    const bir = (k: string) => botMesajlari.filter((m) => soruKonulari(m).includes(k)).length < 2;
+    if (!a.ekip && (fiyatSorusuMu(gelen) || (a.sektor && bir('ekip')))) return ['ekip'];
+    return !a.sektor && a.ekip && bir('sektor') ? ['sektor'] : [];
 }
 
 /**
@@ -982,12 +1068,12 @@ export function sorulanlariBirlestir(kayitli: string[] | null | undefined, botMe
  * (e-posta ve salon adı alındı) ise bilgi toplayan her soru cümlesi atılır.
  * Geriye bir şey kalmazsa cevap olduğu gibi döner (sessiz kalmaktansa).
  */
-export function soruTekrariniAt(cevap: string, sorulanlar: string[] | null | undefined, soruYasak = false): string {
+export function soruTekrariniAt(cevap: string, sorulanlar: string[] | null | undefined, soruYasak = false, serbest: string[] = []): string {
     const sorulan = new Set(sorulanlar ?? []);
     let sonuc = String(cevap ?? '');
     for (const cumle of soruCumleleri(sonuc)) {
         const konular = cumleKonulari(cumle).filter((k) => !SORU_KORUNAN.has(k));
-        if (!konular.length) continue;
+        if (!konular.length || konular.some((k) => serbest.includes(k))) continue;
         if (soruYasak || konular.some((k) => sorulan.has(k))) sonuc = sonuc.replace(cumle, '');
     }
     sonuc = sonuc.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();

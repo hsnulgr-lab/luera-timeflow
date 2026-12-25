@@ -51,9 +51,11 @@ import { LoginNotice } from '@/components/LoginNotice';
 import { ConfirmDialogHost } from '@/components/ConfirmDialog';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { DesktopCalendarFace, DesktopReservationsFace, DesktopCustomersFace, MobileCalendarFace } from '@/pages/sectorFaces';
+import { girisYolu } from '@/lib/indirimKodu';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated, isLoading } = useAuth();
+  const { pathname, search } = useLocation();
 
   if (isLoading) {
     return (
@@ -67,7 +69,7 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    return <Navigate to={girisYolu(pathname, search)} replace />;
   }
 
   return <SubscriptionGate>{children}</SubscriptionGate>;

@@ -67,3 +67,15 @@ test('tarayıcı: /satin-al kodu taşır, oturumlu kişi /abonelik?kod= üstünd
     assert.match(p, /startCheckout\(plan, c, donus, \{ inlineError: inline, kod \}\)/);
     assert.match(oku('src/hooks/useBilling.ts'), /opts\?\.kod \? \{ discount_code: opts\.kod \} : \{\}/);
 });
+
+test('girişten geçen kişi plan, dönem ve kodu kaybetmez', async () => {
+    const { girisYolu } = await import('../src/lib/indirimKodu.ts');
+    assert.equal(girisYolu('/abonelik', '?plan=pro&cycle=monthly&kod=kurucu799'), '/login?plan=pro&cycle=monthly&kod=KURUCU799');
+    assert.equal(girisYolu('/abonelik', '?plan=pro&cycle=yearly'), '/login?plan=pro&cycle=yearly');
+    assert.equal(girisYolu('/abonelik', '?plan=pro&kod=%3Cscript%3E'), '/login?plan=pro&cycle=monthly');
+    for (const [p, q] of [['/abonelik', ''], ['/abonelik', '?plan=//x.com'], ['/calendar', '?plan=pro']]) assert.equal(girisYolu(p, q), '/login');
+    assert.match(oku('src/App.tsx'), /<Navigate to=\{girisYolu\(pathname, search\)\} replace \/>/);
+    const l = oku('src/pages/LoginPage.tsx');
+    assert.match(l, /const kod = indirimKodu\(params\.get\('kod'\)\);/);
+    assert.match(l, /`\/abonelik\?plan=\$\{plan\.id\}&cycle=\$\{cycle\}\$\{kod \? `&kod=\$\{kod\}` : ''\}`/);
+});

@@ -1,3 +1,5 @@
+> **2026-12-25:** Konuşma sırası: salon türü + kişi sayısı → hatırlatma sorusu → tek cümlelik çözüm → "7 gün ücretsiz, kart yok. E-postanızı yazın, hesabınız açılsın." Fiyat: önce kişi sayısı, sonra yalnız uyan tek fiyat. Ödeme bağlantısını yalnız sistem gönderir (ödemek isteyene ya da denemesinin son günü).
+>
 > **2026-12-23:** Bu belgedeki ANKARA50 teklifi BİTTİ. Geçerli teklif KURUCU SALON (499 / 799 / 1.199 TL, ilk 10 salon, aylık paketler, 12 ay sabit). Asıl kaynak: `supabase/functions/_shared/satis/bilgi.ts`.
 
 # TimeFlow WhatsApp Botu · Bilgi ve Kurallar

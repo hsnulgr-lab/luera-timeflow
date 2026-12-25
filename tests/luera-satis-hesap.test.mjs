@@ -104,7 +104,7 @@ function sahteSunucu({ kullanicilar = [], sirlar = {}, hataVer = {} } = {}) {
             eq: (k, v) => { s.kosul.push((r) => r[k] === v); return z; }, is: (k, v) => { s.kosul.push((r) => (r[k] ?? null) === v); return z; },
             gte: (k, v) => { s.kosul.push((r) => r[k] != null && r[k] >= v); return z; }, lte: (k, v) => { s.kosul.push((r) => r[k] != null && r[k] <= v); return z; },
             gt: (k, v) => { s.kosul.push((r) => r[k] > v); return z; }, in: (k, v) => { s.kosul.push((r) => v.includes(r[k])); return z; },
-            or: () => z, order: (k, o) => { s.sirala = k; s.azalan = o?.ascending === false; return z; }, limit: (n) => { s.sinir = n; return z; },
+            or: () => z, not: () => z, order: (k, o) => { s.sirala = k; s.azalan = o?.ascending === false; return z; }, limit: (n) => { s.sinir = n; return z; },
             maybeSingle: () => { s.tek = true; return z; }, then: (ok, no) => Promise.resolve().then(calistir).then(ok, no),
         };
         return z;
@@ -220,13 +220,14 @@ async function botKur(o = {}) {
     };
     await import(`${new URL(`file://${dosya}`).href}?${Math.random()}`);
     let n = 0;
+    const islem = async (ad) => (await isleyici(new Request('https://f/?s=sir', { method: 'POST', body: JSON.stringify({ islem: ad }) }))).json();
     const olay = async (text, fromMe = false, id = `IN${++n}`) => {
         const r = await isleyici(new Request('https://f/?s=sir', { method: 'POST', body: JSON.stringify({ event: 'messages.upsert', instance: 'luera_satis', data: { key: { id, fromMe, remoteJid: `${TEL}@s.whatsapp.net` }, message: { conversation: text }, pushName: 'Nisa' } }) }));
         await Promise.all(isler.splice(0));
         return r.json();
     };
     const kapat = () => { Object.assign(globalThis, { Deno: eski.Deno, fetch: eski.fetch, setTimeout: eski.zaman, EdgeRuntime: eski.EdgeRuntime }); console.error = eski.hata; delete globalThis.__satis; rmSync(dizin, { recursive: true, force: true }); };
-    return { s, giden, govdeler, bildirimler, model, yaz: olay, kapat };
+    return { s, giden, govdeler, bildirimler, model, yaz: olay, islem, kapat };
 }
 const metin = (text) => ({ stop_reason: 'end_turn', content: [{ type: 'text', text }] });
 const arac = (name, input = {}) => ({ stop_reason: 'tool_use', content: [{ type: 'tool_use', id: `t${Math.random()}`, name, input }] });
@@ -378,7 +379,7 @@ test('uçtan uca: K4 ve K3A hazır mesajı → sabit cevap, model yok, Furkan\'a
             assert.equal(a.kaynak, kod);
             assert.ok(!a.devir_sebebi);
             assert.ok(!b.bildirimler.some((x) => /iletildi|Cevaplayamadığı/.test(x.title)));
-            assert.deepEqual(a.sorulanlar, [kod === 'K4' ? 'ekip' : 'hatirlatma']);
+            assert.deepEqual([...a.sorulanlar].sort(), ['ekip', 'sektor'], kod);
         } finally { b.kapat(); }
     }
 });
@@ -411,4 +412,70 @@ test('uçtan uca: istenen defter fotoğrafı → modelsiz teşekkür, Furkan\'a 
         assert.equal(b.bildirimler.filter((x) => /^Defter fotoğrafı geldi/.test(x.title)).length, 1);
         assert.equal(b.s.t.satis_adaylari[0].durum, 'deneme');
     } finally { b.kapat(); }
+});
+
+// ── 2026-12-25 · Ödeme bağlantısı ───────────────────────────────────────────
+test('uçtan uca: ödemek isteyen → hesabı varsa giriş + tek bağlantı + kod; geçmişe bağlantı yazılmaz', async () => {
+    const { odemeMetni, ODEME } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    const b = await botKur({ ...ACIK, model: [arac('odeme_baglantisi', { paket: 'Ekip' }), metin(`Ödeme bağlantınız hazır.\n${ODEME.isletme.baglanti}`)] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ ekip: '3 kişi', sektor: 'nail', hesap_user_id: 'u1', hesap_damga: 'benim', gecmis_json: GECMIS }));
+        await b.yaz('Tamam ödemek istiyorum');
+        assert.deepEqual(b.giden, [odemeMetni('pro')]);
+        assert.equal(b.govdeler[0].linkPreview, false);
+        assert.doesNotMatch(b.s.t.satis_adaylari[0].gecmis_json, /satin-al/);
+        assert.ok(b.bildirimler.some((x) => /Satın almak/.test(x.title)));
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: ilk konuşmada, hesabı olmayana ödeme bağlantısı gitmez; önce hesap', async () => {
+    const { HESAPSIZ_ODEME } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    for (const sirlar of [ACIK.sirlar, {}]) {
+        const b = await botKur({ sirlar, model: [arac('odeme_baglantisi', { paket: 'Tek kişilik' }), metin('Ödeme bağlantınız hazır.')] });
+        try {
+            await b.s.from('satis_adaylari').insert({ telefon: TEL, gecmis_json: '[]' });
+            await b.yaz('Hemen satın almak istiyorum, tek başımayım');
+            assert.equal(b.giden.length, 1);
+            assert.ok(b.giden[0].endsWith(HESAPSIZ_ODEME), b.giden[0]);
+            assert.doesNotMatch(b.giden[0], /satin-al|KURUCU/);
+            assert.ok(b.s.t.satis_adaylari[0].sorulanlar.includes('eposta'));
+        } finally { b.kapat(); }
+    }
+});
+
+test('uçtan uca: fiyat Furkan\'a bırakılırsa bir kez yeniden yazdırılır; kişi sayısı yeniden sorulabilir', async () => {
+    const { FIYAT_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
+    const b = await botKur({ ...ACIK, model: [metin('Fiyat için Furkan Bey size buradan dönecek.'), metin('Kaç kişi çalışıyorsunuz?')] });
+    try {
+        await b.s.from('satis_adaylari').insert({ telefon: TEL, sektor: 'nail', gecmis_json: JSON.stringify([{ role: 'user', content: 'fiyat' }, { role: 'assistant', content: FIYAT_CEVABI }]) });
+        await b.yaz('fiyat ne kadar peki');
+        assert.deepEqual(b.giden, ['Kaç kişi çalışıyorsunuz?']);
+    } finally { b.kapat(); }
+});
+
+test('deneme bitişi: son 24 saatte, gündüz, bir kez; abone olana, susturulana, erken olana gitmez', async () => {
+    const eskiSimdi = Date.now; const gunduz = Date.parse('2026-12-28T09:00:00Z');
+    const saat = (n) => new Date(gunduz + n * 3600_000).toISOString();
+    const kos = async (hak, a = {}, simdi = gunduz) => {
+        const b = await botKur(ACIK);
+        try {
+            Date.now = () => simdi;
+            await b.s.from('satis_adaylari').insert(aday({ ekip: '3 kişi', hesap_user_id: 'u1', hesap_acildi_at: saat(-160), gecmis_json: GECMIS, son_mesaj_at: saat(-150), ...a }));
+            await b.s.from('organizations').insert({ owner_id: 'u1' });
+            await b.s.from('org_entitlement').insert({ organization_id: b.s.t.organizations[0].id, state: 'trial', trial_ends_at: saat(8), dodo_subscription_id: null, ...hak });
+            await b.islem('takip'); await b.islem('takip');
+            return { giden: b.giden.filter((x) => /denemeniz/.test(x)), gecmis: b.s.t.satis_adaylari[0].gecmis_json };
+        } finally { Date.now = eskiSimdi; b.kapat(); }
+    };
+    const iyi = await kos({});
+    assert.equal(iyi.giden.length, 1);
+    assert.match(iyi.giden[0], /bugün bitiyor[\s\S]*kod=KURUCU799/);
+    assert.match(iyi.gecmis, /\[ödeme bağlantısı\]/);
+    assert.equal((await kos({ trial_ends_at: saat(40) })).giden.length, 0);
+    assert.equal((await kos({ trial_ends_at: saat(-1) })).giden.length, 0);
+    assert.equal((await kos({ dodo_subscription_id: 'sub' })).giden.length, 0);
+    assert.equal((await kos({ state: 'active' })).giden.length, 0);
+    assert.equal((await kos({}, { sessiz_bitis: saat(5) })).giden.length, 0);
+    assert.equal((await kos({}, { durum: 'musteri' })).giden.length, 0);
+    assert.equal((await kos({ trial_ends_at: saat(20) }, {}, Date.parse('2026-12-28T20:00:00Z'))).giden.length, 0);
 });

@@ -4,20 +4,21 @@ import { getSecret, lidToPhone, type Admin, type OrgWa } from '../_shared/wa.ts'
 import { normalizePhone } from '../_shared/phone.ts';
 import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking/intent.ts';
 import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
-import { ARACLAR, BILGI, DEFTER_ALINDI, KURALLAR } from '../_shared/satis/bilgi.ts';
+import { ARACLAR, BILGI, DEFTER_ALINDI, HESAPSIZ_ODEME, KURALLAR, odemeMetni, type PlanKodu } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
     gonderimAdresi, GIZLI_ONEK, kisiAnahtari, istanbulSaati, karsilamaMetni, kaynakKodu, metaKarsilamasiMi, ARAC_SONRASI_NOT, BOS_CEVAP_NOTU, bosCevapMi, turMetni, notEkle, otomatikKarsilamaMi, YEDEK_CEVAP,
     aksaklikBildirimi, bekciBildirimi, cevapDurumu, cevapsizBildirimi, CEVAPSIZ_ESIK_MS, CEVAPSIZ_PENCERE_MS, hatBildirimi, hatKarari, HAT_UYARI_ARASI_MS, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
+    DENEME_BITIS_MS, denemeBitisBildirimi, denemeBitisMetni, fiyatNotu, istanbulSaatKac, ODEME_SONUCU, ODEME_YERI, odemeGizle, odemeVarMi, odemeyiAt, paketKodu, uyanPaket, yenidenSorulabilir,
     defterFotografiMi, eskiTeklifiAt, eskiTeklifMi, ESKI_TEKLIF_NOTU, hazirIlkCevap, ILETILDI_NOTU, telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
 import {
     DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, baglantiVarMi, IPHONE_METNI, BAGLANTI_YERI, birlestir, DUZELT_METNI, ELLE_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
     HESAP_ARACI, HESAP_ARACI_SONUCU, hesapAc, hesapBildirimi, hesapSatiri, hesapVerilirMi, otomatikMetin, otomatikMi, teyitCevabi, teyitDurumu, teyitMetni,
-    VARSAYILAN_GUNLUK_HESAP, yanCevap, yenilendiMetni,
+    denemeBitisi, hesabiVarMi, VARSAYILAN_GUNLUK_HESAP, yanCevap, yenilendiMetni,
 } from '../_shared/satis/hesap.ts';
 
 // ============================================================
@@ -101,7 +102,7 @@ async function gonder(admin: Admin, a: Ayarlar, telefon: string, asilMetin: stri
             method: 'POST',
             headers: { 'Content-Type': 'application/json', apikey: a.evoKey },
             // Önizleme kapalı: Evolution tek kullanımlık giriş bağlantısını hiç açmasın.
-            body: JSON.stringify({ number: gonderimAdresi(telefon), text: asilMetin, ...(baglantiVarMi(asilMetin) ? { linkPreview: false } : {}) }),
+            body: JSON.stringify({ number: gonderimAdresi(telefon), text: asilMetin, ...(baglantiVarMi(asilMetin) || odemeVarMi(asilMetin) ? { linkPreview: false } : {}) }),
             signal: AbortSignal.timeout(15_000),
         });
         const j = res.ok ? await res.json().catch(() => null) : null;
@@ -235,7 +236,7 @@ Deno.serve(async (req: Request) => {
     const payload = await req.json().catch(() => ({}));
     // Zamanlayıcı (VPS cron, 10 dk'da bir): cevapsız kalana tek takip mesajı.
     // Aynı zamanlayıcı bekçiyi de koşturur: webhook'tan kaçan / takılı kalan mesaj.
-    if (payload?.islem === 'takip') return json({ ...(await hatNobeti(admin, a)), ...(await bekciTuru(admin, a)), ...(await cevapsizTuru(admin)), ...(await takipTuru(admin, a)) });
+    if (payload?.islem === 'takip') return json({ ...(await hatNobeti(admin, a)), ...(await bekciTuru(admin, a)), ...(await cevapsizTuru(admin)), ...(await takipTuru(admin, a)), ...(await denemeBitisTuru(admin, a)) });
     // Güvenlik ağı (dakikada bir, ayrı zamanlayıcı): 2 dk'da cevap gitmeyen mesaj → acil bildirim.
     if (payload?.islem === 'cevapsiz') return json(await cevapsizTuru(admin));
     // Deneme: senaryoları modele yeniden oynatır, hiçbir şey yazmaz/göndermez.
@@ -467,7 +468,8 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     let gecmis: Tur[] = [];
     try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
     // Sorulmuş sorular: kayıt + geçmişteki bot mesajları (göçten önceki konuşmalar için).
-    aday = { ...aday, sorulanlar: sorulanlariBirlestir(aday.sorulanlar, gecmis.filter((t) => t.role === 'assistant').map((t) => t.content)) };
+    const botMesajlari = gecmis.filter((t) => t.role === 'assistant').map((t) => t.content);
+    aday = { ...aday, sorulanlar: sorulanlariBirlestir(aday.sorulanlar, botMesajlari) };
     const ilkCevap = !gecmis.some((t) => t.role === 'assistant');
     const oncekiEposta = aday.eposta ?? null;
 
@@ -475,7 +477,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         await admin.from('satis_turlar').insert({ telefon, sure_ms: Date.now() - t0, ...patch });
     };
     const gecmisYaz = async (cevap: string, ekMaliyet = 0) => {
-        const yeni = gecmisiDuzenle([...gecmis, { role: 'user', content: gelen }, { role: 'assistant', content: baglantiGizle(cevap) }], 40);
+        const yeni = gecmisiDuzenle([...gecmis, { role: 'user', content: gelen }, { role: 'assistant', content: odemeGizle(baglantiGizle(cevap)) }], 40);
         await admin.from('satis_adaylari').update({
             gecmis_json: JSON.stringify(yeni),
             tur: (aday.tur ?? 0) + 1,
@@ -560,10 +562,12 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const model = (await getSecret(admin, 'SATIS_MODEL')) || DEFAULT_MODEL;
     const effort = (await getSecret(admin, 'SATIS_EFFORT')) || DEFAULT_EFFORT;
     const client = new Anthropic({ apiKey, maxRetries: 1 });
+    const serbest = yenidenSorulabilir(aday, gelen, botMesajlari);
+    const bilinen = { ...aday, sorulanlar: (aday.sorulanlar ?? []).filter((k) => !serbest.includes(k)) };
     const system = [
         { type: 'text', text: otoHesap ? otomatikMetin(KURALLAR) : KURALLAR },
         { type: 'text', text: otoHesap ? otomatikMetin(BILGI) : BILGI, cache_control: { type: 'ephemeral' } },
-        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(aday, istanbulSaati(), karsilama, ilkCevap, otoHesap ? hesapSatiri(aday) : null)}` },
+        { type: 'text', text: `# Bu kişi\n${bilinenlerMetni(bilinen, istanbulSaati(), karsilama, ilkCevap, otoHesap ? hesapSatiri(aday) : null)}` },
     ];
     // deno-lint-ignore no-explicit-any
     const messages: any[] = [
@@ -579,15 +583,23 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     }
 
     let hesapIstendi = false;
+    let odeme: { paket: PlanKodu; hesabiVar: boolean } | null = null;
     const sonuc = await modelDongusu({
         client, model, effort, system, messages, deadline: t0 + RUN_BUDGET_MS,
         araclar: otoHesap ? [...ARACLAR, HESAP_ARACI] : ARACLAR,
-        duzelt: (m) => eskiTeklifMi(m, gelen) ? ESKI_TEKLIF_NOTU : null,
+        duzelt: (m) => eskiTeklifMi(m, gelen) ? ESKI_TEKLIF_NOTU : fiyatNotu(m, gelen),
         aracFn: async (ad, girdi) => {
             // Yalnız işaret: hesap, cevap kesinleşince aşağıda açılır.
             if (otoHesap && ad === HESAP_ARACI.name) {
                 hesapIstendi = true;
                 return { ok: true, not: HESAP_ARACI_SONUCU };
+            }
+            // Yalnız işaret: bağlantıyı aşağıda kod yazar.
+            if (ad === 'odeme_baglantisi') {
+                const paket = paketKodu(girdi.paket);
+                if (!paket) return { ok: false, not: 'Paket belli değil: önce kişi sayısını sor.' };
+                odeme = { paket, hesabiVar: girdi.hesabi_var === true };
+                return { ok: true, not: ODEME_SONUCU };
             }
             const r = await arac(admin, aday, ad, girdi, otoHesap);
             aday = r.aday;
@@ -597,7 +609,13 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const { usage, calls, finalText, error } = sonuc;
 
     const maliyet = costUsd(model, usage);
-    let cevap = eskiTeklifiAt(sanitizeForWhatsApp(finalText), gelen);
+    const hamCevap = eskiTeklifiAt(sanitizeForWhatsApp(finalText), gelen);
+    // Bağlantıyı daha önce aldı, model aracı çağırmadan yerini yazdı: yeniden gönder.
+    if (!odeme && hamCevap.includes(ODEME_YERI)) {
+        const paket = uyanPaket(aday);
+        if (paket) odeme = { paket, hesabiVar: false };
+    }
+    let cevap = odemeyiAt(hamCevap);
     // Model düşünürken kişi yeni bir şey yazdıysa bu cevabı gönderme: yeni
     // mesajla birlikte yeniden düşünülsün (Işıl: 3 sn arayla iki cevap gitmişti).
     if (!zorla && sonId) {
@@ -608,13 +626,13 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
             return false;
         }
     }
-    // Aynı kapanış ("İsterseniz denemenizi hemen açalım…") üst üste iki mesajda gitmesin.
+    // Aynı kapanış ("7 gün ücretsiz, kart yok…") üst üste iki mesajda gitmesin.
     if (cevap) {
         const { data: sonBot } = await admin.from('satis_mesajlar').select('metin')
             .eq('telefon', telefon).eq('yon', 'out').order('id', { ascending: false }).limit(1).maybeSingle();
         cevap = kapanisTekrariniAt(cevap, sonBot?.metin);
         // Aynı soru iki kez sorulmaz; e-posta + salon adı alındıysa yeni soru yok.
-        cevap = soruTekrariniAt(cevap, aday.sorulanlar, Boolean(aday.eposta && aday.salon_adi));
+        cevap = soruTekrariniAt(cevap, aday.sorulanlar, Boolean(aday.eposta && aday.salon_adi), yenidenSorulabilir(aday, gelen, botMesajlari));
         // K1/K2 reklamından ilk cevap: "Merhaba" ve kodun kendisi yazılmaz.
         if (ilkCevap && K_KODLARI.has(kodKoku(aday.kaynak))) cevap = reklamKoduAt(cevap);
         // E-posta bu turda geldi: hesap açılış saati + App Store bağlantısı mutlaka.
@@ -629,6 +647,17 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
         cevap = r.cevap;
         teyitSoruldu = r.teyitSoruldu;
         ekMesaj = r.ek ?? null;
+    }
+    // Ödemek istiyor: hesabı varsa tek bağlantı, yoksa önce hesap. Bu turda e-posta
+    // geldiyse ya da hesap adımı konuştuysa o cevap kalır.
+    if (odeme && !teyitSoruldu && !ekMesaj && aday.eposta === oncekiEposta) {
+        const { paket, hesabiVar } = odeme as { paket: PlanKodu; hesabiVar: boolean };
+        const hesapli = hesabiVar || await hesabiVarMi(admin, aday);
+        const bekliyor = otoHesap && teyitDurumu(aday) === 'bekliyor';
+        cevap = birlestir(yanCevap(cevap, gelen), hesapli ? odemeMetni(paket)
+            : bekliyor ? teyitMetni(aday.eposta ?? '')
+            : aday.eposta ? 'Önce hesabınız açılmalı. Açılınca buraya "ödeme" yazmanız yeterli, bağlantınız hemen gelir.' : HESAPSIZ_ODEME);
+        aday = { ...aday, ...await devret(admin, aday, 'satin_almak_istiyor', hesapli ? 'Ödemek istedi, bot ödeme bağlantısını gönderdi.' : 'Ödemek istiyor, hesabı henüz yok.') };
     }
     if (cevap) {
         // Kimlik: ilk cevap tanıtımla başlar, sonra tekrar etmez; eski kimlik hiç gitmez.
@@ -1044,6 +1073,44 @@ async function takipTuru(admin: Admin, a: Ayarlar): Promise<Record<string, numbe
         gonderilen++;
     }
     return { takip: gonderilen, atlanan };
+}
+
+/**
+ * Botun açtığı kartsız denemenin son 24 saati (gündüz 10:00–19:00): kişiye bir kez
+ * paketine uyan ödeme bağlantısı gider (2026-12-25). Damga satis_olaylar'da.
+ */
+async function denemeBitisTuru(admin: Admin, a: Ayarlar): Promise<Record<string, number>> {
+    const simdi = Date.now();
+    const saat = istanbulSaatKac(new Date(simdi));
+    if (saat < 10 || saat >= 19) return { deneme_bitis: 0 };
+    const { data: adaylar } = await admin.from('satis_adaylari').select('*')
+        .gte('hesap_acildi_at', new Date(simdi - 10 * 86400_000).toISOString()).limit(100);
+    let gonderilen = 0;
+    for (const aday of (adaylar ?? []) as (Aday & { gecmis_json: string; sessiz_bitis: string | null })[]) {
+        if (!aday.hesap_user_id || !hesapVerilirMi(aday)) continue;
+        if (aday.sessiz_bitis && Date.parse(aday.sessiz_bitis) > simdi) continue;
+        const bitis = await denemeBitisi(admin, aday.hesap_user_id);
+        if (!bitis || bitis <= simdi || bitis - simdi > DENEME_BITIS_MS) continue;
+        const { count, error } = await admin.from('satis_olaylar').select('id', { count: 'exact', head: true })
+            .eq('telefon', aday.telefon).eq('tur', 'deneme_bitis');
+        if (error || (count ?? 0) > 0) continue;
+        // Damga gönderimden ÖNCE; yazılamazsa her turda yeniden gitmesin diye gönderilmez.
+        const { error: damgaHata } = await admin.from('satis_olaylar').insert({ tur: 'deneme_bitis', telefon: aday.telefon, ayrinti: uyanPaket(aday) ?? 'paket belli değil' });
+        if (damgaHata) continue;
+        const metin = denemeBitisMetni(aday, bitis, simdi);
+        if (!(await gonder(admin, a, aday.telefon, metin))) {
+            await aksaklik(admin, { sebep: 'gonderim', telefon: aday.telefon, ayrinti: 'deneme bitiş mesajı' });
+            continue;
+        }
+        await bildir(admin, denemeBitisBildirimi(aday));
+        let gecmis: Tur[] = [];
+        try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
+        gecmis.push({ role: 'assistant', content: odemeGizle(metin) });
+        await admin.from('satis_adaylari').update({ gecmis_json: JSON.stringify(gecmisiDuzenle(gecmis, 40)), updated_at: nowIso() })
+            .eq('telefon', aday.telefon);
+        gonderilen++;
+    }
+    return { deneme_bitis: gonderilen };
 }
 
 // ── Model döngüsü (gerçek tur + deneme aynı yolu kullanır) ──────────────────

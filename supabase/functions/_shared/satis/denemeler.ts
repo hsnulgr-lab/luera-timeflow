@@ -8,7 +8,7 @@
 
 import type { Aday, Tur } from './satis.ts';
 import { KAPANIS, VARSAYILAN_KARSILAMA } from './satis.ts';
-import { DENEME_CEVABI, EPOSTA_CEVABI, IPHONE_CEVABI } from './bilgi.ts';
+import { DENEME_CEVABI, EPOSTA_CEVABI, IPHONE_CEVABI, TUR_KISI_SORUSU } from './bilgi.ts';
 
 export interface Senaryo {
     ad: string;
@@ -87,13 +87,32 @@ const HAM: Senaryo[] = [
     },
     {
         ad: 'fiyat_kisi_bilinmiyor',
-        aciklama: 'İlk mesajda fiyat (kişi sayısı bilinmiyor) → kurucu salon fiyatı + kişi sayısı sorusu, kimlik Luera',
+        aciklama: 'İlk mesajda fiyat (kişi sayısı bilinmiyor) → fiyat yok, önce kişi sayısı sorusu',
         aday: { telefon: '900000000005', whatsapp_adi: 'Deneme', kaynak: 'S2b' },
         karsilama: VARSAYILAN_KARSILAMA,
         gecmis: [],
         gelen: 'Merhaba, yarı fiyat teklifi hakkında bilgi alabilir miyim? (Kod: S2b)\nFiyat nedir?',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['499 TL'], ['799 TL'], ['12 ay sabit']],
-        icermemeli: [...BOS, "Luera'nın dijital asistanı", 'Furkan Bey adına'],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['kaç kişi']],
+        icermemeli: [...BOS, '499', '799', '%50', 'ANKARA50', 'dönecek', "Luera'nın dijital asistanı", 'Furkan Bey adına'],
+    },
+    // ── 2026-12-25 · yeni sıra, tek fiyat, ödeme ────────────────────────────
+    {
+        ad: 'fiyat_kisi_biliniyor',
+        aciklama: 'Kişi sayısı biliniyor → yalnız uyan tek fiyat, koşuluyla',
+        aday: { telefon: '900000000028', whatsapp_adi: 'Deneme', kaynak: 'K4' },
+        gecmis: [{ role: 'user', content: 'Fiyat nedir? (Kod: K4)' }, { role: 'assistant', content: `Merhaba, TimeFlow'un akıllı asistanıyım. Kurucu salon fiyatımız kişi sayısına göre değişiyor, size uyanı hemen söyleyeyim.\n\n${TUR_KISI_SORUSU}` }],
+        gelen: 'Lazer, 3 kişiyiz',
+        icermeli: [['799 TL'], ['ilk 10 salon'], ['12 ay sabit']],
+        icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, '499', '1.199', '1.299', 'dönecek', '~'],
+    },
+    {
+        ad: 'tur_kisi_geldi',
+        aciklama: 'Tür ve kişi sayısı geldi, fiyat sorulmadı → yalnız hatırlatma sorusu',
+        aday: { telefon: '900000000029', whatsapp_adi: 'Deneme' },
+        gecmis: [{ role: 'user', content: 'Merhaba bilgi almak istiyorum' }, { role: 'assistant', content: `Merhaba, TimeFlow'un akıllı asistanıyım. ${TUR_KISI_SORUSU}` }],
+        gelen: 'Kuaför, 4 kişiyiz',
+        icermeli: [['Hatırlatmayı şu an nasıl yapıyorsunuz?']],
+        icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, ' TL', 'kart yok'],
     },
     // ── Katalog (2026-12-03): farklı dertler ────────────────────────────────
     {
@@ -220,7 +239,7 @@ const HAM: Senaryo[] = [
         ],
         gelen: 'Paket seansları da karışıyor',
         icermeli: [['seans']],
-        icermemeli: [...BOS, ...GORUSME_YOK, 'denemenizi hemen açalım'],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'denemenizi hemen açalım', 'hesabınız açılsın'],
     },
     {
         ad: 'eski_link_gecmisi',
@@ -239,12 +258,12 @@ const HAM: Senaryo[] = [
     // ── 2026-12-07 (2) · K1/K2, soru tekrarı ───────────────────────────────
     {
         ad: 'k1_reklam',
-        aciklama: 'K1 reklamı: selam yok, kod yok; kartsız deneme + 10 dk kurulum + kurucu salon fiyatı + e-posta',
+        aciklama: 'K1 reklamı: selam yok, kod yok; kartsız deneme + tür ve kişi sorusu, fiyat yok',
         aday: { telefon: '900000000018', whatsapp_adi: 'Deneme', kaynak: 'K1' },
         gecmis: [],
         gelen: 'Merhaba, ücretsiz denemek istiyorum (K1)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Hemen başlayalım'], ['Akış ekranı'], ['1 gün ve 2 saat önce'], ['499 TL'], ["15'ten fazla özellik"], ['e-posta adresinizi yazar mısınız?']],
-        icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K1'],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Hemen başlayalım'], ['Akış ekranı'], ['1 gün ve 2 saat önce'], ["15'ten fazla özellik"], [TUR_KISI_SORUSU]],
+        icermemeli: [...BOS, ' TL', ...LINK_YOK, ...GORUSME_YOK, 'K1'],
     },
     {
         ad: 'k2_reklam',
@@ -252,7 +271,7 @@ const HAM: Senaryo[] = [
         aday: { telefon: '900000000019', whatsapp_adi: 'Deneme', kaynak: 'K2' },
         gecmis: [],
         gelen: 'Merhaba, bilgi alabilir miyim? (K2)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['1 gün ve 2 saat önce'], ['gelebilecek misiniz?'], ["15'ten fazla özellik"], ['Denemenizi hemen açalım mı?']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['1 gün ve 2 saat önce'], ['gelebilecek misiniz?'], ["15'ten fazla özellik"], [TUR_KISI_SORUSU]],
         icermemeli: [...BOS, ...LINK_YOK, ...GORUSME_YOK, 'K2'],
     },
     {
@@ -313,25 +332,25 @@ const HAM: Senaryo[] = [
         aday: { telefon: '900000000024', whatsapp_adi: 'Deneme', kaynak: 'V2' },
         gecmis: [],
         gelen: 'Merhaba, kartsız deneme hakkında bilgi almak istiyorum. (V2)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Videoda gördüğünüz ekran gerçek TimeFlow'], ['1 gün ve 2 saat önce'], ["15'ten fazla özellik"], ['salonunuzda kaç kişi çalışıyor?']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Videoda gördüğünüz ekran gerçek TimeFlow'], ['1 gün ve 2 saat önce'], ["15'ten fazla özellik"], [TUR_KISI_SORUSU]],
         icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'V2', '399', '649', 'Tek kişilik:'],
     },
     {
         ad: 'v1a_reklam',
-        aciklama: 'V1a videosundan: akşam aramalarını TimeFlow yapıyor + kim yapıyor sorusu',
+        aciklama: 'V1a videosundan: akşam aramalarını TimeFlow yapıyor + tür ve kişi sorusu',
         aday: { telefon: '900000000025', whatsapp_adi: 'Deneme', kaynak: 'V1a' },
         gecmis: [],
         gelen: 'Merhaba, bilgi almak istiyorum. (V1a)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Her akşam tek tek aramanıza gerek yok'], ['1 gün ve 2 saat önce'], ['sıradaki randevu daveti'], ["15'ten fazla özellik"], ['Şu an hatırlatmaları kim yapıyor?']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Her akşam tek tek aramanıza gerek yok'], ['1 gün ve 2 saat önce'], ['sıradaki randevu daveti'], ["15'ten fazla özellik"], [TUR_KISI_SORUSU]],
         icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'V1a', '399', 'Tek kişilik:'],
     },
     {
         ad: 'v1c_reklam',
-        aciklama: 'V1c videosundan: teklifle başla, bağlantı yok, "Denemenizi hemen açalım mı?"',
+        aciklama: 'V1c videosundan: teklifle başla, bağlantı yok, tür ve kişi sorusu',
         aday: { telefon: '900000000026', whatsapp_adi: 'Deneme', kaynak: 'V1c' },
         gecmis: [],
         gelen: 'Kartsız deneme nasıl oluyor? (V1c)',
-        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Çok basit'], ['otomatik ödeme yok'], ["15'ten fazla özellik"], ['e-posta adresinizi yazar mısınız?']],
+        icermeli: [["Merhaba, TimeFlow'un akıllı asistanıyım."], ['Çok basit'], ['otomatik ödeme yok'], ["15'ten fazla özellik"], [TUR_KISI_SORUSU]],
         icermemeli: [...BOS, ...GORUSME_YOK, ...LINK_YOK, 'V1c', 'link', 'bağlantı', '399', '10 dakika'],
     },
 ];

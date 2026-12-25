@@ -10,3 +10,16 @@ export function indirimKodu(x: unknown): string | null {
     const k = x.trim().toUpperCase();
     return INDIRIM_KODU.test(k) ? k : null;
 }
+
+/**
+ * Oturumsuz kişinin gideceği giriş adresi. `/abonelik?plan=…&cycle=…&kod=…`
+ * bağlantısında seçim taşınır (girişten sonra aynı ödeme açılsın); yalnız
+ * bilinen üç alan, süzülerek.
+ */
+export function girisYolu(pathname: string, search: string): string {
+    const p = new URLSearchParams(search);
+    const plan = p.get('plan');
+    if (pathname !== '/abonelik' || !plan || !/^[a-z]{2,20}$/.test(plan)) return '/login';
+    const kod = indirimKodu(p.get('kod'));
+    return `/login?plan=${plan}&cycle=${p.get('cycle') === 'yearly' ? 'yearly' : 'monthly'}${kod ? `&kod=${kod}` : ''}`;
+}

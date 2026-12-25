@@ -22,6 +22,7 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { SplashScreen } from '@/components/SplashScreen';
+import { indirimKodu } from '@/lib/indirimKodu';
 import { planById } from '@/lib/plans';
 import { showLoginNotice } from '@/lib/loginNotice';
 import {
@@ -138,7 +139,9 @@ export const LoginPage = () => {
     // ya da giriş biter bitmez o planın abonelik sayfası açılır.
     const plan = planById(params.get('plan'));
     const cycle = params.get('cycle') === 'yearly' ? 'yearly' : 'monthly';
-    const planDest = plan ? `/abonelik?plan=${plan.id}&cycle=${cycle}` : null;
+    // İndirim kodu da taşınır: yoksa girişten geçen kişi tam fiyatı görürdü.
+    const kod = indirimKodu(params.get('kod'));
+    const planDest = plan ? `/abonelik?plan=${plan.id}&cycle=${cycle}${kod ? `&kod=${kod}` : ''}` : null;
     // Abonelik e-postasından gelen (?sonra=abonelik): girişten sonra paket
     // ekranı. BEYAZ LİSTE — adres parametreden okunmaz, açık yönlendirme
     // olmaz. Yeni kayıtta geçmez: yeni işletmenin yeri kurulum. E-posta
