@@ -126,12 +126,16 @@ Tanınmayan kod → genel karşılama. Reklamın konusu kişinin derdi diye kayd
 yok = kapalı (bot eskisi gibi, hesabı Furkan açar), `acik` = herkese, virgüllü numara listesi = yalnız onlara
 (deneme için). Açıkken: e-posta → "Adres doğru mu?" → "evet" → hesap açılır (kartsız 7 gün, göç 124), giriş
 bağlantısı aynı konuşmaya gider (önizlemesiz; iPhone bilgisi ayrı ikinci mesaj), "Deneme açıldı" bildirimi gelir. Kurallar `_shared/satis/hesap.ts`:
-- Kayıtlı e-postaya bağlantı ASLA gitmez → "Hesabı siz açın" acil bildirimi, kişiye elle yol metni.
+- Kayıtlı e-postaya bağlantı ASLA gitmez, ikinci deneme açılmaz → kişiye kibar metin + giriş adresi, Furkan'a sessiz bilgi (2026-12-27).
+- Aynı numara başka e-posta verirse ikinci deneme açılmaz → kibar metin, adres değişikliği Furkan'a bildirilir.
+- Hesap açılamazsa kişiye "Hesabınızı birazdan açıp bağlantıyı buradan göndereceğiz.", Furkan'a "Hesabı siz açın" acil bildirimi.
+- "Deneme açıldı" bildiriminde salon, kişi sayısı, reklam kodu. Salon adı kurulumda yazılırsa ayrıca bir kez bildirilir.
+- Test hesapları `satis_test_hesaplari` tablosunda (göç 155); bildirimlerinin başında "TEST" yazar, başka hiçbir şey değişmez.
 - Numara başına tek hesap; 24 saatte en çok 10 (`SATIS_HESAP_GUNLUK` ile değişir); kişi başına 5 bağlantı.
 - Hesaba bir kez girildiyse yeni bağlantı verilmez, giriş ekranına ("Şifremi unuttum") yönlendirilir.
 - Bağlantı hiçbir tabloya / bildirime yazılmaz; yerinde "[giriş bağlantısı]" durur.
 - Yalın "evet / hayır" Claude'a gitmez. Olaylar: `satis_olaylar.tur = 'hesap'`.
-Kapatmak: `delete from app_secrets where key = 'SATIS_HESAP_OTOMATIK';` (anında, yükleme gerekmez).
+Bakmak / açmak / kapatmak / test işaretlemek: `bash ops/satis-hesap.sh durum | ac | kapat | isaretle` (anında, yükleme gerekmez).
 
 ## Adaylara bakmak
 Studio → SQL:

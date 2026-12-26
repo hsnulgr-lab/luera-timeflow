@@ -16,9 +16,9 @@ import {
 } from '../_shared/satis/satis.ts';
 
 import {
-    DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, baglantiVarMi, IPHONE_METNI, BAGLANTI_YERI, birlestir, DUZELT_METNI, ELLE_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
+    ACILAMADI_METNI, DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, baglantiVarMi, IPHONE_METNI, BAGLANTI_YERI, birlestir, DUZELT_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
     HESAP_ARACI, HESAP_ARACI_SONUCU, hesapAc, hesapBildirimi, hesapSatiri, hesapVerilirMi, otomatikMetin, otomatikMi, teyitCevabi, teyitDurumu, teyitMetni,
-    denemeBitisi, hesabiVarMi, VARSAYILAN_GUNLUK_HESAP, yanCevap, yenilendiMetni,
+    denemeBitisi, hesabiVarMi, IKINCI_METNI, KAYITLI_METNI, kurulumdakiSalonAdi, salonAdiBildirimi, testBasligi, testHesabiMi, VARSAYILAN_GUNLUK_HESAP, yanCevap, yenilendiMetni,
 } from '../_shared/satis/hesap.ts';
 
 // ============================================================
@@ -236,7 +236,7 @@ Deno.serve(async (req: Request) => {
     const payload = await req.json().catch(() => ({}));
     // Zamanlayıcı (VPS cron, 10 dk'da bir): cevapsız kalana tek takip mesajı.
     // Aynı zamanlayıcı bekçiyi de koşturur: webhook'tan kaçan / takılı kalan mesaj.
-    if (payload?.islem === 'takip') return json({ ...(await hatNobeti(admin, a)), ...(await bekciTuru(admin, a)), ...(await cevapsizTuru(admin)), ...(await takipTuru(admin, a)), ...(await denemeBitisTuru(admin, a)) });
+    if (payload?.islem === 'takip') return json({ ...(await hatNobeti(admin, a)), ...(await bekciTuru(admin, a)), ...(await cevapsizTuru(admin)), ...(await takipTuru(admin, a)), ...(await denemeBitisTuru(admin, a)), ...(await salonAdiTuru(admin)) });
     // Güvenlik ağı (dakikada bir, ayrı zamanlayıcı): 2 dk'da cevap gitmeyen mesaj → acil bildirim.
     if (payload?.islem === 'cevapsiz') return json(await cevapsizTuru(admin));
     // Deneme: senaryoları modele yeniden oynatır, hiçbir şey yazmaz/göndermez.
@@ -692,11 +692,14 @@ async function hesapAdimi(admin: Admin, aday: Aday): Promise<{ metin: string; ek
     const sinir = Number(await getSecret(admin, 'SATIS_HESAP_GUNLUK')) || VARSAYILAN_GUNLUK_HESAP;
     const s = await hesapAc(admin, aday, sinir);
     await olay(admin, 'hesap', aday.telefon, s.tur === 'elle' ? `elle: ${s.sebep}` : s.tur);
-    if (s.tur === 'acildi' || s.tur === 'elle') await bildir(admin, hesapBildirimi(aday, s));
+    if (s.tur === 'acildi' || s.tur === 'elle' || s.tur === 'kayitli') {
+        await bildir(admin, testBasligi(hesapBildirimi(aday, s), await testHesabiMi(admin, aday.hesap_user_id)));
+    }
     if (s.tur === 'acildi') return { metin: acildiMetni(s.baglanti), ek: IPHONE_METNI };
     if (s.tur === 'yenilendi') return { metin: yenilendiMetni(s.baglanti), ek: null };
     if (s.tur === 'girmis') return { metin: GIRMIS_METNI, ek: null };
-    return { metin: aday.hesap_user_id ? YEDEK_CEVAP : ELLE_METNI, ek: null };
+    if (s.tur === 'kayitli') return { metin: KAYITLI_METNI, ek: null };
+    return { metin: aday.hesap_user_id ? YEDEK_CEVAP : ACILAMADI_METNI, ek: null };
 }
 
 async function otomatikHesap(admin: Admin, ilkAday: Aday, o: {
@@ -717,8 +720,8 @@ async function otomatikHesap(admin: Admin, ilkAday: Aday, o: {
     const itiraz = /hay[ıi]r|yanl[ıi][şs]|de[ğg]il/iu.test(o.gelen);
 
     if (durum === 'acik') {
-        // Açılmış hesabın adresi değişmek isteniyor: Furkan'a bildirim gitti.
-        if (degisti) return { aday, cevap: YEDEK_CEVAP, teyitSoruldu: null };
+        // Aynı numaraya ikinci deneme açılmaz; adres değişikliği için Furkan'a bildirim gitti.
+        if (degisti) return { aday, cevap: birlestir(yan, IKINCI_METNI), teyitSoruldu: null };
         if (!istendi) return { aday, cevap: temiz, teyitSoruldu: null };
         const h = await hesapAdimi(admin, aday);
         return { aday, cevap: birlestir(yan, h.metin), teyitSoruldu: null, ek: h.ek };
@@ -1076,6 +1079,27 @@ async function takipTuru(admin: Admin, a: Ayarlar): Promise<Record<string, numbe
 }
 
 /**
+ * Deneme açılırken salon adı çoğu zaman bilinmez (bot sormaz). Kişi kurulumda yazınca
+ * adaya işlenir ve Furkan'a bir kez bildirilir; ad dolduğu için tekrar etmez (2026-12-27).
+ */
+async function salonAdiTuru(admin: Admin): Promise<Record<string, number>> {
+    const { data: adaylar } = await admin.from('satis_adaylari').select('*')
+        .is('salon_adi', null).gte('hesap_acildi_at', new Date(Date.now() - 8 * 86400_000).toISOString()).limit(100);
+    let bulunan = 0;
+    for (const aday of (adaylar ?? []) as Aday[]) {
+        if (!aday.hesap_user_id || await testHesabiMi(admin, aday.hesap_user_id)) continue;
+        const ad = await kurulumdakiSalonAdi(admin, aday.hesap_user_id);
+        if (!ad) continue;
+        const { data: yazildi } = await admin.from('satis_adaylari').update({ salon_adi: ad })
+            .eq('telefon', aday.telefon).is('salon_adi', null).select('telefon');
+        if (!yazildi?.length) continue;
+        await bildir(admin, salonAdiBildirimi({ ...aday, salon_adi: ad }));
+        bulunan++;
+    }
+    return { salon_adi: bulunan };
+}
+
+/**
  * Botun açtığı kartsız denemenin son 24 saati (gündüz 10:00–19:00): kişiye bir kez
  * paketine uyan ödeme bağlantısı gider (2026-12-25). Damga satis_olaylar'da.
  */
@@ -1102,7 +1126,7 @@ async function denemeBitisTuru(admin: Admin, a: Ayarlar): Promise<Record<string,
             await aksaklik(admin, { sebep: 'gonderim', telefon: aday.telefon, ayrinti: 'deneme bitiş mesajı' });
             continue;
         }
-        await bildir(admin, denemeBitisBildirimi(aday));
+        await bildir(admin, testBasligi(denemeBitisBildirimi(aday), await testHesabiMi(admin, aday.hesap_user_id)));
         let gecmis: Tur[] = [];
         try { gecmis = JSON.parse(aday.gecmis_json || '[]'); } catch { gecmis = []; }
         gecmis.push({ role: 'assistant', content: odemeGizle(metin) });

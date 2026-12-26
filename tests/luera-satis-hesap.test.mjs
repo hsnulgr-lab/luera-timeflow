@@ -88,7 +88,7 @@ test('aktarım sözü iki kipte de ilk 300 müşteriyle sınırlı', () => {
 
 /** İstenen kadar PostgREST: eq/is/gte/lte/gt/in/or, select/insert/update/upsert, count. */
 function sahteSunucu({ kullanicilar = [], sirlar = {}, hataVer = {} } = {}) {
-    const t = { satis_adaylari: [], satis_mesajlar: [], satis_turlar: [], satis_olaylar: [], organizations: [], settings: [], org_entitlement: [],
+    const t = { satis_adaylari: [], satis_mesajlar: [], satis_turlar: [], satis_olaylar: [], satis_test_hesaplari: [], organizations: [], settings: [], org_entitlement: [],
         app_secrets: Object.entries({ SATIS_WEBHOOK_SECRET: 'sir', EVOLUTION_API_URL: 'https://evo.test', EVOLUTION_API_KEY: 'k', SATIS_NTFY_TOPIC: 'konu', SATIS_ANTHROPIC_API_KEY: 'a', ...sirlar }).map(([key, value]) => ({ key, value })) };
     const varsayilan = { satis_adaylari: () => ({ eposta: null, eposta_teyit: null, hesap_damga: null, hesap_user_id: null, hesap_acildi_at: null, baglanti_sayisi: 0, sorulanlar: [], durum: 'yeni', gecmis_json: '[]', tur: 0, maliyet_usd: 0, sessiz_bitis: null, kilit_bitis: null, kaynak: null }), satis_mesajlar: () => ({ islendi_at: null, provider_msg_id: null }) };
     let sira = 1;
@@ -165,8 +165,7 @@ test('hesapAc: açar, damgalar, salon adını yazar, bağlantıyı kaydetmez', a
 test('hesapAc: kayıtlı e-postaya ASLA bağlantı verilmez', async () => {
     for (const meta of [{}, { satis_hesap: 'baskasinin-damgasi' }, { checkout_claim: 'x' }]) {
         const { s, r } = await ac(aday({ hesap_damga: 'benim' }), { kullanicilar: [{ id: 'eski', email: 'nisa@gmail.com', app_metadata: meta }] });
-        assert.equal(r.tur, 'elle');
-        assert.match(r.sebep, /zaten bir hesap var/);
+        assert.equal(r.tur, 'kayitli');
         assert.equal(s.cagri.generateLink.length + s.cagri.createUser.length, 0);
     }
 });
@@ -346,15 +345,70 @@ test('uçtan uca: aynı numara başka e-postayla ikinci deneme açamaz', async (
     } finally { b.kapat(); }
 });
 
-test('uçtan uca: kayıtlı e-posta → onaylı elle metin + acil bildirim, bağlantı yok', async () => {
+test('uçtan uca: kayıtlı e-posta → ikinci deneme yok, giriş yolu yazılır, bağlantı verilmez', async () => {
     const b = await botKur({ ...ACIK, kullanicilar: [{ id: 'eski', email: 'nisa@gmail.com', app_metadata: {} }] });
     try {
         await b.s.from('satis_adaylari').insert(aday());
         await b.yaz('evet');
-        assert.equal(b.giden[0], H.ELLE_METNI);
-        assert.equal(b.s.cagri.generateLink.length, 0);
-        const n = b.bildirimler.find((x) => /^Hesabı siz açın/.test(x.title));
-        assert.equal(n.priority, 5);
+        assert.deepEqual(b.giden, [H.KAYITLI_METNI]);
+        assert.equal(b.s.cagri.generateLink.length + b.s.cagri.createUser.length, 0);
+        assert.ok(b.bildirimler.some((x) => /^İkinci deneme açılmadı/.test(x.title)));
+        assert.ok(!b.bildirimler.some((x) => /^Hesabı siz açın/.test(x.title)));
+    } finally { b.kapat(); }
+});
+
+// ── 2026-12-27 · Herkese açılış ─────────────────────────────────────────────
+test('uçtan uca: hesap açılamazsa bot susmaz, Furkan\'a acil haber gider', async () => {
+    for (const [hataVer, sirlar] of [[{ createUser: true }, {}], [{ generateLink: true }, {}], [{ rpc: true }, {}]]) {
+        const b = await botKur({ sirlar: { ...ACIK.sirlar, ...sirlar }, hataVer });
+        try {
+            await b.s.from('satis_adaylari').insert(aday({ ekip: '3 kişiyiz', kaynak: 'K4' }));
+            await b.yaz('evet');
+            assert.deepEqual(b.giden, ['Hesabınızı birazdan açıp bağlantıyı buradan göndereceğiz.']);
+            const n = b.bildirimler.find((x) => /^Hesabı siz açın/.test(x.title));
+            assert.equal(n.priority, 5);
+            assert.match(n.message, /Lülü[\s\S]*3 kişi[\s\S]*K4/);
+        } finally { b.kapat(); }
+    }
+});
+
+test('uçtan uca: yeni deneme bildiriminde salon, kişi sayısı, reklam kodu; ad sonradan gelirse bir kez bildirilir', async () => {
+    const b = await botKur(ACIK);
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ salon_adi: null, ekip: '3 kişiyiz', kaynak: 'K4' }));
+        await b.yaz('evet');
+        const n = b.bildirimler.find((x) => /^Deneme açıldı/.test(x.title));
+        assert.match(n.message, /Salon: henüz belli değil/); assert.match(n.message, /Çalışan: 3 kişi/); assert.match(n.message, /Reklam kodu: K4/);
+        const adlar = () => b.bildirimler.filter((x) => /^Salon adı belli oldu/.test(x.title));
+        await b.islem('takip');
+        assert.equal(adlar().length, 0, 'ad hâlâ e-posta');
+        b.s.t.settings[0].business_name = 'Lülü Güzellik';
+        await b.islem('takip'); await b.islem('takip');
+        assert.deepEqual(adlar().map((x) => x.title), ['Salon adı belli oldu: Lülü Güzellik']);
+        assert.match(adlar()[0].message, /3 kişi[\s\S]*K4/);
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: aynı numaradan ikinci e-postaya kibar cevap', async () => {
+    const b = await botKur({ ...ACIK, model: [arac('aday_kaydet', { eposta: 'ikinci@gmail.com' }), metin('Not ettim.')] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ hesap_user_id: 'u1', hesap_damga: 'benim', gecmis_json: GECMIS }));
+        await b.yaz('ikinci@gmail.com');
+        assert.deepEqual(b.giden, [H.IKINCI_METNI]);
+        assert.equal(b.s.cagri.createUser.length, 0);
+    } finally { b.kapat(); }
+});
+
+test('test hesabı: bildirimin başında TEST yazar, salon adı bildirimi gitmez', async () => {
+    const b = await botKur(ACIK);
+    try {
+        await b.s.from('satis_test_hesaplari').insert({ user_id: 'u1' });
+        await b.s.from('satis_adaylari').insert(aday({ hesap_user_id: 'u1', salon_adi: null, hesap_acildi_at: new Date().toISOString() }));
+        await b.s.from('settings').insert({ user_id: 'u1', business_name: 'Deneme' });
+        await b.islem('takip');
+        assert.ok(!b.bildirimler.some((x) => /Salon adı/.test(x.title)));
+        assert.equal(await H.testHesabiMi(b.s, 'u1'), true); assert.equal(await H.testHesabiMi(b.s, 'u2'), false);
+        assert.equal(H.testBasligi({ title: 'x' }, true).title, 'TEST · x');
     } finally { b.kapat(); }
 });
 

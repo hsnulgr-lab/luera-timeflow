@@ -1,5 +1,5 @@
 import { APP_STORE_TR, DENEME_CEVABI, EPOSTA_CEVABI, IPHONE_CEVABI } from './bilgi.ts';
-import { gorunenAd, sohbetLinki, telefonSatiri, type Aday, type Bildirim } from './satis.ts';
+import { ekipYaz, gorunenAd, sohbetLinki, telefonSatiri, type Aday, type Bildirim } from './satis.ts';
 
 // ============================================================
 // Satış botu · deneme hesabını kendiliğinden açma (göç 154, 2026-12-23)
@@ -55,7 +55,14 @@ export const IPHONE_METNI = `*iPhone uygulaması:*\n${APP_STORE_TR}\n\nUygulamad
 export const yenilendiMetni = (baglanti: string) =>
     `*Yeni giriş bağlantınız:*\n${baglanti}\n\n24 saat geçerli ve tek kullanımlık.`;
 export const GIRMIS_METNI = `Hesabınız açık, buradan girebilirsiniz:\n${UYGULAMA}/login\n\nŞifreniz yoksa e-postanızı yazıp "Şifremi unuttum"u seçin, gelen kodla şifrenizi belirleyin.`;
-/** Kendiliğinden açılamadı: bugünkü onaylı elle yol metni. */
+/** Hesap kendiliğinden açılamadı (Furkan'ın cümlesi, 2026-12-27); Furkan'a aynı anda acil bildirim gider. */
+export const ACILAMADI_METNI = 'Hesabınızı birazdan açıp bağlantıyı buradan göndereceğiz.';
+const GIRIS_YOLU = `Hesabınıza buradan girebilirsiniz:\n${UYGULAMA}/login\n\nŞifreniz yoksa e-postanızı yazıp "Şifremi unuttum"u seçin, gelen kodla şifrenizi belirleyin.`;
+/** Aynı e-postayla ikinci deneme (2026-12-27). */
+export const KAYITLI_METNI = `Bu e-postayla daha önce bir TimeFlow hesabı açılmış; her salona bir ücretsiz deneme açabiliyoruz.\n\n${GIRIS_YOLU}\n\nAdresi yanlış yazdıysanız doğrusunu göndermeniz yeterli.`;
+/** Aynı numaradan ikinci deneme (2026-12-27). */
+export const IKINCI_METNI = `Bu numarayla deneme hesabınız zaten açıldı; her salona bir ücretsiz deneme açabiliyoruz.\n\n${GIRIS_YOLU}\n\nHesabınızın e-postasını değiştirmek istiyorsanız Furkan Bey size buradan yardımcı olacak.`;
+/** Otomatik açma KAPALIYKEN elle yol metni. */
 export const ELLE_METNI = `Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}\n\n${IPHONE_CEVABI}`;
 
 // ── Okuma ───────────────────────────────────────────────────────────────────
@@ -151,7 +158,7 @@ export function otomatikMetin(metin: string): string {
 /** "Bu kişi" bölümüne eklenen durum satırı. */
 export function hesapSatiri(a: Aday): string {
     const d = teyitDurumu(a);
-    if (d === 'acik') return 'DENEME HESABI AÇILDI, giriş bağlantısı gönderildi. Sorularını cevapla; yeni bağlantı isterse hesap_ac çağır.';
+    if (d === 'acik') return 'DENEME HESABI AÇILDI, giriş bağlantısı gönderildi. Sorularını cevapla; yeni bağlantı isterse hesap_ac çağır. İkinci bir deneme isterse kibarca her salona bir ücretsiz deneme açıldığını söyle.';
     if (d === 'bekliyor') return `ADRES TEYİDİ BEKLENİYOR: ${a.eposta}. Kişi doğru derse hesap_ac çağır; yeni adres yazarsa aday_kaydet ile eposta yaz.`;
     return a.eposta ? `E-posta alındı (${a.eposta}) ama henüz teyit edilmedi. Yeni soru sorma.` : '';
 }
@@ -167,17 +174,30 @@ export function epostaBildirimNotu(a: Aday): string {
         : '👉 Adres hatalı görünüyor, bot doğrusunu istiyor.';
 }
 
+/** Test hesabının bildirimi başından belli olsun, gerçek denemeyle karışmasın. */
+export const testBasligi = (b: Bildirim, test: boolean): Bildirim => (test ? { ...b, title: `TEST · ${b.title}` } : b);
+
 export function hesapBildirimi(a: Aday, s: HesapSonucu): Bildirim {
     const elle = s.tur === 'elle';
+    if (s.tur === 'kayitli') {
+        return {
+            title: `İkinci deneme açılmadı: ${gorunenAd(a)}`,
+            message: [`✉️ ${a.eposta ?? '-'} zaten kayıtlı`, `📞 ${telefonSatiri(a)}`, '👉 Kişiye giriş adresi yazıldı, bir şey yapmanız gerekmiyor.'].join('\n'),
+            click: sohbetLinki(a),
+            priority: 3,
+            tags: ['information_source'],
+        };
+    }
     return {
         title: `${elle ? 'Hesabı siz açın' : 'Deneme açıldı'}: ${gorunenAd(a)}`,
         message: [
-            `🏠 ${a.salon_adi?.trim() || 'Salon adı henüz yok'}`,
+            `🏠 Salon: ${a.salon_adi?.trim() || 'henüz belli değil, kurulumda yazınca haber gelir'}`,
+            `👥 Çalışan: ${ekipYaz(a.ekip) || 'belli değil'}`,
+            `📣 Reklam kodu: ${a.kaynak?.trim() || 'yok'}`,
             `📞 ${telefonSatiri(a)}`,
             `✉️ ${a.eposta ?? '-'}`,
-            a.kaynak ? `📣 Kaynak: ${a.kaynak}` : null,
             elle ? `⚠️ ${s.sebep}` : null,
-            elle ? '👉 Kişiye "kısa süre içinde buradan gönderiyoruz" dendi.' : null,
+            elle ? (a.hesap_user_id ? '👉 Hesabı var, yeni giriş bağlantısını siz gönderin.' : `👉 Kişiye "${ACILAMADI_METNI}" dendi.`) : null,
             s.tur === 'acildi' ? '👉 Giriş bağlantısı kendiliğinden gönderildi, bir şey yapmanız gerekmiyor.' : null,
             s.tur === 'acildi' && !s.denemeVar ? '⚠️ 7 günlük deneme görünmüyor, hesabı kontrol edin.' : null,
         ].filter(Boolean).join('\n'),
@@ -187,9 +207,21 @@ export function hesapBildirimi(a: Aday, s: HesapSonucu): Bildirim {
     };
 }
 
+/** Salon adı hesap açıldıktan sonra, kurulum ekranında yazıldı. */
+export function salonAdiBildirimi(a: Aday): Bildirim {
+    return {
+        title: `Salon adı belli oldu: ${a.salon_adi ?? ''}`,
+        message: [`👤 ${gorunenAd(a)}`, `👥 Çalışan: ${ekipYaz(a.ekip) || 'belli değil'}`, `📣 Reklam kodu: ${a.kaynak?.trim() || 'yok'}`, `📞 ${telefonSatiri(a)}`].join('\n'),
+        click: sohbetLinki(a),
+        priority: 3,
+        tags: ['house'],
+    };
+}
+
 // ── Hesap açma ──────────────────────────────────────────────────────────────
 
 export type HesapSonucu =
+    | { tur: 'kayitli' } // e-posta başka bir hesaba ait: ikinci deneme açılmaz
     | { tur: 'acildi'; baglanti: string; userId: string; denemeVar: boolean }
     | { tur: 'yenilendi'; baglanti: string }
     | { tur: 'girmis' }
@@ -227,7 +259,7 @@ export async function hesapAc(admin: any, aday: Aday, gunlukSinir = VARSAYILAN_G
         if (varOlan) {
             const { data: u } = await admin.auth.admin.getUserById(varOlan);
             if (u?.user?.app_metadata?.satis_hesap !== damga) {
-                return elle('Bu e-postayla zaten bir hesap var. Güvenlik için bağlantı gönderilmedi.');
+                return { tur: 'kayitli' };
             }
             if (u.user.last_sign_in_at) return { tur: 'girmis' };
             userId = String(varOlan);
@@ -280,6 +312,26 @@ export async function hesabiVarMi(admin: any, aday: Aday): Promise<boolean> {
     if (!epostaUygunMu(aday.eposta)) return false;
     const { data } = await admin.rpc('checkout_claim_user', { p_email: aday.eposta });
     return Boolean(data);
+}
+
+/** Furkan'ın deneme amaçlı hesabı mı (göç 155). Tablo yoksa ya da okunamazsa: değil. */
+// deno-lint-ignore no-explicit-any
+export async function testHesabiMi(admin: any, userId: string | null | undefined): Promise<boolean> {
+    if (!userId) return false;
+    try {
+        const { data } = await admin.from('satis_test_hesaplari').select('user_id').eq('user_id', userId).maybeSingle();
+        return Boolean(data);
+    } catch {
+        return false;
+    }
+}
+
+/** Kişinin kurulumda yazdığı salon adı; hâlâ e-posta (ilk değer) ya da boşsa null. */
+// deno-lint-ignore no-explicit-any
+export async function kurulumdakiSalonAdi(admin: any, userId: string): Promise<string | null> {
+    const { data } = await admin.from('settings').select('business_name').eq('user_id', userId).limit(1).maybeSingle();
+    const ad = String(data?.business_name ?? '').trim();
+    return ad && !ad.includes('@') ? ad.slice(0, 120) : null;
 }
 
 /** Bu hesabın kartsız denemesi ne zaman bitiyor; deneme değilse ya da kartla abone olduysa null. */
