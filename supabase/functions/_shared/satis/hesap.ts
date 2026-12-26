@@ -38,7 +38,7 @@ export function otomatikMi(deger: string | null | undefined, telefon: string): b
 // Furkan onayladı, 2026-12-23.
 export const DENEME_CEVABI_OTO = DENEME_CEVABI
     .replace('✓ Hesabınızı Furkan Bey açar, giriş bilgileri buraya gelir', '✓ Hesabınız hemen açılır, giriş bağlantınız buraya gelir')
-    .replace('✓ Kurulumu birlikte yapıyorsunuz', '✓ Kurulum ve müşteri listenizin aktarımı bizden');
+    .replace('✓ Kurulumu birlikte yapıyorsunuz', '✓ Kurulum ve ilk 300 müşterinizin aktarımı bizden');
 export const teyitMetni = (eposta: string) =>
     `Teşekkürler. Hesabınızı bu adrese açıyoruz:\n\n*${eposta}*\n\nAdres doğru mu?`;
 export const hataliMetni = (eposta: string) =>
@@ -128,7 +128,7 @@ export const HESAP_ARACI_SONUCU = 'Sistem hesabı ve bağlantıyı bu mesajda ki
 /** Elle açılışı anlatan cümlelerin karşılığı. Soldaki metin bilgi.ts'te AYNEN durmalı (test denetler). */
 export const DEGISIMLER: [string, string][] = [
     ["Hesabı Furkan Bey kişinin e-posta adresiyle açar, uygulama linkini WhatsApp'tan gönderir, kurulumu birlikte yaparlar.",
-        'Kişi e-postasını yazıp adresi onaylayınca hesap hemen açılır, giriş bağlantısı bu konuşmaya gelir. Bağlantı telefonun tarayıcısında açılır, kurulum ekranı adım adım götürür; kurulumda ve müşteri listesinin aktarımında biz yardımcı oluruz. Aktarım sorulursa "Defterdeki müşterilerim ne olacak" cevabını ver.'],
+        'Kişi e-postasını yazıp adresi onaylayınca hesap hemen açılır, giriş bağlantısı bu konuşmaya gelir. Bağlantı telefonun tarayıcısında açılır, kurulum ekranı adım adım götürür; kurulumda ve ilk 300 müşterinin aktarımında biz yardımcı oluruz. Aktarım sorulursa "Defterdeki müşterilerim ne olacak" cevabını ver.'],
     ['Hesabı ve kurulumu Furkan Bey yapar. Ürünümüz', 'Deneme hesabını sistem açar, kuruluma Furkan Bey yardım eder. Ürünümüz'],
     ['KARTSIZ DENEMEYE davet etmek. Hesabı ve kurulumu Furkan Bey yapar.', 'KARTSIZ DENEMEYE davet etmek. Deneme hesabını sistem açar, kuruluma Furkan Bey yardım eder.'],
     ['Hesabınızı ve kurulumu Furkan Bey bizzat yapıyor.', 'Kurulumda Furkan Bey size bizzat yardımcı oluyor.'],
@@ -138,9 +138,9 @@ export const DEGISIMLER: [string, string][] = [
     // Bot telefon görüşmesi önermez; yalnız kişi isterse (2026-12-23).
     ['Görüşmeyi sen önermezsin.', 'Görüşmeyi ve telefonla aramayı sen ÖNERMEZSİN; "telefonda birlikte kuralım", "sizi arayalım" gibi cümle kurma.'],
     ['- Kurulum: Furkan Bey telefonda birlikte yapar, yaklaşık 10 dakika. Hesap açılır, hizmetler', '- Kurulum: biz yardımcı oluruz, yaklaşık 10 dakika. Hizmetler'],
-    ['siz uğraşmıyorsunuz, Furkan Bey telefonda 10 dakikada birlikte kuruyor.', 'siz uğraşmıyorsunuz, kurulum ve müşteri listenizin aktarımı bizden.'],
-    ['(Furkan Bey telefonda birlikte kurar)', '(müşteri listesinin aktarımı da bizden)'],
-    ['randevu sınırı yok, kurulumu Furkan Bey telefonda birlikte yapıyor. Rakip', 'randevu sınırı yok, kurulum ve müşteri listesinin aktarımı bizden. Rakip'],
+    ['siz uğraşmıyorsunuz, Furkan Bey telefonda 10 dakikada birlikte kuruyor.', 'siz uğraşmıyorsunuz, kurulum ve ilk 300 müşterinizin aktarımı bizden.'],
+    ['(Furkan Bey telefonda birlikte kurar)', '(ilk 300 müşterinin aktarımı da bizden)'],
+    ['randevu sınırı yok, kurulumu Furkan Bey telefonda birlikte yapıyor. Rakip', 'randevu sınırı yok, kurulum ve ilk 300 müşterinin aktarımı bizden. Rakip'],
     [`ve kişiye aynen şunu yaz: "Teşekkürler, aldım.\n\n${EPOSTA_CEVABI}" Ardından ayrı paragrafta: "${IPHONE_CEVABI}" Hesabın ne zaman açılacağına dair saat ya da dakika SÖYLEME. Salonun adı henüz bilinmiyorsa ve daha önce SORMADIYSAN en sona tek soru olarak sor; sorduysan sorma. E-posta ve salon adı alındıktan sonra yeni soru sorma.`,
         '. Adresi teyit eden mesajı SİSTEM yazar: kişi aynı mesajda bir şey sorduysa yalnız onu cevapla, sormadıysa tek cümle yaz: "E-posta adresinizi not ettim." Teyit beklenirken kişi adresin doğru olduğunu söylerse hesap_ac çağır; düzeltirse yeni adresi aday_kaydet ile yaz. Hesap açıldıktan sonra bağlantı çalışmıyorsa ya da kişi yenisini isterse yine hesap_ac çağır. Giriş bağlantısını sen YAZMA, uydurma. E-posta alındıktan sonra yeni soru sorma.'],
 ];

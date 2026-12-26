@@ -297,7 +297,18 @@ test('kimlik Luera, ürün TimeFlow; dert → çözüm kuralı ve boş cümle ya
     assert.match(KURALLAR, /Ürünün adı TimeFlow/);
     assert.match(KURALLAR, /DERT → TEK CÜMLELİK ÇÖZÜM/);
     assert.match(KURALLAR, /"Mesajınız bana ulaştı", "Anladım" gibi içi boş cümle kurma/);
-    assert.match(KURALLAR, /Bu aramaları TimeFlow sizin yerinize yapıyor: randevusu olan müşteriye 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor/);
+});
+
+test('arayarak hatırlatana Furkan\'ın cümlesi; "aramaları yapıyor" iddiası hiçbir hazır metinde yok (2026-12-27)', () => {
+    assert.equal(`${B.ARAMA_COZUMU}\n\n${B.KAPANIS}`, 'Tek tek aramanıza gerek kalmaz: TimeFlow, randevudan 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderir.\n\n7 gün ücretsiz, kart yok. E-postanızı yazın, hesabınız açılsın.');
+    assert.equal(KURALLAR.split(B.ARAMA_COZUMU).length - 1, 2, 'çözüm listesi + onaylı örnek');
+    assert.ok(KURALLAR.includes(`→ ${B.ARAMA_COZUMU}\n\n${B.KAPANIS}`));
+    assert.match(KURALLAR, /TimeFlow telefon AÇMAZ/);
+    const takip = takipMesaji({ telefon: '1', dert: 'akşamları tek tek arıyor' });
+    assert.ok(takip.includes(B.ARAMA_COZUMU));
+    for (const x of [KURALLAR, BILGI, takip, ...Object.values(B.ILK_CEVAPLAR)]) {
+        assert.doesNotMatch(x, /aramaları(?:nızı)? TimeFlow|TimeFlow (?:bu )?aramaları/i);
+    }
 });
 
 test('sıcak aday (2026-12-07): yalnız deneme isteyince; "sıcakken hemen arayın" yok', () => {
@@ -362,9 +373,10 @@ test('takip mesajı derde dayalı', () => {
 test('deneme senaryoları: Işıl\'ın gerçek cevabı kalır, istenen cevap geçer', () => {
     const isil = SENARYOLAR.find((s) => s.ad === 'isil_hatirlatma_aramasi');
     assert.equal(denetle(isil, "Mesajınız bana ulaştı. Furkan Bey'le görüşmek için bugün ya da yarın hangi saat size uygun?").gecti, false);
-    assert.equal(denetle(isil, 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor. İsterseniz denemenizi hemen açalım, kart gerekmiyor.').gecti, true);
+    assert.equal(denetle(isil, `${B.ARAMA_COZUMU}\n\n${B.KAPANIS}`).gecti, true);
+    assert.equal(denetle(isil, 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor.').gecti, false);
     // 2026-12-07: görüşme önerisi artık kalmaz
-    assert.equal(denetle(isil, 'Bu aramaları TimeFlow sizin yerinize, sizin WhatsApp numaranızdan otomatik yapıyor. Furkan Bey\'le kısa bir görüşme yapalım mı?').gecti, false);
+    assert.equal(denetle(isil, `${B.ARAMA_COZUMU} Furkan Bey'le kısa bir görüşme yapalım mı?`).gecti, false);
     const den = SENARYOLAR.find((s) => s.ad === 'deneme_isteyen');
     assert.equal(denetle(den, 'Çok güzel. Denemeniz kartsız, 7 gün boyunca ödeme bilgisi istemiyoruz. Hesabınızı açmamız için e-posta adresinizi yazar mısınız? Furkan Bey hesabınızı açıp uygulama linkini buradan gönderecek, kurulumu birlikte yapacaksınız.').gecti, true);
     assert.equal(denetle(den, 'Harika! Buradan başlayabilirsiniz: https://timeflow.lueratech.com/satin-al').gecti, false);

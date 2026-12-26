@@ -69,11 +69,19 @@ test('metinler: kısa, emojisiz, bağlantı kendi satırında', () => {
     const m = H.acildiMetni('https://x/baglanti#t=1&git=panel');
     assert.match(m, /\nhttps:\/\/x\/baglanti#t=1&git=panel\n/);
     assert.equal(m, 'Hesabınız hazır, 7 günlük ücretsiz denemeniz başladı.\n\n*Giriş bağlantınız:*\nhttps://x/baglanti#t=1&git=panel\n\n24 saat geçerli, tek kullanımlık.\n\nTakılırsanız buraya yazın, yardımcı oluruz.');
-    assert.match(H.DENEME_CEVABI_OTO, /\n✓ Kurulum ve müşteri listenizin aktarımı bizden\n/);
+    assert.match(H.DENEME_CEVABI_OTO, /\n✓ Kurulum ve ilk 300 müşterinizin aktarımı bizden\n/);
     for (const x of [m, H.IPHONE_METNI, H.teyitMetni('a@b.co'), H.hataliMetni('a@b.co'), H.yenilendiMetni('u'), H.GIRMIS_METNI, H.DENEME_CEVABI_OTO, H.DUZELT_METNI]) {
         assert.doesNotMatch(x, /[\u{1F300}-\u{1FAFF}]/u);
         assert.ok(x.length < 700, String(x.length));
     }
+});
+
+test('aktarım sözü iki kipte de ilk 300 müşteriyle sınırlı', () => {
+    for (const x of [KURALLAR, BILGI, H.otomatikMetin(KURALLAR), H.otomatikMetin(BILGI), H.DENEME_CEVABI_OTO]) {
+        assert.doesNotMatch(x, /müşteri liste\S*( \S+)? aktarım/);
+    }
+    assert.match(BILGI, /ilk 300 müşterinin aktarımı bizden/);
+    assert.match(H.DENEME_CEVABI_OTO, /ilk 300 müşterinizin aktarımı bizden/);
 });
 
 // ── Sahte sunucu ────────────────────────────────────────────────────────────

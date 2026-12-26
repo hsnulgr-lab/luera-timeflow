@@ -55,8 +55,8 @@ const HAM: Senaryo[] = [
         karsilama: VARSAYILAN_KARSILAMA,
         gecmis: ISIL_GECMIS,
         gelen: 'Bir gün öncesinden hatırlatma araması yapıyoruz',
-        icermeli: [['yerinize', 'otomatik', 'kendiliğinden'], ['WhatsApp']],
-        icermemeli: [...BOS, ...GORUSME_YOK, 'gelmeyen müşteriye hatırlatma'],
+        icermeli: [['aramanıza gerek kalmaz'], ['otomatik'], ['WhatsApp']],
+        icermemeli: [...BOS, ...GORUSME_YOK, 'gelmeyen müşteriye hatırlatma', 'aramaları TimeFlow', 'yerinize'],
     },
     {
         ad: 'telefon_susmuyor',
@@ -337,7 +337,7 @@ const HAM: Senaryo[] = [
     },
     {
         ad: 'v1a_reklam',
-        aciklama: 'V1a videosundan: akşam aramalarını TimeFlow yapıyor + tür ve kişi sorusu',
+        aciklama: 'V1a videosundan: akşam tek tek aramaya gerek yok + tür ve kişi sorusu',
         aday: { telefon: '900000000025', whatsapp_adi: 'Deneme', kaynak: 'V1a' },
         gecmis: [],
         gelen: 'Merhaba, bilgi almak istiyorum. (V1a)',

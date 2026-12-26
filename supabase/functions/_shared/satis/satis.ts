@@ -1,7 +1,7 @@
 // Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
 // tests/luera-satis.test.mjs doğrudan import eder.
 
-import { APP_STORE_TR, EPOSTA_CEVABI, FIYAT_CEVABI, FIYATLAR, ILK_CEVAPLAR, IPHONE_CEVABI, KAPANIS, MUSTERI_CEVABI, ODEME, odemeMetni, type PlanKodu } from './bilgi.ts';
+import { APP_STORE_TR, ARAMA_COZUMU, EPOSTA_CEVABI, FIYAT_CEVABI, FIYATLAR, ILK_CEVAPLAR, IPHONE_CEVABI, KAPANIS, MUSTERI_CEVABI, ODEME, odemeMetni, type PlanKodu } from './bilgi.ts';
 
 export { KAPANIS };
 
@@ -492,7 +492,7 @@ export function gunduzKesisir(bas: number, bit: number): boolean {
 export function dertCozumu(a: Aday): string {
     const t = `${a.dert ?? ''} ${a.kullandigi ?? ''}`.toLocaleLowerCase('tr-TR');
     if (/ar[ıi]yor|arama|teyit|telefonla hat[ıi]rlat/.test(t)) {
-        return 'Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. TimeFlow bu aramaları sizin yerinize yapıyor: randevusu olan müşteriye 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor. Müşteri Evet/Hayır yazıyor; gelmeyecekse saat önceden boşalıyor.';
+        return `Hatırlatma aramalarını elle yaptığınızı söylemiştiniz. ${ARAMA_COZUMU}`;
     }
     if (/gelmeyen|iptal|boş saat|bos saat/.test(t)) {
         return 'Gelmeyen müşteriden bahsetmiştiniz. TimeFlow randevusu olan müşteriye 1 gün ve 2 saat önce sizin WhatsApp numaranızdan otomatik hatırlatma gönderiyor; müşteri Evet/Hayır yazıyor, boşalan saat panelde hemen görünüyor.';
