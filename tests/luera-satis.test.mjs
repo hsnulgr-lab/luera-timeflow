@@ -1121,7 +1121,8 @@ test('Furkan\'ın düzeltmeleri (2026-12-27): paket, mesaj türleri, davet, sonu
     assert.ok(ornekler.includes('E-postanızı yazın, hesabınız açılsın.'));
     assert.equal(kapanisTekrariniAt(ilgi, `Çözüm.\n\n${KAPANIS}`), ilgi);
     // Tek cihaz: online sayfa ve asistan cihazı bilene kadar sınır söylenir
-    assert.match(ornekler, /Online sayfadan ve akıllı asistandan gelen randevularda cihazı şimdilik sizin kontrol etmeniz gerekir/);
+    assert.ok(ornekler.includes('Online randevu sayfasından, telefon uygulamasından ve akıllı asistandan gelen randevularda cihazı şimdilik sizin kontrol etmeniz gerekir.'));
+    assert.ok(!ornekler.includes('baştan bilin'));
     // Deneme bitince duran her şey
     const bitince = BILGI.split('- Deneme bitince:')[1].split('\n')[0];
     for (const k of ['yeni kayıt ve değişiklik', 'hatırlatmaları', 'akıllı asistan', 'online randevu sayfası', 'personel uygulaması']) assert.ok(bitince.includes(k), k);
