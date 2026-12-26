@@ -1,7 +1,7 @@
 // Luera satış botu — saf yardımcılar (ağ yok, veritabanı yok).
 // tests/luera-satis.test.mjs doğrudan import eder.
 
-import { APP_STORE_TR, ARAMA_COZUMU, EPOSTA_CEVABI, FIYAT_CEVABI, FIYATLAR, ILK_CEVAPLAR, IPHONE_CEVABI, KAPANIS, MUSTERI_CEVABI, ODEME, odemeMetni, type PlanKodu } from './bilgi.ts';
+import { APP_STORE_TR, ARAMA_COZUMU, DEFTER_ALINDI, DEFTER_HATIRLATMA, EPOSTA_CEVABI, FIYAT_CEVABI, FOTO_BELIRSIZ, FOTO_SILME_CALISIYOR, FIYATLAR, ILK_CEVAPLAR, IPHONE_CEVABI, KAPANIS, MUSTERI_CEVABI, ODEME, odemeMetni, type PlanKodu } from './bilgi.ts';
 
 export { KAPANIS };
 
@@ -711,6 +711,13 @@ export function eskiTeklifiAt(cevap: string, gelen = ''): string {
 export function fiyatSorusuMu(gelen: string): boolean {
     return /fiyat|ücret(?!siz)|ne kadar|kaç (?:para|tl|lira)|kaça/i.test(String(gelen ?? '').toLocaleLowerCase('tr-TR'));
 }
+/** Kişi açıkça bütün fiyatları / paketleri mi istiyor (2026-12-27)? "Fiyatlar hakkında bilgi" bu değildir. */
+export function tumFiyatlarMi(gelen: string): boolean {
+    const g = String(gelen ?? '').toLocaleLowerCase('tr-TR');
+    return /(?:fiyat|ücret|paket)\S*\s+(?:liste|tablo)|(?:tüm|bütün|diğer|öbür|öteki|başka|hangi)\s+(?:\S+\s+)?(?:fiyat|ücret|paket)(?!li)|(?:fiyat|ücret|paket)lar\S*\s+hepsi|paketler\S*\s+(?:ne|hangi|kaç)/.test(g);
+}
+/** İki ayrı salonu olan kişi: her salonun fiyatı ayrı söylenir. */
+const ikiSalonMu = (g: string) => /(?:iki|2|ikinci|diğer|öbür|öteki)\s+(?:ayrı\s+)?(?:salon|şube|dükk[aâ]n|işletme)|eşimin/.test(g);
 /** Fiyat cevabında kural dışı bir şey varsa modele gidecek not; yoksa null. */
 export function fiyatNotu(cevap: string, gelen: string): string | null {
     const c = String(cevap ?? '');
@@ -718,7 +725,8 @@ export function fiyatNotu(cevap: string, gelen: string): string | null {
         return '[Sistem notu, kişi görmez] Fiyat sorusunu Furkan Bey\'e bırakma, fiyatı sen söylersin. Kişi sayısı bilinmiyorsa yalnız onu sor; biliniyorsa yalnız ona uyan tek fiyatı "ilk 10 salona, aylık pakette, 12 ay sabit" koşuluyla yaz.';
     }
     // Paketleri karşılaştıran soruda birden çok fiyat olağandır.
-    if (/işletme|paketler|arasında|fark/i.test(String(gelen ?? '').toLocaleLowerCase('tr-TR'))) return null;
+    const g = String(gelen ?? '').toLocaleLowerCase('tr-TR');
+    if (/işletme|paketler|arasında|fark/i.test(g) || tumFiyatlarMi(g) || ikiSalonMu(g)) return null;
     const kac = Object.values(FIYATLAR).filter((f) => new RegExp(`(?<![\\d.])${f.kurucu.toLocaleString('tr-TR').replace('.', '\\.?')}(?!\\d)`).test(c)).length;
     return kac > 1
         ? '[Sistem notu, kişi görmez] Cevabında birden çok paketin fiyatı var. Kişi sayısı biliniyorsa yalnız ona uyan tek fiyatı koşuluyla yaz; bilinmiyorsa fiyat yazma, yalnız kişi sayısını sor.'
@@ -791,11 +799,52 @@ export function hazirIlkCevap(gelen: string, kaynak: string | null | undefined):
     return kok ? ILK_CEVAPLAR[kok as keyof typeof ILK_CEVAPLAR] : null;
 }
 
-/** Defter fotoğrafı istenmiş ve gelen yalnız görsel mi. */
-export function defterFotografiMi(gelen: string, gecmis: Tur[]): boolean {
+/**
+ * Gelen fotoğraf defter sayfası mı? (2026-12-27) Bot fotoğrafı görmez, konuşmadan anlar.
+ *   kesin  = son turlarda defterin fotoğrafı konuşuldu,
+ *   belki  = yalnız hesap açılınca giden hatırlatmanın hemen ardından geldi
+ *            (giriş ekranının görüntüsü de olabilir),
+ *   yok    = fotoğraf değil ya da başka bir konu (cevabı model verir).
+ */
+export function defterFotografi(gelen: string, gecmis: Tur[]): 'kesin' | 'belki' | 'yok' {
     const satir = String(gelen ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
-    return satir.length > 0 && satir.every((x) => x === '[görsel]')
-        && gecmis.some((t) => t.role === 'assistant' && /Defter sayfalarının fotoğrafını buradan|Defterinizin fotoğrafını gönderin/.test(t.content));
+    if (!satir.includes('[görsel]')) return 'yok';
+    const yazi = satir.filter((x) => x !== '[görsel]').join(' ').toLocaleLowerCase('tr-TR');
+    if (yazi) return yazi.length < 80 && !yazi.includes('?') && /defter|müşteri liste/.test(yazi) ? 'kesin' : 'yok';
+    const son = gecmis.slice(-6);
+    const konusuldu = son.some((t) => {
+        const m = t.content.split(DEFTER_HATIRLATMA).join('').toLocaleLowerCase('tr-TR');
+        return t.role === 'assistant'
+            ? /defter(?:inizin| sayfalarının) fotoğraf/.test(m)
+            : /defter/.test(m) && /foto|resim|resmi|gönder|yolla|çek(?:ip|er|ey|iyo)|\bat(?:ay|ıy|ar|sam)/.test(m);
+    });
+    const sonBot = [...son].reverse().find((t) => t.role === 'assistant')?.content ?? '';
+    if (konusuldu || sonBot.includes(DEFTER_ALINDI)) return 'kesin';
+    return sonBot.includes(DEFTER_HATIRLATMA) || sonBot.includes(FOTO_BELIRSIZ) ? 'belki' : 'yok';
+}
+
+/**
+ * Fotoğrafın altına yazılan yazı salonun müşterilerinin bilgisi mi (telefon,
+ * borç, sağlık, alerji…)? Öyleyse yazı hiçbir kayda ve modele girmez, yerine
+ * yalnız "[görsel]" yazılır (Furkan, 2026-12-27). Olağan bir soru ("bu ekran çıkıyor") kalır.
+ */
+export function musteriBilgisiMi(yazi: string): boolean {
+    const t = String(yazi ?? '').toLocaleLowerCase('tr-TR');
+    return /\d(?:[\s().-]*\d){6,}/.test(t)
+        || /borc|borç|alaca[kğ]|veresiye|alerji|hastal[ıi]|hamile|gebe|tansiyon|diyabet|şeker hasta|epilepsi|ilaç|ameliyat/.test(t);
+}
+
+// ── "Fotoğrafı sileriz" sözü (2026-12-27): silme çalışana kadar yasak ────────
+const SILME_SOZU = /(?:foto|görsel|resim|resmi|defter|sayfa)[^.!?\n]*\b(?:sil(?:er(?:iz|im)?|iyoruz|iyorum|eceğiz|eceğim|inir|iniyor|inecek|inmiş|dik|dim)|imha|sakla(?:mıyoruz|mayız|mayacağız|nmaz|nmıyor)|tutm(?:uyoruz|ayız))(?![\p{L}])/iu;
+export const silmeSozuMu = (metin: string, calisiyor = FOTO_SILME_CALISIYOR) => !calisiyor && SILME_SOZU.test(String(metin ?? ''));
+export const SILME_NOTU = '[Sistem notu, kişi görmez] Cevabında fotoğrafın silineceğine dair söz vardı; bu sözü VEREMEYİZ. Cevabı o söz olmadan yeniden yaz; kişi bunu sorduysa "Furkan Bey size buradan dönecek." de.';
+/** Yeniden yazdırma da söz verirse: o cümle atılır; bir şey kalmazsa Furkan'a yönlendirir. */
+export function silmeSozunuAt(metin: string, calisiyor = FOTO_SILME_CALISIYOR): string {
+    if (!silmeSozuMu(metin, calisiyor)) return metin;
+    const kalan = metin.split('\n').map((s) => (silmeSozuMu(s, calisiyor)
+        ? (s.match(/[^.!?]+[.!?]*\s*/g) ?? [s]).filter((c) => !silmeSozuMu(c, calisiyor)).join('').trim() : s))
+        .join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    return kalan || 'Bu konuda Furkan Bey size buradan dönecek.';
 }
 
 /** İçi boş / iç işi sızdıran cevap: gönderilmeden bir kez yeniden yazdırılır. */

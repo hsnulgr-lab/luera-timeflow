@@ -1,4 +1,4 @@
-import { APP_STORE_TR, DENEME_CEVABI, EPOSTA_CEVABI, IPHONE_CEVABI } from './bilgi.ts';
+import { APP_STORE_TR, DEFTER_HATIRLATMA, DEFTER_HESAPLI, DENEME_CEVABI, EPOSTA_CEVABI, EPOSTA_ISTEGI, HESAPSIZ_FOTO, IPHONE_CEVABI } from './bilgi.ts';
 import { ekipYaz, gorunenAd, sohbetLinki, telefonSatiri, type Aday, type Bildirim } from './satis.ts';
 
 // ============================================================
@@ -52,6 +52,8 @@ export const acildiMetni = (baglanti: string) => [
 ].join('\n\n');
 /** Hesap açılınca, bağlantıdan sonra AYRI mesaj olarak gider. */
 export const IPHONE_METNI = `*iPhone uygulaması:*\n${APP_STORE_TR}\n\nUygulamada e-postanızı yazıp "Şifremi unuttum"a dokunun, gelen kodla şifrenizi belirleyin.`;
+/** Giriş bağlantısından sonra giden ikinci mesaj: iPhone + defter hatırlatması (bir kez; yeni bağlantıda tekrar etmez). */
+export const ACILIS_EKI = `${IPHONE_METNI}\n\n${DEFTER_HATIRLATMA}`;
 export const yenilendiMetni = (baglanti: string) =>
     `*Yeni giriş bağlantınız:*\n${baglanti}\n\n24 saat geçerli ve tek kullanımlık.`;
 export const GIRMIS_METNI = `Hesabınız açık, buradan girebilirsiniz:\n${UYGULAMA}/login\n\nŞifreniz yoksa e-postanızı yazıp "Şifremi unuttum"u seçin, gelen kodla şifrenizi belirleyin.`;
@@ -108,7 +110,7 @@ export function baglantiGizle(metin: string): string {
 export function yanCevap(cevap: string, gelen: string): string {
     if (!/\?|(?:^|\s)m[ıiuü](?:s|y|d|\s|$)/iu.test(gelen)) return '';
     return String(cevap ?? '').split(/\n{2,}/).map((p) => p.trim())
-        .filter((p) => p && !/\?\s*$/.test(p) && !/hesab|e-posta|adres|teşekkür|apps\.apple|giriş bağlantı|ödeme bağlantı/iu.test(p))
+        .filter((p) => p && (p.includes('ilk 300 müşterinizi') || !/\?\s*$/.test(p) && !/hesab|e-posta|adres|teşekkür|apps\.apple|giriş bağlantı|ödeme bağlantı/iu.test(p)))
         .join('\n\n');
 }
 export const birlestir = (once: string, sabit: string) => (once ? `${once}\n\n${sabit}` : sabit);
@@ -117,6 +119,12 @@ export type TeyitDurumu = 'yok' | 'bekliyor' | 'acik';
 export function teyitDurumu(a: Aday): TeyitDurumu {
     if (a.hesap_user_id) return 'acik';
     return a.eposta && a.eposta_teyit === a.eposta ? 'bekliyor' : 'yok';
+}
+
+/** Hesabı olmayan kişi defter fotoğrafı gönderdi: önce hesap (2026-12-27). */
+export function hesapsizFotoMetni(a: Aday, oto: boolean): string {
+    if (oto && teyitDurumu(a) === 'bekliyor') return `${HESAPSIZ_FOTO}\n\n*${a.eposta}*\n\nAdres doğru mu?`;
+    return a.eposta ? HESAPSIZ_FOTO : `${HESAPSIZ_FOTO}\n\n${EPOSTA_ISTEGI}`;
 }
 
 /** Hesap açılmayacak aşamalar. */
@@ -158,7 +166,7 @@ export function otomatikMetin(metin: string): string {
 /** "Bu kişi" bölümüne eklenen durum satırı. */
 export function hesapSatiri(a: Aday): string {
     const d = teyitDurumu(a);
-    if (d === 'acik') return 'DENEME HESABI AÇILDI, giriş bağlantısı gönderildi. Sorularını cevapla; yeni bağlantı isterse hesap_ac çağır. İkinci bir deneme isterse kibarca her salona bir ücretsiz deneme açıldığını söyle.';
+    if (d === 'acik') return `DENEME HESABI AÇILDI, giriş bağlantısı gönderildi. Sorularını cevapla; yeni bağlantı isterse hesap_ac çağır. Defterini / müşteri listesini sorarsa: "${DEFTER_HESAPLI}" İkinci bir deneme isterse kibarca her salona bir ücretsiz deneme açıldığını söyle.`;
     if (d === 'bekliyor') return `ADRES TEYİDİ BEKLENİYOR: ${a.eposta}. Kişi doğru derse hesap_ac çağır; yeni adres yazarsa aday_kaydet ile eposta yaz.`;
     return a.eposta ? `E-posta alındı (${a.eposta}) ama henüz teyit edilmedi. Yeni soru sorma.` : '';
 }

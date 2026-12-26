@@ -4,7 +4,7 @@ import { getSecret, lidToPhone, type Admin, type OrgWa } from '../_shared/wa.ts'
 import { normalizePhone } from '../_shared/phone.ts';
 import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking/intent.ts';
 import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
-import { ARACLAR, BILGI, DEFTER_ALINDI, HESAPSIZ_ODEME, KURALLAR, odemeMetni, type PlanKodu } from '../_shared/satis/bilgi.ts';
+import { ARACLAR, BILGI, DEFTER_ALINDI, FOTO_BELIRSIZ, HESAPSIZ_ODEME, KURALLAR, odemeMetni, type PlanKodu } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
@@ -12,11 +12,11 @@ import {
     aksaklikBildirimi, bekciBildirimi, cevapDurumu, cevapsizBildirimi, CEVAPSIZ_ESIK_MS, CEVAPSIZ_PENCERE_MS, hatBildirimi, hatKarari, HAT_UYARI_ARASI_MS, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
     DENEME_BITIS_MS, denemeBitisBildirimi, denemeBitisMetni, fiyatNotu, istanbulSaatKac, ODEME_SONUCU, ODEME_YERI, odemeGizle, odemeVarMi, odemeyiAt, paketKodu, uyanPaket, yenidenSorulabilir,
-    defterFotografiMi, eskiTeklifiAt, eskiTeklifMi, ESKI_TEKLIF_NOTU, hazirIlkCevap, ILETILDI_NOTU, telegramGovdesi, type Aday, type Bildirim, type Tur,
+    defterFotografi, musteriBilgisiMi, silmeSozuMu, silmeSozunuAt, SILME_NOTU, eskiTeklifiAt, eskiTeklifMi, ESKI_TEKLIF_NOTU, hazirIlkCevap, ILETILDI_NOTU, telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
 import {
-    ACILAMADI_METNI, DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, baglantiVarMi, IPHONE_METNI, BAGLANTI_YERI, birlestir, DUZELT_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
+    ACILAMADI_METNI, DENEME_CEVABI_OTO, acildiMetni, baglantiGizle, baglantiVarMi, ACILIS_EKI, hesapsizFotoMetni, BAGLANTI_YERI, birlestir, DUZELT_METNI, epostaBildirimNotu, epostaBul, epostaUygunMu, GIRMIS_METNI, hataliMetni,
     HESAP_ARACI, HESAP_ARACI_SONUCU, hesapAc, hesapBildirimi, hesapSatiri, hesapVerilirMi, otomatikMetin, otomatikMi, teyitCevabi, teyitDurumu, teyitMetni,
     denemeBitisi, hesabiVarMi, IKINCI_METNI, KAYITLI_METNI, kurulumdakiSalonAdi, salonAdiBildirimi, testBasligi, testHesabiMi, VARSAYILAN_GUNLUK_HESAP, yanCevap, yenilendiMetni,
 } from '../_shared/satis/hesap.ts';
@@ -269,7 +269,9 @@ async function gelenMesaj(admin: Admin, a: Ayarlar, d: any): Promise<Record<stri
     const msgId: string = d.key?.id || '';
     const msg = unwrapMessage(d.message);
     // Giriş bağlantısı (botun gönderdiği ya da kişinin geri yapıştırdığı) hiçbir kayda girmez.
-    const text: string = baglantiGizle((msg?.conversation || msg?.extendedTextMessage?.text || msg?.imageMessage?.caption || '').trim());
+    // Fotoğrafın altındaki yazı müşteri bilgisiyse (telefon, borç, sağlık…) hiçbir kayda girmez.
+    const altYazi = String(msg?.imageMessage?.caption ?? '');
+    const text: string = baglantiGizle((msg?.conversation || msg?.extendedTextMessage?.text || (musteriBilgisiMi(altYazi) ? '' : altYazi)).trim());
     const isAudio = Boolean(msg?.audioMessage);
     const hasMedia = Boolean(msg?.audioMessage || msg?.imageMessage || msg?.videoMessage || msg?.documentMessage || msg?.stickerMessage);
 
@@ -338,7 +340,7 @@ async function gelenMesaj(admin: Admin, a: Ayarlar, d: any): Promise<Record<stri
 
     const kind = inboundKind({ fromMe, remoteJid, text, hasMedia });
     if (kind === 'skip') return { skipped: 'okunamadı' };
-    const metin = text || (isAudio ? '[sesli mesaj]' : '[görsel]');
+    const metin = text || (isAudio ? '[sesli mesaj]' : msg?.stickerMessage ? '[çıkartma]' : '[görsel]');
 
     // ── Kaydet (tekrar gelen mesaj düşer) ───────────────────────────────────
     const { error: insErr } = await admin.from('satis_mesajlar').insert({
@@ -490,8 +492,8 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const { count: saatlik } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
         .eq('telefon', telefon).eq('yon', 'in').gte('created_at', new Date(Date.now() - 3600_000).toISOString());
     // Defter sayfaları art arda gelir: taşkın sayılmaz (aşağıda modele gitmeden cevaplanır).
-    const defterFoto = defterFotografiMi(gelen, gecmis);
-    if ((saatlik ?? 0) > SAATLIK_SINIR && !defterFoto) {
+    const defterFoto = defterFotografi(gelen, gecmis);
+    if ((saatlik ?? 0) > SAATLIK_SINIR && defterFoto === 'yok') {
         // Sessizce düşürme: Furkan bilsin (devret 6 saatte bir bildirir).
         await devret(admin, aday, 'diger', 'Bu kişi bir saatte çok fazla mesaj yazdı, bot durdu. Konuşmaya bakın.');
         await turKaydi({ hata: 'taskin' });
@@ -511,9 +513,12 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
 
     // Sabit cevaplar (2026-12-23), modele gitmeden: reklamın hazır ilk mesajı /
     // yalın fiyat sorusu ve istenen defter fotoğrafları.
-    const sabit = defterFoto ? DEFTER_ALINDI : ilkCevap && !aday.ekip ? hazirIlkCevap(gelen, aday.kaynak) : null;
+    // Defter fotoğrafı yalnız hesabı açık kişiden alınır (Furkan, 2026-12-27).
+    const hesapli = defterFoto !== 'yok' && (aday.durum === 'musteri' || await hesabiVarMi(admin, aday));
+    const sabit = defterFoto !== 'yok' ? (!hesapli ? hesapsizFotoMetni(aday, otoHesap) : defterFoto === 'kesin' ? DEFTER_ALINDI : FOTO_BELIRSIZ)
+        : ilkCevap && !aday.ekip ? hazirIlkCevap(gelen, aday.kaynak) : null;
     if (sabit) {
-        if (defterFoto) await devret(admin, aday, 'defter_fotografi', 'Defter sayfalarının fotoğrafını gönderdi (ilk 300 müşteri).');
+        if (hesapli) await devret(admin, aday, 'defter_fotografi', `${defterFoto === 'kesin' ? 'Defter sayfalarının fotoğrafını gönderdi' : 'Fotoğraf gönderdi, defteri olabilir'} (ilk 300 müşteri). YALNIZ isim ve telefon girin; borç, sağlık, alerji ve özel notları hiçbir yere yazmayın.`);
         if (!(await gonder(admin, a, telefon, sabit))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
         await gecmisYaz(sabit);
         await admin.from('satis_adaylari').update({ sorulanlar: sorulanlariBirlestir(aday.sorulanlar, [sabit]) }).eq('telefon', telefon);
@@ -587,7 +592,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const sonuc = await modelDongusu({
         client, model, effort, system, messages, deadline: t0 + RUN_BUDGET_MS,
         araclar: otoHesap ? [...ARACLAR, HESAP_ARACI] : ARACLAR,
-        duzelt: (m) => eskiTeklifMi(m, gelen) ? ESKI_TEKLIF_NOTU : fiyatNotu(m, gelen),
+        duzelt: (m) => eskiTeklifMi(m, gelen) ? ESKI_TEKLIF_NOTU : silmeSozuMu(m) ? SILME_NOTU : fiyatNotu(m, gelen),
         aracFn: async (ad, girdi) => {
             // Yalnız işaret: hesap, cevap kesinleşince aşağıda açılır.
             if (otoHesap && ad === HESAP_ARACI.name) {
@@ -609,7 +614,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const { usage, calls, finalText, error } = sonuc;
 
     const maliyet = costUsd(model, usage);
-    const hamCevap = eskiTeklifiAt(sanitizeForWhatsApp(finalText), gelen);
+    const hamCevap = silmeSozunuAt(eskiTeklifiAt(sanitizeForWhatsApp(finalText), gelen));
     // Bağlantıyı daha önce aldı, model aracı çağırmadan yerini yazdı: yeniden gönder.
     if (!odeme && hamCevap.includes(ODEME_YERI)) {
         const paket = uyanPaket(aday);
@@ -695,7 +700,7 @@ async function hesapAdimi(admin: Admin, aday: Aday): Promise<{ metin: string; ek
     if (s.tur === 'acildi' || s.tur === 'elle' || s.tur === 'kayitli') {
         await bildir(admin, testBasligi(hesapBildirimi(aday, s), await testHesabiMi(admin, aday.hesap_user_id)));
     }
-    if (s.tur === 'acildi') return { metin: acildiMetni(s.baglanti), ek: IPHONE_METNI };
+    if (s.tur === 'acildi') return { metin: acildiMetni(s.baglanti), ek: ACILIS_EKI };
     if (s.tur === 'yenilendi') return { metin: yenilendiMetni(s.baglanti), ek: null };
     if (s.tur === 'girmis') return { metin: GIRMIS_METNI, ek: null };
     if (s.tur === 'kayitli') return { metin: KAYITLI_METNI, ek: null };
