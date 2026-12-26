@@ -540,6 +540,41 @@
 }
 .gz-ops .gz-lav.busy { background: var(--dc-inkbox); color: var(--dc-inkbox-fg); }
 
+/* Tek kişilik: ızgara + yan panel. Dar ekranda panel ızgaranın altına iner. */
+.gz-ops .gz-solo { display: flex; gap: 20px; align-items: flex-start; }
+.gz-ops .gz-solo > .gz-grid { flex: 1; min-width: 0; }
+.gz-ops .gz-side { width: 320px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+@media (max-width: 1100px) {
+    .gz-ops .gz-solo { flex-direction: column; align-items: stretch; }
+    .gz-ops .gz-side { width: auto; }
+}
+.gz-ops .gz-side-now { background: var(--dc-inkbox); color: var(--dc-inkbox-fg); border-radius: 16px; padding: 18px 20px 14px; display: flex; flex-direction: column; gap: 12px; }
+.gz-ops .gz-side-now .k { display: flex; align-items: center; gap: 8px; font-size: 11.5px; font-weight: 700; letter-spacing: .13em; color: #FF7A45; }
+.gz-ops .gz-side-now .k i { width: 7px; height: 7px; border-radius: 50%; background: var(--dc-orange); }
+.gz-ops .gz-side-now .k.idle { color: var(--gz-box-m); }
+.gz-ops .gz-side-now .k.idle i { background: var(--gz-box-m); }
+.gz-ops .gz-side-now .main { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
+.gz-ops .gz-side-now .who { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
+.gz-ops .gz-side-now .who b { font-size: 19px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .gz-side-now .who small { font-size: 13.5px; color: var(--gz-box-m); }
+.gz-ops .gz-side-now .big { font-size: 34px; line-height: 1; font-weight: 800; letter-spacing: -.02em; white-space: nowrap; }
+.gz-ops .gz-side-now .big small { font-size: 13.5px; font-weight: 500; color: var(--gz-box-m); letter-spacing: 0; }
+.gz-ops .gz-side-now .gz-btn { align-self: flex-start; background: var(--dc-orange); color: #fff; border: 0; }
+.gz-ops .gz-side-now .next { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--gz-box-b); font-size: 13.5px; color: var(--gz-box-m); }
+.gz-ops .gz-side-now .next button { padding: 0; border: 0; background: none; color: var(--dc-inkbox-fg); font-weight: 600; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .gz-side-now .next .r { margin-left: auto; white-space: nowrap; }
+.gz-ops .gz-side-box { background: var(--dc-surface2); border-radius: 16px; padding: 16px 18px; }
+.gz-ops .gz-side-box .bt { font-size: 11.5px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: var(--dc-muted); }
+.gz-ops .gz-side-box ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.gz-ops .gz-side-box li { display: flex; align-items: center; gap: 10px; padding: 10px 0; font-size: 14px; border-top: 1px solid var(--dc-border-soft); }
+.gz-ops .gz-side-box li:first-child { border-top: 0; }
+.gz-ops .gz-side-box li b { font-weight: 600; }
+.gz-ops .gz-side-box li > b { width: 96px; flex: none; }
+.gz-ops .gz-side-box li > span { color: var(--dc-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gz-ops .gz-side-box li .nm b { color: var(--dc-ink); }
+.gz-ops .gz-side-box li button { margin-left: auto; flex: none; padding: 4px 0; border: 0; background: none; color: var(--dc-orange-d); font-size: 13px; font-weight: 700; cursor: pointer; }
+.gz-ops .gz-side-box .share { display: block; width: 100%; margin-top: 8px; padding: 11px 0; border: 0; border-radius: 11px; background: var(--dc-card); color: var(--dc-orange-d); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+
 /* Katlanmış boş bant — 34 px, ince çapraz tarama */
 .gz-ops .gz-fold {
     position: absolute; z-index: 3; left: 0; right: 0; display: flex; align-items: center;
