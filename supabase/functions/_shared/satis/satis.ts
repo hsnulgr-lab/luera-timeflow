@@ -118,11 +118,11 @@ export function bildirimeHazir(a: Aday): boolean {
     return Boolean(a.aranma_zamani) && !KAPALI.has(String(a.durum ?? ''));
 }
 
-/** "k3" + "a" → "K3A" (K3 ailesi büyük harfli yazılır), "v1" + "A" → "V1a". */
-function kodYaz(harf: string, sayi: string, ek?: string): string {
+/** "k3" + "a" → "K3A" (K3 ailesi büyük harfli yazılır), "v1" + "A" → "V1a", "k4" + "-ig" → "K4-IG" (paylaşıldığı yer, kısaltılmaz). */
+function kodYaz(harf: string, sayi: string, ek?: string, yer?: string): string {
     const kok = `${harf.toUpperCase()}${sayi}`;
     const e = (ek ?? '').replace(/\s+/g, '');
-    return kok === 'K3' ? `${kok}${e.toUpperCase()}` : `${kok}${e.toLowerCase()}`;
+    return (kok === 'K3' ? `${kok}${e.toUpperCase()}` : `${kok}${e.toLowerCase()}`) + (yer ?? '').toUpperCase();
 }
 
 /**
@@ -130,13 +130,15 @@ function kodYaz(harf: string, sayi: string, ek?: string): string {
  * "kod:A1 v2" → "A1v2". Harf kısmı büyük, ek küçük harf.
  */
 export function kaynakKodu(metin: string): string | null {
-    const m = /\bkod\s*[:：]?\s*([A-Za-z]{1,2})(\d{1,2})(\s*v\d|[A-Za-z]|\+)?(?![A-Za-z0-9])/i.exec(String(metin ?? ''));
+    const m = /\bkod\s*[:：]?\s*([A-Za-z]{1,2})(\d{1,2})(\s*v\d|[A-Za-z]|\+)?(-[A-Za-z]{2,4})?(?![A-Za-z0-9])/i.exec(String(metin ?? ''));
     if (!m) {
         // 2026-12-07+ reklamları: ön mesajın sonunda yalnız "(K1)", "(V2)", "(V1a)".
-        const k = /\(\s*([A-Z]{1,2})\s*(\d{1,2})\s*([a-z])?\s*\)/i.exec(String(metin ?? ''));
-        return k ? kodYaz(k[1], k[2], k[3]) : null;
+        const k = /\(\s*([A-Z]{1,2})\s*(\d{1,2})\s*([a-z])?(-[a-z]{2,4})?\s*\)/i.exec(String(metin ?? ''));
+        if (k) return kodYaz(k[1], k[2], k[3], k[4]);
+        // Sitedeki WhatsApp bağlantısı: "(Kod: SITE)" (2026-12-28).
+        return /\(\s*kod\s*[:：]?\s*s[iİ]te\s*\)/i.test(String(metin ?? '')) ? 'SITE' : null;
     }
-    return kodYaz(m[1], m[2], m[3]);
+    return kodYaz(m[1], m[2], m[3], m[4]);
 }
 
 /**
@@ -539,6 +541,9 @@ const SEBEP: Record<string, string> = {
     android_bekliyor: 'Android bekliyor',
     baska_sektor: 'Salon dışı işletme',
     defter_fotografi: 'Defter fotoğrafı geldi, müşterileri siz gireceksiniz',
+    // Fotoğraf istenmezken (2026-12-28): kişiye "Furkan size buradan yazacak" dendi.
+    fotograf_geldi: 'Fotoğraf geldi, siz yazacaksınız',
+    defter_aktarimi: 'Defter aktarımı bekliyor',
     is_birligi: 'İş birliği teklifi',
     sikayet: 'Şikâyet',
     diger: 'Size iletildi',
@@ -791,8 +796,8 @@ const SADE_KELIME = /^(merhaba(lar)?|selam(lar)?|iyi|günler|akşamlar|kolay|gel
  */
 export function hazirIlkCevap(gelen: string, kaynak: string | null | undefined): string | null {
     const kok = kodKoku(kaynak);
-    if (kok && !/^K(4|3[ABC])$/.test(kok)) return null;
-    const kelime = String(gelen ?? '').replace(/\(?\s*kod\s*[:：]?\s*k\s*\d\s*[a-z]?(-ig)?\s*\)?|\(\s*k\s*\d\s*[a-z]?\s*\)/gi, ' ')
+    if (kok && !/^(K(4|3[ABC])|SITE)$/.test(kok)) return null;
+    const kelime = String(gelen ?? '').replace(/\(?\s*kod\s*[:：]?\s*(?:k\s*\d\s*[a-z]?(?:-[a-z]{2,4})?|s[iİ]te)\s*\)?|\(\s*k\s*\d\s*[a-z]?(?:-[a-z]{2,4})?\s*\)/gi, ' ')
         .toLocaleLowerCase('tr-TR').match(/[\p{L}\d]+/gu) ?? [];
     if (!kelime.every((w) => SADE_KELIME.test(w))) return null;
     if (kelime.some((w) => /^(fiyat|ücret)/.test(w)) || /\b(ne kadar|kaç (para|tl))/.test(kelime.join(' '))) return FIYAT_CEVABI;
@@ -821,6 +826,43 @@ export function defterFotografi(gelen: string, gecmis: Tur[]): 'kesin' | 'belki'
     const sonBot = [...son].reverse().find((t) => t.role === 'assistant')?.content ?? '';
     if (konusuldu || sonBot.includes(DEFTER_ALINDI)) return 'kesin';
     return sonBot.includes(DEFTER_HATIRLATMA) || sonBot.includes(FOTO_BELIRSIZ) ? 'belki' : 'yok';
+}
+
+/**
+ * Fotoğraf İSTENMEZKEN gelen fotoğraf (DEFTER_FOTOGRAFI_ISTE = false, 2026-12-28):
+ *   sade   = yalnız fotoğraf (ya da "defterim bu"): sabit cevap, modele gitmez,
+ *   yazili = yanında başka yazı var: model yazıyı cevaplar, sabit cümle eklenir,
+ *   yok    = fotoğraf değil. Fotoğrafın içine hiçbir durumda bakılmaz.
+ */
+export function gelenFotograf(gelen: string): 'sade' | 'yazili' | 'yok' {
+    const satir = String(gelen ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+    if (!satir.includes('[görsel]')) return 'yok';
+    const yazi = satir.filter((x) => x !== '[görsel]').join(' ').toLocaleLowerCase('tr-TR');
+    return !yazi || (yazi.length < 80 && !yazi.includes('?') && /defter|müşteri liste/.test(yazi)) ? 'sade' : 'yazili';
+}
+
+/**
+ * Yazılı fotoğrafın cevabı: yazının cevabı + sabit cümle. Modelin fotoğraf ya da
+ * "size buradan yazacak" üzerine kurduğu cümle atılır, aynı şey iki kez söylenmez.
+ */
+export function fotografCevabi(cevap: string, sabit: string): string {
+    const kalan = String(cevap ?? '').replace(sabit, '').split(/\n{2,}/)
+        .map((p) => p.split(/(?<=[.!?])\s+/).filter((c) => !/fotoğraf|görsel|size buradan (?:yazacak|dönecek)/iu.test(c)).join(' ').trim())
+        .filter(Boolean);
+    return [...kalan, sabit].join('\n\n');
+}
+
+/** Bot bu cevapta "Furkan size buradan yazacak" sözünü verdi mi (defter aktarımı, 2026-12-28). */
+export const aktarimSozuMu = (metin: string) => /furkan size buradan yazacak/iu.test(String(metin ?? ''));
+
+/** Kişi defterindeki müşterilerin aktarımını sordu mu (bot aktarım cevabını verdiyse de evet). */
+export function defterSorduMu(turlar: Tur[]): boolean {
+    return turlar.some((t) => {
+        const m = String(t.content ?? '').toLocaleLowerCase('tr-TR');
+        return t.role === 'assistant'
+            ? /ilk 300 müşterinizi(?!\p{L})/u.test(m)
+            : /defter\p{L}*\s+(?:\p{L}+\s+)?(?:müşteri|liste|isim)|(?:müşteri|liste)\p{L}*[^.?!\n]{0,30}(?:aktar|taşı|ne olacak|gireceksiniz|girer misiniz)|(?:aktar|taşı)\p{L}*[^.?!\n]{0,20}(?:müşteri|liste)/u.test(m);
+    });
 }
 
 /**
@@ -1131,18 +1173,18 @@ export function soruTekrariniAt(cevap: string, sorulanlar: string[] | null | und
 
 // ── Reklam kodları K1 / K2 (karar 2026-12-07) ───────────────────────────────
 /** İlk cevabı "Reklam kodları" bölümünde tanımlı reklamlar (2026-12-10: V2, V1a, V1c eklendi). */
-export const K_KODLARI = new Set(['K1', 'K2', 'K3A', 'K3B', 'K3C', 'K4', 'V2', 'V1a', 'V1c']);
+export const K_KODLARI = new Set(['K1', 'K2', 'K3A', 'K3B', 'K3C', 'K4', 'SITE', 'V2', 'V1a', 'V1c']);
 
-/** Kodun kökü: "A1v2" → "A1" (sürüm eki atılır); "V2" kendisi kalır. */
+/** Kodun kökü: "A1v2" → "A1", "K4-IG" → "K4" (sürüm ve yer eki atılır); "V2" kendisi kalır. */
 export function kodKoku(kaynak: string | null | undefined): string {
-    return String(kaynak ?? '').replace(/(.)v\d+$/i, '$1');
+    return String(kaynak ?? '').replace(/-[A-Z]{2,4}$/i, '').replace(/(.)v\d+$/i, '$1');
 }
 
 /** Reklamdan gelen ilk cevapta kodun kendisi yazılmaz (selam kimlikDuzelt'te başa konur). */
 export function reklamKoduAt(cevap: string): string {
     const temiz = String(cevap ?? '')
-        .replace(/\s*\(\s*(?:(?:Kod\s*:?\s*)?[KV]\s*\d\s*[a-z]?)\s*\)/gi, '')
-        .replace(/\b(?:K[124]|K3[ABC]?|V1[ac]|V2)\b\s*(?:reklam[a-zçğıöşü]*\s*)?/g, '')
+        .replace(/\s*\(\s*(?:Kod\s*:?\s*)?(?:[KV]\s*\d\s*[a-z]?(?:-[a-z]{2,4})?|SITE)\s*\)/gi, '')
+        .replace(/\b(?:K[124]|K3[ABC]?|V1[ac]|V2)\b(?:-[A-Z]{2,4}\b)?\s*(?:reklam[a-zçğıöşü]*\s*)?/g, '')
         .replace(/^\s*merhaba\s*[👋!,.]*\s*/iu, '')
         .replace(/[ \t]{2,}/g, ' ')
         .trim();

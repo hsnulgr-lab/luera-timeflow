@@ -12,6 +12,7 @@ import test from 'node:test';
 import { BILGI, DENEME_CEVABI, KURALLAR } from '../supabase/functions/_shared/satis/bilgi.ts';
 import { bosCevapMi, denemeMetniMi } from '../supabase/functions/_shared/satis/satis.ts';
 import * as H from '../supabase/functions/_shared/satis/hesap.ts';
+import { eskiDefterKoku } from './yardimci/eski-defter-akisi.mjs';
 
 const kok = new URL('../', import.meta.url);
 const oku = (p) => readFileSync(new URL(p, kok), 'utf8');
@@ -202,7 +203,8 @@ test('yeni bağlantı: yalnız hiç girilmemiş, bu konuşmanın açtığı hesa
 async function botKur(o = {}) {
     const s = sahteSunucu(o);
     const dizin = mkdtempSync(join(tmpdir(), 'satis-'));
-    const taban = new URL('supabase/functions/_shared/', kok).href;
+    // o.eskiDefter: bot fotoğraf isteyen, şimdilik rafta duran akışla koşar.
+    const taban = o.eskiDefter ? eskiDefterKoku : new URL('supabase/functions/_shared/', kok).href;
     const kaynak = stripTypeScriptTypes(oku('supabase/functions/luera-satis/index.ts'), { mode: 'transform' })
         .replace(/import Anthropic from 'npm:[^']+';/, 'const Anthropic = globalThis.__satis.Anthropic;')
         .replace(/import \{ createClient \} from '[^']+';/, 'const createClient = () => globalThis.__satis.admin;')
@@ -259,7 +261,8 @@ test('uçtan uca: e-posta → teyit → evet → hesap + bağlantı; jeton hiçb
         // Hesap mesajı + ayrı iPhone mesajı; bağlantılı mesaj önizlemesiz gider.
         assert.equal(b.giden.length, 3);
         assert.equal(b.giden[1], H.acildiMetni(`https://timeflow.lueratech.com/baglanti#t=${JETON}&git=panel`));
-        assert.equal(b.giden[2], `${H.IPHONE_METNI}\n\nDefterinizin fotoğrafını buradan gönderebilirsiniz.`);
+        assert.equal(b.giden[2], H.IPHONE_METNI, 'fotoğraf hatırlatması gitmez (2026-12-28)');
+        assert.ok(!b.bildirimler.some((x) => /defter aktarımı/.test(x.title + x.message)), 'defterini sormadı');
         assert.deepEqual(b.govdeler.map((x) => x.linkPreview), [undefined, false, undefined]);
         assert.ok(b.bildirimler.some((x) => /^Deneme açıldı: /.test(x.title)));
         assert.ok(!JSON.stringify(b.s.t).includes(JETON), 'jeton veritabanında');
@@ -325,7 +328,7 @@ test('uçtan uca: yeni bağlantı isteği; girilmiş hesapta giriş ekranına y�
         await b.yaz('evet');
         await b.yaz('link açılmıyor');
         assert.equal(b.giden.at(-1), H.yenilendiMetni(`https://timeflow.lueratech.com/baglanti#t=${JETON}&git=panel`));
-        assert.equal(b.giden.filter((x) => x.includes('Defterinizin fotoğrafını')).length, 1, 'hatırlatma bir kez');
+        assert.equal(b.giden.filter((x) => /fotoğraf/i.test(x)).length, 0, 'fotoğraf hatırlatması gitmez');
         b.s.kullanicilar[0].last_sign_in_at = '2026-12-24T10:00:00Z';
         await b.yaz('yeniden link atar mısın');
         assert.equal(b.giden.at(-1), H.GIRMIS_METNI);
@@ -465,9 +468,9 @@ test('uçtan uca: araçla birlikte yazılan cevap baştan yazılırsa tek gider;
     } finally { b.kapat(); }
 });
 
-test('uçtan uca: istenen defter fotoğrafı → modelsiz teşekkür, Furkan\'a bir kez bildirim', async () => {
-    const { DEFTER_ALINDI, DEFTER_CEVABI } = await import('../supabase/functions/_shared/satis/bilgi.ts');
-    const b = await botKur({ ...ACIK });
+test('RAFTAKİ akış · istenen defter fotoğrafı → modelsiz teşekkür, Furkan\'a bir kez bildirim', async () => {
+    const { DEFTER_ALINDI, DEFTER_CEVABI } = await import(`${eskiDefterKoku}satis/bilgi.ts`);
+    const b = await botKur({ ...ACIK, eskiDefter: true });
     try {
         await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'deneme', hesap_user_id: 'u1', devir_bildirildi_at: new Date().toISOString(), gecmis_json: JSON.stringify([{ role: 'user', content: 'defter' }, { role: 'assistant', content: DEFTER_CEVABI }]) });
         await b.yaz('[görsel]'); await b.yaz('[görsel]');
@@ -549,8 +552,8 @@ const foto = (caption) => ({ imageMessage: { mimetype: 'image/jpeg', jpegThumbna
 const HESAPSIZ = 'Önce hesabınızı açalım, defterinizin fotoğrafını hesabınız açılınca gönderirsiniz.';
 const DEFTER_KONUSU = JSON.stringify([{ role: 'user', content: 'defterdeki müşteriler ne olacak' }, { role: 'assistant', content: 'Hesabınız açılınca defterinizin fotoğrafını gönderin, ilk 300 müşterinizi biz girelim.' }]);
 
-test('uçtan uca: hesapsız kişinin defter fotoğrafı → önce hesap; model çağrılmaz, resim hiçbir yere yazılmaz', async () => {
-    const b = await botKur(ACIK);
+test('RAFTAKİ akış · hesapsız kişinin defter fotoğrafı → önce hesap; model çağrılmaz, resim hiçbir yere yazılmaz', async () => {
+    const b = await botKur({ ...ACIK, eskiDefter: true });
     try {
         await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'yeni', gecmis_json: DEFTER_KONUSU });
         await b.yaz(foto('Ayşe 0500 000 00 00 borcu 300, alerjisi var'));
@@ -564,8 +567,8 @@ test('uçtan uca: hesapsız kişinin defter fotoğrafı → önce hesap; model �
     } finally { b.kapat(); }
 });
 
-test('uçtan uca: adres teyidi beklenirken fotoğraf → önce hesap + adres sorusu; "evet" hesabı açar', async () => {
-    const b = await botKur(ACIK);
+test('RAFTAKİ akış · adres teyidi beklenirken fotoğraf → önce hesap + adres sorusu; "evet" hesabı açar', async () => {
+    const b = await botKur({ ...ACIK, eskiDefter: true });
     try {
         await b.s.from('satis_adaylari').insert(aday({ gecmis_json: DEFTER_KONUSU }));
         await b.yaz(foto());
@@ -576,8 +579,8 @@ test('uçtan uca: adres teyidi beklenirken fotoğraf → önce hesap + adres sor
     } finally { b.kapat(); }
 });
 
-test('uçtan uca: hesap açıldıktan sonra fotoğraf → alındı; Furkan yalnız isim ve telefon girer', async () => {
-    const b = await botKur(ACIK);
+test('RAFTAKİ akış · hesap açıldıktan sonra fotoğraf → alındı; Furkan yalnız isim ve telefon girer', async () => {
+    const b = await botKur({ ...ACIK, eskiDefter: true });
     try {
         await b.s.from('satis_adaylari').insert(aday({ gecmis_json: DEFTER_KONUSU }));
         await b.yaz('evet');
@@ -590,8 +593,8 @@ test('uçtan uca: hesap açıldıktan sonra fotoğraf → alındı; Furkan yaln�
     } finally { b.kapat(); }
 });
 
-test('uçtan uca: hatırlatmanın hemen ardından gelen fotoğraf belirsizdir; çıkartma fotoğraf sayılmaz', async () => {
-    const b = await botKur({ ...ACIK, model: [metin('Rica ederiz.')] });
+test('RAFTAKİ akış · hatırlatmanın hemen ardından gelen fotoğraf belirsizdir; çıkartma fotoğraf sayılmaz', async () => {
+    const b = await botKur({ ...ACIK, eskiDefter: true, model: [metin('Rica ederiz.')] });
     try {
         await b.s.from('satis_adaylari').insert(aday({ gecmis_json: GECMIS }));
         await b.yaz('evet');
@@ -604,11 +607,92 @@ test('uçtan uca: hatırlatmanın hemen ardından gelen fotoğraf belirsizdir; �
 });
 
 test('uçtan uca: e-postayla birlikte defter sorusu → cevabı kaybolmaz', async () => {
-    const c = 'Hesabınız açılınca defterinizin fotoğrafını gönderin, ilk 300 müşterinizi biz girelim. Yalnız isim ve telefonu alırız.';
+    const c = 'Hesabınız açılınca ilk 300 müşterinizi sisteme biz girelim. Bunun için Furkan size buradan yazacak.';
     const b = await botKur({ ...ACIK, model: [arac('aday_kaydet', { eposta: 'nisa@gmail.com' }), metin(c)] });
     try {
         await b.s.from('satis_adaylari').insert({ telefon: TEL, durum: 'deneme', gecmis_json: GECMIS });
         await b.yaz('nisa@gmail.com defterdeki müşteriler ne olacak?');
         assert.equal(b.giden.at(-1), `${c}\n\n${H.teyitMetni('nisa@gmail.com')}`);
+    } finally { b.kapat(); }
+});
+
+// ── 2026-12-28 · reklam açılıyor: bot fotoğraf istemez, Furkan yazar ─────────
+const SOZ = 'Hesabınız açılınca ilk 300 müşterinizi sisteme biz girelim. Bunun için Furkan size buradan yazacak.';
+const ILETILDI = "Teşekkürler, Furkan'a iletiyorum, size buradan yazacak.";
+
+test('uçtan uca: dört reklam mesajı → tür ve kişi sorusu, model yok, bildirimde kod aynen', async () => {
+    for (const [yazi, kod] of [['Merhaba, hatırlatma için yazıyorum. (Kod: K3A)', 'K3A'], ...['K4', 'K4-IG', 'SITE'].map((k) => [`Merhaba, kurucu salon fiyatı için yazıyorum. (Kod: ${k})`, k])]) {
+        const b = await botKur(ACIK);
+        try {
+            await b.yaz(yazi);
+            assert.match(b.giden[0], /Salonunuz hangi alanda, kaç kişi çalışıyorsunuz\?$/, kod);
+            assert.equal(b.giden.length, 1); assert.equal(b.model.length, 0, kod);
+            assert.equal(b.s.t.satis_adaylari[0].kaynak, kod);
+            assert.equal(b.bildirimler[0].title, `Yeni konuşma: Nisa · ${kod}`);
+        } finally { b.kapat(); }
+    }
+});
+
+test('uçtan uca: defter sorusu → söz + e-posta; hesap açılınca bildirimde "defter aktarımı bekliyor"', async () => {
+    const b = await botKur({ ...ACIK, model: [metin(`${SOZ}\n\nE-postanızı yazın, hesabınız açılsın.`), arac('aday_kaydet', { eposta: 'nisa@gmail.com' }), metin('E-posta adresinizi not ettim.')] });
+    try {
+        await b.yaz('Merhaba, kurucu salon fiyatı için yazıyorum. (Kod: K4-IG)');
+        await b.yaz('Defterdeki müşteriler ne olacak?');
+        assert.equal(b.giden.at(-1), `${SOZ}\n\nE-postanızı yazın, hesabınız açılsın.`);
+        assert.ok(!b.bildirimler.some((x) => /aktarımı bekliyor/i.test(x.title)), 'hesap yokken bildirim yok');
+        await b.yaz('nisa@gmail.com'); await b.yaz('evet');
+        assert.equal(b.giden.at(-1), H.IPHONE_METNI);
+        const n = b.bildirimler.find((x) => /^Deneme açıldı/.test(x.title));
+        assert.match(n.title, /· defter aktarımı bekliyor$/);
+        assert.match(n.message, /📒 Defter: defter aktarımı bekliyor/);
+        assert.match(n.message, /Reklam kodu: K4-IG\n/);
+        assert.match(n.message, /kişiye siz yazacaksınız/);
+        assert.doesNotMatch(n.message, /bir şey yapmanız gerekmiyor/);
+        assert.ok(!b.giden.some((x) => /fotoğraf/i.test(x)));
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: hesabı açık kişi defterini sorarsa Furkan\'a bir kez bildirim', async () => {
+    const c = 'İlk 300 müşterinizi sisteme biz girelim. Bunun için Furkan size buradan yazacak.';
+    const b = await botKur({ ...ACIK, model: [metin(c), metin(c)] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ hesap_user_id: 'u1', gecmis_json: GECMIS }));
+        await b.yaz('defterimdeki müşterileri nasıl aktaracağız'); await b.yaz('müşteri listemi ne zaman aktaracaksınız');
+        assert.equal(b.bildirimler.filter((x) => /^Defter aktarımı bekliyor/.test(x.title)).length, 1);
+        assert.equal(b.s.t.satis_adaylari[0].durum, 'deneme');
+    } finally { b.kapat(); }
+});
+
+test('uçtan uca: fotoğraf → sabit cümle, tek bildirim; içi ve altındaki müşteri bilgisi hiçbir yere yazılmaz', async () => {
+    for (const ek of [{ hesap_user_id: 'u1' }, { eposta: null, eposta_teyit: null, durum: 'yeni' }]) {
+        const b = await botKur(ACIK);
+        try {
+            await b.s.from('satis_adaylari').insert(aday({ ...ek, gecmis_json: GECMIS }));
+            await b.yaz(foto('Ayşe 0500 000 00 00 borcu 300, alerjisi var')); await b.yaz(foto());
+            assert.deepEqual(b.giden, [ILETILDI, ILETILDI]);
+            assert.equal(b.model.length, 0);
+            assert.equal(b.bildirimler.filter((x) => /^Fotoğraf geldi, siz yazacaksınız/.test(x.title)).length, 1);
+            const iz = JSON.stringify(b.s.t) + JSON.stringify(b.bildirimler);
+            for (const x of ['KUCUKRESIM', 'ANAHTAR', 'Ayşe', 'alerjisi', '0500']) assert.ok(!iz.includes(x), x);
+            // Yarım saat sonra gelen yeni fotoğraf yeniden haber verir.
+            for (const r of b.s.t.satis_mesajlar) r.created_at = new Date(Date.now() - 3600_000).toISOString();
+            await b.yaz(foto());
+            assert.equal(b.bildirimler.filter((x) => /^Fotoğraf geldi/.test(x.title)).length, 2);
+        } finally { b.kapat(); }
+    }
+});
+
+test('uçtan uca: yazılı fotoğraf → yazıya cevap + sabit cümle + bildirim; teyit beklerken fotoğraf akışı bozmaz', async () => {
+    const b = await botKur({ ...ACIK, model: [metin('Giriş bağlantısını tarayıcıda açın.')] });
+    try {
+        await b.s.from('satis_adaylari').insert(aday({ gecmis_json: GECMIS }));
+        await b.yaz(foto('girişte bu ekran çıkıyor'));
+        assert.equal(b.giden.at(-1), `Giriş bağlantısını tarayıcıda açın.\n\n${ILETILDI}`);
+        assert.equal(b.bildirimler.filter((x) => /^Fotoğraf geldi/.test(x.title)).length, 1);
+        await b.yaz(foto('defterim bu'));
+        assert.equal(b.giden.at(-1), ILETILDI);
+        await b.yaz(foto());
+        await b.yaz('evet');
+        assert.equal(b.s.cagri.createUser.length, 1);
     } finally { b.kapat(); }
 });

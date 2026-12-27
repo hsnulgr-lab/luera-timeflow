@@ -49,7 +49,8 @@ test('kurallar: tek soru, tekrar yok, Furkan Bey, görüşme önce', () => {
     assert.match(KURALLAR, /EN ÇOK BİR soru/);
     assert.match(KURALLAR, /TEKRAR SORMA/);
     assert.match(KURALLAR, /Furkan Bey/);
-    assert.doesNotMatch(KURALLAR, /Furkan(?! Bey)(?! Ülger)[ '’,.]/);
+    // Tek istisna Furkan'ın kendi yazdığı fotoğraf cümlesi (2026-12-28).
+    assert.doesNotMatch(KURALLAR.replaceAll(B.FOTO_ILETILDI, ''), /Furkan(?! Bey)(?! Ülger)[ '’,.]/);
     assert.match(KURALLAR, /GÖRÜŞME İSTEYEN/);
     assert.match(KURALLAR, /Görüşmeyi sen önermezsin/);
     assert.match(KURALLAR, /Ödeme bağlantısını ilk konuşmada ve kişi istemeden ASLA teklif etme; ödemek isteyene odeme_baglantisi çağır/);
@@ -914,6 +915,7 @@ test('Reklam kodlarının ilk cevapları (Furkan\'la birlikte yazıldı, 2026-12
         K3C: "Merhaba, TimeFlow'un akıllı asistanıyım. Siz randevuyu yazıyorsunuz, TimeFlow hatırlatmayı 1 gün ve 2 saat önce kendi WhatsApp numaranızdan gönderiyor.\n\n7 gün ücretsiz deniyorsunuz, kart istemiyoruz.\n\nSalonunuz hangi alanda, kaç kişi çalışıyorsunuz?",
         K4: "Merhaba, TimeFlow'un akıllı asistanıyım. Kurucu salon fiyatımız kişi sayısına göre değişiyor, size uyanı hemen söyleyeyim.\n\nSalonunuz hangi alanda, kaç kişi çalışıyorsunuz?",
     };
+    BEK.SITE = BEK.K4; // web sitesindeki WhatsApp bağlantısı (2026-12-28)
     assert.deepEqual({ ...ILK_CEVAPLAR }, BEK);
     for (const [kod, metin] of Object.entries(BEK)) {
         assert.ok(KURALLAR.includes(`"${metin}"`), kod);
@@ -1004,6 +1006,9 @@ test('eski teklif cevaba sızarsa yakalanır; daha önce alan sorarsa serbest', 
 // ── 2026-12-25 · Furkan'ın listesi: sıra, tek fiyat, ödeme bağlantısı ────────
 import * as S from '../supabase/functions/_shared/satis/satis.ts';
 import * as B from '../supabase/functions/_shared/satis/bilgi.ts';
+import { eskiDefterKoku } from './yardimci/eski-defter-akisi.mjs';
+// 27 Aralık'taki defter akışı (bot fotoğraf ister) RAFTA: silme düzeni kurulunca dönecek, o yüzden sınanmaya devam eder.
+const EB = await import(`${eskiDefterKoku}satis/bilgi.ts`), ES = await import(`${eskiDefterKoku}satis/satis.ts`);
 
 test('sıra: tür + kişi → hatırlatma → tek cümle → kapanış', () => {
     const akis = KURALLAR.split("# Akış (Furkan Bey'in sırası")[1].split('KATALOG')[0];
@@ -1128,18 +1133,18 @@ test('Furkan\'ın düzeltmeleri (2026-12-27): paket, mesaj türleri, davet, sonu
     for (const k of ['yeni kayıt ve değişiklik', 'hatırlatmaları', 'akıllı asistan', 'online randevu sayfası', 'personel uygulaması']) assert.ok(bitince.includes(k), k);
 });
 
-test('defter fotoğrafı hesaptan sonra istenir; silme sözü verilmez (Furkan, 2026-12-27)', () => {
-    assert.equal(B.DEFTER_CEVABI, 'Hesabınız açılınca defterinizin fotoğrafını gönderin, ilk 300 müşterinizi biz girelim. Yalnız isim ve telefonu alırız.');
-    assert.equal(B.DEFTER_HATIRLATMA, 'Defterinizin fotoğrafını buradan gönderebilirsiniz.');
+test('RAFTAKİ akış: defter fotoğrafı hesaptan sonra istenir; silme sözü verilmez (Furkan, 2026-12-27)', () => {
+    assert.equal(EB.DEFTER_CEVABI, 'Hesabınız açılınca defterinizin fotoğrafını gönderin, ilk 300 müşterinizi biz girelim. Yalnız isim ve telefonu alırız.');
+    assert.equal(EB.DEFTER_HATIRLATMA, 'Defterinizin fotoğrafını buradan gönderebilirsiniz.');
     // Silme çalışınca açılacak cümle hazır, ama anahtar kapalı.
-    assert.equal(B.FOTO_SILME_CALISIYOR, false);
-    assert.equal(B.defterSiniri(true), 'Yalnız isim ve telefonu alırız, işimiz bitince fotoğrafı sileriz.');
-    const hepsi = KURALLAR + B.BILGI;
+    assert.equal(EB.FOTO_SILME_CALISIYOR, false);
+    assert.equal(EB.defterSiniri(true), 'Yalnız isim ve telefonu alırız, işimiz bitince fotoğrafı sileriz.');
+    const hepsi = EB.KURALLAR + EB.BILGI;
     assert.ok(!/fotoğrafı sileriz/i.test(hepsi));
-    assert.ok(hepsi.includes(`"${B.DEFTER_CEVABI}" ve ayrı paragrafta "${B.EPOSTA_ISTEGI}"`));
+    assert.ok(hepsi.includes(`"${EB.DEFTER_CEVABI}" ve ayrı paragrafta "${EB.EPOSTA_ISTEGI}"`));
     assert.match(hepsi, /Hesap açılmadan fotoğraf İSTEME/);
     assert.match(hepsi, /SİLİNECEĞİNE dair söz VERME/);
-    for (const m of [B.DEFTER_CEVABI, B.DEFTER_HESAPLI, B.DEFTER_ALINDI, B.HESAPSIZ_FOTO, B.FOTO_BELIRSIZ, B.DEFTER_HATIRLATMA]) assert.equal(S.silmeSozuMu(m), false, m);
+    for (const m of [EB.DEFTER_CEVABI, EB.DEFTER_HESAPLI, EB.DEFTER_ALINDI, EB.HESAPSIZ_FOTO, EB.FOTO_BELIRSIZ, EB.DEFTER_HATIRLATMA]) assert.equal(ES.silmeSozuMu(m), false, m);
 });
 
 test('silmeSozunuAt: "fotoğrafı sileriz" sözü kişiye gitmez, başka silme cümleleri kalır', () => {
@@ -1152,27 +1157,81 @@ test('silmeSozunuAt: "fotoğrafı sileriz" sözü kişiye gitmez, başka silme c
     for (const m of ['Deneme bitince kayıtlarınız silinmez.', 'Hesabınızı silerseniz veriler de silinir.', 'Fotoğrafı buradan gönderin.']) assert.equal(S.silmeSozunuAt(m), m);
 });
 
-test('defterFotografi: konuşmadan anlar; ekran görüntüsünü defter saymaz', () => {
+test('RAFTAKİ akış: defterFotografi: konuşmadan anlar; ekran görüntüsünü defter saymaz', () => {
     const bot = (content) => ({ role: 'assistant', content });
     const kisi = (content) => ({ role: 'user', content });
-    const f = S.defterFotografi;
-    assert.equal(f('[görsel]', [bot(B.DEFTER_CEVABI)]), 'kesin');
-    assert.equal(f('[görsel]\n[görsel]', [bot(B.DEFTER_HESAPLI)]), 'kesin');
-    assert.equal(f('[görsel]', [bot(B.DEFTER_ALINDI)]), 'kesin', 'ikinci sayfa');
+    const f = ES.defterFotografi;
+    assert.equal(f('[görsel]', [bot(EB.DEFTER_CEVABI)]), 'kesin');
+    assert.equal(f('[görsel]\n[görsel]', [bot(EB.DEFTER_HESAPLI)]), 'kesin');
+    assert.equal(f('[görsel]', [bot(EB.DEFTER_ALINDI)]), 'kesin', 'ikinci sayfa');
     assert.equal(f('[görsel]', [kisi('defterimin resmini atıyorum'), bot('Tamam.')]), 'kesin');
     assert.equal(f('defterim bu\n[görsel]', []), 'kesin');
     // Yalnız hesap açılışındaki hatırlatmanın ardından: ne olduğu belirsiz.
-    assert.equal(f('[görsel]', [bot(`Hesabınız hazır.\n\n${B.DEFTER_HATIRLATMA}`)]), 'belki');
-    assert.equal(f('[görsel]', [bot(B.FOTO_BELIRSIZ)]), 'belki');
+    assert.equal(f('[görsel]', [bot(`Hesabınız hazır.\n\n${EB.DEFTER_HATIRLATMA}`)]), 'belki');
+    assert.equal(f('[görsel]', [bot(EB.FOTO_BELIRSIZ)]), 'belki');
     // Araya başka konu girdiyse ya da yazıyla geldiyse modele gider.
-    assert.equal(f('[görsel]', [bot(B.DEFTER_HATIRLATMA), kisi('giriş yapamıyorum'), bot('Ne yazıyor?')]), 'yok');
-    assert.equal(f('bu ekran çıkıyor\n[görsel]', [bot(B.DEFTER_HATIRLATMA)]), 'yok');
+    assert.equal(f('[görsel]', [bot(EB.DEFTER_HATIRLATMA), kisi('giriş yapamıyorum'), bot('Ne yazıyor?')]), 'yok');
+    assert.equal(f('bu ekran çıkıyor\n[görsel]', [bot(EB.DEFTER_HATIRLATMA)]), 'yok');
     assert.equal(f('defterim bu, kaç günde biter?\n[görsel]', []), 'yok');
     assert.equal(f('[görsel]', [kisi('Randevuları defterde tutuyoruz'), bot('Anladım.')]), 'yok');
-    for (const g of ['[çıkartma]', '[sesli mesaj]', 'defter']) assert.equal(f(g, [bot(B.DEFTER_CEVABI)]), 'yok', g);
+    for (const g of ['[çıkartma]', '[sesli mesaj]', 'defter']) assert.equal(f(g, [bot(EB.DEFTER_CEVABI)]), 'yok', g);
 });
 
 test('musteriBilgisiMi: fotoğraf altındaki telefon, borç, sağlık yazısı tanınır; olağan soru kalır', () => {
     for (const m of ['Ayşe 0500 000 00 00', 'Ayşe borcu 300', 'Zeynep alerjisi var', 'hamile, lazer yok', 'Elif alacağı 500 TL']) assert.equal(S.musteriBilgisiMi(m), true, m);
     for (const m of ['', 'bu ekran çıkıyor', 'defterim bu', 'fiyat 799 mu?', 'Merhaba (Kod: K1)']) assert.equal(S.musteriBilgisiMi(m), false, m);
+});
+
+// ── 2026-12-28 · reklam açılıyor, silme düzeni yok: bot fotoğraf istemez ─────
+test('defter: bot kimseden fotoğraf istemez, "Furkan size buradan yazacak" der', () => {
+    assert.equal(B.DEFTER_FOTOGRAFI_ISTE, false);
+    assert.equal(B.DEFTER_CEVABI, 'Hesabınız açılınca ilk 300 müşterinizi sisteme biz girelim. Bunun için Furkan size buradan yazacak.');
+    assert.equal(B.DEFTER_HESAPLI, 'İlk 300 müşterinizi sisteme biz girelim. Bunun için Furkan size buradan yazacak.');
+    assert.equal(B.FOTO_ILETILDI, "Teşekkürler, Furkan'a iletiyorum, size buradan yazacak.");
+    const hepsi = KURALLAR + B.BILGI;
+    assert.ok(hepsi.includes(`"${B.DEFTER_CEVABI}" ve ayrı paragrafta "${B.EPOSTA_ISTEGI}"`));
+    assert.match(hepsi, /fotoğrafını kimseden İSTEME/);
+    assert.match(hepsi, /defterinin fotoğrafını da isteme/);
+    assert.match(hepsi, /SİLİNECEĞİNE dair söz VERME/);
+    for (const x of [B.DEFTER_HATIRLATMA, B.HESAPSIZ_FOTO, B.DEFTER_ALINDI, B.FOTO_BELIRSIZ, EB.DEFTER_CEVABI, EB.DEFTER_HESAPLI]) assert.ok(!hepsi.includes(x), x);
+    for (const m of [B.DEFTER_CEVABI, B.DEFTER_HESAPLI, B.FOTO_ILETILDI]) assert.equal(S.silmeSozuMu(m), false, m);
+});
+
+test('gelenFotograf: sade fotoğraf sabit cevaba, yazılı olan modele; içine bakılmaz', () => {
+    for (const g of ['[görsel]', '[görsel]\n[görsel]', 'defterim bu\n[görsel]']) assert.equal(S.gelenFotograf(g), 'sade', g);
+    for (const g of ['bu ekran çıkıyor\n[görsel]', '[görsel]\nfiyat nedir?', 'defterim bu, kaç günde biter?\n[görsel]']) assert.equal(S.gelenFotograf(g), 'yazili', g);
+    for (const g of ['', 'defter', '[çıkartma]', '[sesli mesaj]']) assert.equal(S.gelenFotograf(g), 'yok', g);
+});
+
+test('fotografCevabi: fotoğraf cümlesi bir kez söylenir, yazının cevabı durur', () => {
+    const f = B.FOTO_ILETILDI;
+    assert.equal(S.fotografCevabi('Bağlantıyı tarayıcıda açın.', f), `Bağlantıyı tarayıcıda açın.\n\n${f}`);
+    assert.equal(S.fotografCevabi(`Fotoğraf göndermenize gerek yok, bunun için Furkan size buradan yazacak. İlk 300 müşterinizi biz girelim.\n\n${B.EPOSTA_ISTEGI}`, f), `İlk 300 müşterinizi biz girelim.\n\n${B.EPOSTA_ISTEGI}\n\n${f}`);
+    for (const c of ['', f, 'Görseli göremiyorum.']) assert.equal(S.fotografCevabi(c, f), f);
+});
+
+test('defterSorduMu: aktarım sorusu tanınır, "defterde tutuyoruz" sayılmaz', () => {
+    const kisi = (content) => [{ role: 'user', content }], bot = (content) => [{ role: 'assistant', content }];
+    for (const m of ['Defterdeki müşteriler ne olacak?', 'defterimdeki müşterileri nasıl aktaracağız', 'müşteri listemi taşıyabilir miyiz', 'müşterilerim ne olacak', 'listemi siz girer misiniz']) assert.equal(S.defterSorduMu(kisi(m)), true, m);
+    for (const m of ['Randevuları defterde tutuyoruz', 'müşterilerimi tek tek arıyorum', 'fiyat nedir', 'girdiğim müşteriler silinir mi']) assert.equal(S.defterSorduMu(kisi(m)), false, m);
+    for (const m of [B.DEFTER_CEVABI, EB.DEFTER_CEVABI]) assert.equal(S.defterSorduMu(bot(m)), true, m);
+    for (const m of ['Kurulum ve ilk 300 müşterinizin aktarımı bizden', B.FOTO_ILETILDI]) assert.equal(S.defterSorduMu(bot(m)), false, m);
+});
+
+test('reklam kodu kısaltılmaz: K4-IG ve SITE bildirimde aynen; ilk cevap tür ve kişi sayısını sorar', () => {
+    const y = (k) => `Merhaba, kurucu salon fiyatı için yazıyorum. (Kod: ${k})`;
+    for (const k of ['K4', 'K4-IG', 'SITE']) {
+        assert.equal(kaynakKodu(y(k)), k);
+        assert.equal(kaynakKodu(y(k.toLowerCase())), k);
+        assert.equal(S.hazirIlkCevap(y(k), k), B.FIYAT_CEVABI, k);
+        assert.equal(karsilamaMetni(null, k), null, k);
+        const a = { telefon: '905550000001', whatsapp_adi: 'Nisa', kaynak: k };
+        assert.equal(S.yeniKonusmaBildirimi(a, y(k)).title, `Yeni konuşma: Nisa · ${k}`);
+        assert.match(S.devirBildirimi(a, 'diger', 'x').message, new RegExp(`Kaynak: ${k}(\\n|$)`));
+        assert.equal(S.reklamKoduAt(`Fiyat 499 TL (Kod: ${k}).`), 'Fiyat 499 TL.');
+    }
+    assert.equal(kaynakKodu('(K4-IG)'), 'K4-IG');
+    for (const m of ['Kod K4 - iyi günler', 'Kod: K4']) assert.equal(kaynakKodu(m), 'K4', m);
+    for (const m of ['web siteden yazıyorum', 'site kodu nedir', '(site)']) assert.equal(kaynakKodu(m), null, m);
+    for (const [k, r] of [['A1v2', 'A1'], ['K4-IG', 'K4'], ['V2', 'V2'], ['S2+', 'S2+'], ['SITE', 'SITE']]) assert.equal(S.kodKoku(k), r);
 });

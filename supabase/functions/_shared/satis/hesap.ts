@@ -1,4 +1,4 @@
-import { APP_STORE_TR, DEFTER_HATIRLATMA, DEFTER_HESAPLI, DENEME_CEVABI, EPOSTA_CEVABI, EPOSTA_ISTEGI, HESAPSIZ_FOTO, IPHONE_CEVABI } from './bilgi.ts';
+import { APP_STORE_TR, DEFTER_FOTOGRAFI_ISTE, DEFTER_HATIRLATMA, DEFTER_HESAPLI, DENEME_CEVABI, EPOSTA_CEVABI, EPOSTA_ISTEGI, HESAPSIZ_FOTO, IPHONE_CEVABI } from './bilgi.ts';
 import { ekipYaz, gorunenAd, sohbetLinki, telefonSatiri, type Aday, type Bildirim } from './satis.ts';
 
 // ============================================================
@@ -52,8 +52,8 @@ export const acildiMetni = (baglanti: string) => [
 ].join('\n\n');
 /** Hesap açılınca, bağlantıdan sonra AYRI mesaj olarak gider. */
 export const IPHONE_METNI = `*iPhone uygulaması:*\n${APP_STORE_TR}\n\nUygulamada e-postanızı yazıp "Şifremi unuttum"a dokunun, gelen kodla şifrenizi belirleyin.`;
-/** Giriş bağlantısından sonra giden ikinci mesaj: iPhone + defter hatırlatması (bir kez; yeni bağlantıda tekrar etmez). */
-export const ACILIS_EKI = `${IPHONE_METNI}\n\n${DEFTER_HATIRLATMA}`;
+/** Giriş bağlantısından sonra giden ikinci mesaj: iPhone + (fotoğraf isteniyorsa) defter hatırlatması; bir kez, yeni bağlantıda tekrar etmez. */
+export const ACILIS_EKI = DEFTER_FOTOGRAFI_ISTE ? `${IPHONE_METNI}\n\n${DEFTER_HATIRLATMA}` : IPHONE_METNI;
 export const yenilendiMetni = (baglanti: string) =>
     `*Yeni giriş bağlantınız:*\n${baglanti}\n\n24 saat geçerli ve tek kullanımlık.`;
 export const GIRMIS_METNI = `Hesabınız açık, buradan girebilirsiniz:\n${UYGULAMA}/login\n\nŞifreniz yoksa e-postanızı yazıp "Şifremi unuttum"u seçin, gelen kodla şifrenizi belirleyin.`;
@@ -185,19 +185,25 @@ export function epostaBildirimNotu(a: Aday): string {
 /** Test hesabının bildirimi başından belli olsun, gerçek denemeyle karışmasın. */
 export const testBasligi = (b: Bildirim, test: boolean): Bildirim => (test ? { ...b, title: `TEST · ${b.title}` } : b);
 
-export function hesapBildirimi(a: Aday, s: HesapSonucu): Bildirim {
+/** Defterini soran salona "Furkan size buradan yazacak" dendi: bildirimde görünen iş (2026-12-28). */
+export const DEFTER_BEKLIYOR = 'defter aktarımı bekliyor';
+const DEFTER_ISI = '👉 İlk 300 müşterisi için kişiye siz yazacaksınız. Yalnız isim ve telefon girin.';
+
+/** `defter`: kişi defterindeki müşterileri sormuştu, aktarım Furkan'ı bekliyor. */
+export function hesapBildirimi(a: Aday, s: HesapSonucu, defter = false): Bildirim {
     const elle = s.tur === 'elle';
+    const ek = defter ? ` · ${DEFTER_BEKLIYOR}` : '';
     if (s.tur === 'kayitli') {
         return {
-            title: `İkinci deneme açılmadı: ${gorunenAd(a)}`,
-            message: [`✉️ ${a.eposta ?? '-'} zaten kayıtlı`, `📞 ${telefonSatiri(a)}`, '👉 Kişiye giriş adresi yazıldı, bir şey yapmanız gerekmiyor.'].join('\n'),
+            title: `İkinci deneme açılmadı: ${gorunenAd(a)}${ek}`,
+            message: [`✉️ ${a.eposta ?? '-'} zaten kayıtlı`, `📞 ${telefonSatiri(a)}`, defter ? DEFTER_ISI : '👉 Kişiye giriş adresi yazıldı, bir şey yapmanız gerekmiyor.'].join('\n'),
             click: sohbetLinki(a),
             priority: 3,
             tags: ['information_source'],
         };
     }
     return {
-        title: `${elle ? 'Hesabı siz açın' : 'Deneme açıldı'}: ${gorunenAd(a)}`,
+        title: `${elle ? 'Hesabı siz açın' : 'Deneme açıldı'}: ${gorunenAd(a)}${ek}`,
         message: [
             `🏠 Salon: ${a.salon_adi?.trim() || 'henüz belli değil, kurulumda yazınca haber gelir'}`,
             `👥 Çalışan: ${ekipYaz(a.ekip) || 'belli değil'}`,
@@ -206,7 +212,9 @@ export function hesapBildirimi(a: Aday, s: HesapSonucu): Bildirim {
             `✉️ ${a.eposta ?? '-'}`,
             elle ? `⚠️ ${s.sebep}` : null,
             elle ? (a.hesap_user_id ? '👉 Hesabı var, yeni giriş bağlantısını siz gönderin.' : `👉 Kişiye "${ACILAMADI_METNI}" dendi.`) : null,
-            s.tur === 'acildi' ? '👉 Giriş bağlantısı kendiliğinden gönderildi, bir şey yapmanız gerekmiyor.' : null,
+            defter ? `📒 Defter: ${DEFTER_BEKLIYOR}` : null,
+            s.tur === 'acildi' ? `👉 Giriş bağlantısı kendiliğinden gönderildi${defter ? '.' : ', bir şey yapmanız gerekmiyor.'}` : null,
+            defter ? DEFTER_ISI : null,
             s.tur === 'acildi' && !s.denemeVar ? '⚠️ 7 günlük deneme görünmüyor, hesabı kontrol edin.' : null,
         ].filter(Boolean).join('\n'),
         click: sohbetLinki(a),

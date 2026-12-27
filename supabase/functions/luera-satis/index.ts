@@ -4,7 +4,7 @@ import { getSecret, lidToPhone, type Admin, type OrgWa } from '../_shared/wa.ts'
 import { normalizePhone } from '../_shared/phone.ts';
 import { inboundKind, lidOf, senderJid, unwrapMessage } from '../_shared/booking/intent.ts';
 import { costUsd, sanitizeForWhatsApp } from '../_shared/agent/guard.ts';
-import { ARACLAR, BILGI, DEFTER_ALINDI, FOTO_BELIRSIZ, HESAPSIZ_ODEME, KURALLAR, odemeMetni, type PlanKodu } from '../_shared/satis/bilgi.ts';
+import { ARACLAR, BILGI, DEFTER_ALINDI, DEFTER_FOTOGRAFI_ISTE, FOTO_BELIRSIZ, FOTO_ILETILDI, HESAPSIZ_ODEME, KURALLAR, odemeMetni, type PlanKodu } from '../_shared/satis/bilgi.ts';
 import { denetle, SENARYOLAR } from '../_shared/satis/denemeler.ts';
 import {
     adayBildirimi, adayYamasi, bildirimeHazir, gorusmeAni, hatirlatmaBildirimi, saatDegistiBildirimi, takipMesaji, takipUygunMu, TAKIP_AYNI_GUN_MS, TAKIP_EN_GEC_MS, yeniKonusmaBildirimi, bilinenlerMetni, devirBildirimi, eksikAlanlar, gecmisiDuzenle, gelenMetni,
@@ -12,7 +12,7 @@ import {
     aksaklikBildirimi, bekciBildirimi, cevapDurumu, cevapsizBildirimi, CEVAPSIZ_ESIK_MS, CEVAPSIZ_PENCERE_MS, hatBildirimi, hatKarari, HAT_UYARI_ARASI_MS, kacanMesajlar, denemeBildirimi, kapanisTekrariniAt,
     denemeIstediBildirimi, denemeMetniMi, epostaCevabiniTamamla, K_KODLARI, kodKoku, kimlikDuzelt, kimlikSorusuMu, reklamKoduAt, sorulanlariBirlestir, soruKonulari, soruTekrariniAt,
     DENEME_BITIS_MS, denemeBitisBildirimi, denemeBitisMetni, fiyatNotu, istanbulSaatKac, ODEME_SONUCU, ODEME_YERI, odemeGizle, odemeVarMi, odemeyiAt, paketKodu, uyanPaket, yenidenSorulabilir,
-    defterFotografi, musteriBilgisiMi, silmeSozuMu, silmeSozunuAt, SILME_NOTU, eskiTeklifiAt, eskiTeklifMi, ESKI_TEKLIF_NOTU, hazirIlkCevap, ILETILDI_NOTU, telegramGovdesi, type Aday, type Bildirim, type Tur,
+    aktarimSozuMu, defterFotografi, fotografCevabi, defterSorduMu, gelenFotograf, musteriBilgisiMi, silmeSozuMu, silmeSozunuAt, SILME_NOTU, eskiTeklifiAt, eskiTeklifMi, ESKI_TEKLIF_NOTU, hazirIlkCevap, ILETILDI_NOTU, telegramGovdesi, type Aday, type Bildirim, type Tur,
 } from '../_shared/satis/satis.ts';
 
 import {
@@ -340,7 +340,9 @@ async function gelenMesaj(admin: Admin, a: Ayarlar, d: any): Promise<Record<stri
 
     const kind = inboundKind({ fromMe, remoteJid, text, hasMedia });
     if (kind === 'skip') return { skipped: 'okunamadı' };
-    const metin = text || (isAudio ? '[sesli mesaj]' : msg?.stickerMessage ? '[çıkartma]' : '[görsel]');
+    // Altında yazı olan fotoğraf (2026-12-28): fotoğraf geldiği de görülsün, yoksa Furkan'a haber gitmez.
+    const yaziliFoto = Boolean(text && msg?.imageMessage) && !DEFTER_FOTOGRAFI_ISTE;
+    const metin = yaziliFoto ? `${text}\n[görsel]` : text || (isAudio ? '[sesli mesaj]' : msg?.stickerMessage ? '[çıkartma]' : '[görsel]');
 
     // ── Kaydet (tekrar gelen mesaj düşer) ───────────────────────────────────
     const { error: insErr } = await admin.from('satis_mesajlar').insert({
@@ -492,8 +494,10 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     const { count: saatlik } = await admin.from('satis_mesajlar').select('id', { count: 'exact', head: true })
         .eq('telefon', telefon).eq('yon', 'in').gte('created_at', new Date(Date.now() - 3600_000).toISOString());
     // Defter sayfaları art arda gelir: taşkın sayılmaz (aşağıda modele gitmeden cevaplanır).
-    const defterFoto = defterFotografi(gelen, gecmis);
-    if ((saatlik ?? 0) > SAATLIK_SINIR && defterFoto === 'yok') {
+    const defterFoto = DEFTER_FOTOGRAFI_ISTE ? defterFotografi(gelen, gecmis) : 'yok';
+    // Fotoğraf istenmiyorken (2026-12-28) yine de geldi: Furkan'a haber, sabit cümle.
+    const foto = DEFTER_FOTOGRAFI_ISTE ? 'yok' : gelenFotograf(gelen);
+    if ((saatlik ?? 0) > SAATLIK_SINIR && defterFoto === 'yok' && foto !== 'sade') {
         // Sessizce düşürme: Furkan bilsin (devret 6 saatte bir bildirir).
         await devret(admin, aday, 'diger', 'Bu kişi bir saatte çok fazla mesaj yazdı, bot durdu. Konuşmaya bakın.');
         await turKaydi({ hata: 'taskin' });
@@ -515,8 +519,9 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     // yalın fiyat sorusu ve istenen defter fotoğrafları.
     // Defter fotoğrafı yalnız hesabı açık kişiden alınır (Furkan, 2026-12-27).
     const hesapli = defterFoto !== 'yok' && (aday.durum === 'musteri' || await hesabiVarMi(admin, aday));
-    const sabit = defterFoto !== 'yok' ? (!hesapli ? hesapsizFotoMetni(aday, otoHesap) : defterFoto === 'kesin' ? DEFTER_ALINDI : FOTO_BELIRSIZ)
+    const sabit = foto === 'sade' ? FOTO_ILETILDI : defterFoto !== 'yok' ? (!hesapli ? hesapsizFotoMetni(aday, otoHesap) : defterFoto === 'kesin' ? DEFTER_ALINDI : FOTO_BELIRSIZ)
         : ilkCevap && !aday.ekip ? hazirIlkCevap(gelen, aday.kaynak) : null;
+    if (foto === 'sade') await fotografiIlet(admin, aday);
     if (sabit) {
         if (hesapli) await devret(admin, aday, 'defter_fotografi', `${defterFoto === 'kesin' ? 'Defter sayfalarının fotoğrafını gönderdi' : 'Fotoğraf gönderdi, defteri olabilir'} (ilk 300 müşteri). YALNIZ isim ve telefon girin; borç, sağlık, alerji ve özel notları hiçbir yere yazmayın.`);
         if (!(await gonder(admin, a, telefon, sabit))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
@@ -530,7 +535,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     if (otoHesap && hesapVerilirMi(aday) && teyitDurumu(aday) === 'bekliyor') {
         const v = teyitCevabi(gelen);
         if (v !== 'belirsiz') {
-            const { metin, ek } = v === 'evet' ? await hesapAdimi(admin, aday) : { metin: DUZELT_METNI, ek: null };
+            const { metin, ek } = v === 'evet' ? await hesapAdimi(admin, aday, defterSorduMu(gecmis)) : { metin: DUZELT_METNI, ek: null };
             if (v === 'hayir') await admin.from('satis_adaylari').update({ eposta_teyit: null }).eq('telefon', telefon);
             if (!(await gonder(admin, a, telefon, metin))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
             else if (ek) await gonder(admin, a, telefon, ek);
@@ -550,6 +555,7 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     if (gunluk >= tavan || !apiKey) {
         if (!(await gonder(admin, a, telefon, YEDEK_CEVAP))) await aksaklik(admin, { sebep: 'gonderim', telefon, metin: gelen });
         await gecmisYaz(YEDEK_CEVAP);
+        if (foto === 'yazili') await fotografiIlet(admin, aday);
         await devret(admin, aday, 'diger', gunluk >= tavan ? 'Günlük bot bütçesi doldu, cevap bekliyor.' : 'Bot anahtarı yok, cevap bekliyor.');
         await turKaydi({ hata: gunluk >= tavan ? 'butce' : 'anahtar_yok' });
         return true;
@@ -646,12 +652,14 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     // Otomatik hesap: teyit sorusunu, bağlantıyı ve uyarıları kod yazar (model hata verse de).
     let teyitSoruldu: string | null = null;
     let ekMesaj: string | null = null;
+    let hesapBildirildi = false;
     if (otoHesap && hesapVerilirMi(aday)) {
-        const r = await otomatikHesap(admin, aday, { gelen, cevap, oncekiEposta, hesapIstendi });
+        const r = await otomatikHesap(admin, aday, { gelen, cevap, oncekiEposta, hesapIstendi, defter: defterSorduMu([...gecmis, { role: 'user', content: gelen }]) });
         aday = r.aday as typeof aday;
         cevap = r.cevap;
         teyitSoruldu = r.teyitSoruldu;
         ekMesaj = r.ek ?? null;
+        hesapBildirildi = r.bildirildi ?? false;
     }
     // Ödemek istiyor: hesabı varsa tek bağlantı, yoksa önce hesap. Bu turda e-posta
     // geldiyse ya da hesap adımı konuştuysa o cevap kalır.
@@ -667,6 +675,17 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
     if (cevap) {
         // Kimlik: ilk cevap tanıtımla başlar, sonra tekrar etmez; eski kimlik hiç gitmez.
         cevap = kimlikDuzelt(cevap, { ilk: ilkCevap, reklamdan: Boolean(aday.kaynak || karsilama), kimlikSoruldu: kimlikSorusuMu(gelen) });
+    }
+    // Fotoğrafla birlikte yazı geldi: yazının cevabı modelden, fotoğrafın cümlesi koddan.
+    if (foto === 'yazili') {
+        await fotografiIlet(admin, aday);
+        cevap = fotografCevabi(cevap, FOTO_ILETILDI);
+    }
+    // Hesabı açık kişiye İLK KEZ "Furkan size buradan yazacak" dendi: Furkan bilsin.
+    // (Söz hesaptan önce verildiyse hesap bildiriminde zaten yazar.)
+    if (!DEFTER_FOTOGRAFI_ISTE && !hesapBildirildi && aktarimSozuMu(cevap) && !botMesajlari.some(aktarimSozuMu)
+        && (aday.durum === 'musteri' || await hesabiVarMi(admin, aday))) {
+        aday = { ...aday, ...await devret(admin, aday, 'defter_aktarimi', 'Hesabı açık, defterindeki müşterileri sordu. İlk 300 müşterisi için kişiye siz yazacaksınız. Yalnız isim ve telefon girin.') };
     }
     if (!cevap) {
         cevap = YEDEK_CEVAP;
@@ -692,24 +711,32 @@ async function tur(admin: Admin, a: Ayarlar, telefon: string, gelen: string, son
 
 // ── Deneme hesabını kendiliğinden açma (göç 154 · kurallar hesap.ts) ────────
 
+/** İstenmeden gelen fotoğraf → Furkan'a bildirim. Art arda gelen sayfalar (30 dk) tek bildirimdir. */
+async function fotografiIlet(admin: Admin, aday: Aday): Promise<void> {
+    const { data } = await admin.from('satis_mesajlar').select('metin').eq('telefon', aday.telefon).eq('yon', 'out')
+        .gte('created_at', new Date(Date.now() - 30 * 60_000).toISOString());
+    if ((data ?? []).some((r: { metin: string | null }) => String(r.metin ?? '').includes(FOTO_ILETILDI))) return;
+    await devret(admin, aday, 'fotograf_geldi', 'Fotoğraf gönderdi; bot içine bakmadı, kişiye sizin yazacağınız söylendi. Defteriyse YALNIZ isim ve telefon girin; borç, sağlık, alerji ve özel notları hiçbir yere yazmayın.');
+}
+
 /** Hesabı açar / bağlantıyı yeniler, Furkan'a bildirir; kişiye gidecek metni (ve varsa ikinci mesajı) döner. */
-async function hesapAdimi(admin: Admin, aday: Aday): Promise<{ metin: string; ek: string | null }> {
+async function hesapAdimi(admin: Admin, aday: Aday, defter: boolean): Promise<{ metin: string; ek: string | null; bildirildi?: boolean }> {
     const sinir = Number(await getSecret(admin, 'SATIS_HESAP_GUNLUK')) || VARSAYILAN_GUNLUK_HESAP;
     const s = await hesapAc(admin, aday, sinir);
     await olay(admin, 'hesap', aday.telefon, s.tur === 'elle' ? `elle: ${s.sebep}` : s.tur);
     if (s.tur === 'acildi' || s.tur === 'elle' || s.tur === 'kayitli') {
-        await bildir(admin, testBasligi(hesapBildirimi(aday, s), await testHesabiMi(admin, aday.hesap_user_id)));
+        await bildir(admin, testBasligi(hesapBildirimi(aday, s, defter && !DEFTER_FOTOGRAFI_ISTE), await testHesabiMi(admin, aday.hesap_user_id)));
     }
-    if (s.tur === 'acildi') return { metin: acildiMetni(s.baglanti), ek: ACILIS_EKI };
+    if (s.tur === 'acildi') return { metin: acildiMetni(s.baglanti), ek: ACILIS_EKI, bildirildi: true };
     if (s.tur === 'yenilendi') return { metin: yenilendiMetni(s.baglanti), ek: null };
     if (s.tur === 'girmis') return { metin: GIRMIS_METNI, ek: null };
-    if (s.tur === 'kayitli') return { metin: KAYITLI_METNI, ek: null };
-    return { metin: aday.hesap_user_id ? YEDEK_CEVAP : ACILAMADI_METNI, ek: null };
+    if (s.tur === 'kayitli') return { metin: KAYITLI_METNI, ek: null, bildirildi: true };
+    return { metin: aday.hesap_user_id ? YEDEK_CEVAP : ACILAMADI_METNI, ek: null, bildirildi: true };
 }
 
 async function otomatikHesap(admin: Admin, ilkAday: Aday, o: {
-    gelen: string; cevap: string; oncekiEposta: string | null; hesapIstendi: boolean;
-}): Promise<{ aday: Aday; cevap: string; teyitSoruldu: string | null; ek?: string | null }> {
+    gelen: string; cevap: string; oncekiEposta: string | null; hesapIstendi: boolean; defter: boolean;
+}): Promise<{ aday: Aday; cevap: string; teyitSoruldu: string | null; ek?: string | null; bildirildi?: boolean }> {
     let aday = ilkAday;
     const yazilan = epostaBul(o.gelen);
     // Kişi adresini yazdı ama model kaydetmedi (yalnız e-posta beklenirken).
@@ -728,13 +755,13 @@ async function otomatikHesap(admin: Admin, ilkAday: Aday, o: {
         // Aynı numaraya ikinci deneme açılmaz; adres değişikliği için Furkan'a bildirim gitti.
         if (degisti) return { aday, cevap: birlestir(yan, IKINCI_METNI), teyitSoruldu: null };
         if (!istendi) return { aday, cevap: temiz, teyitSoruldu: null };
-        const h = await hesapAdimi(admin, aday);
-        return { aday, cevap: birlestir(yan, h.metin), teyitSoruldu: null, ek: h.ek };
+        const h = await hesapAdimi(admin, aday, o.defter);
+        return { aday, cevap: birlestir(yan, h.metin), teyitSoruldu: null, ek: h.ek, bildirildi: h.bildirildi };
     }
     // Onayladı ya da aynı adresi yeniden yazdı → aç.
     if (durum === 'bekliyor' && !degisti && !itiraz && (istendi || yazilan === aday.eposta)) {
-        const h = await hesapAdimi(admin, aday);
-        return { aday, cevap: birlestir(yan, h.metin), teyitSoruldu: null, ek: h.ek };
+        const h = await hesapAdimi(admin, aday, o.defter);
+        return { aday, cevap: birlestir(yan, h.metin), teyitSoruldu: null, ek: h.ek, bildirildi: h.bildirildi };
     }
     // Yeni (ya da henüz teyit edilmemiş) adres → "Adres doğru mu?"
     if (aday.eposta && (degisti || yazilan === aday.eposta || (istendi && durum === 'yok'))) {
@@ -817,8 +844,10 @@ async function devret(admin: Admin, aday: Aday, sebep: string, ozet: string): Pr
     // 2026-12-08: Android bekleme listesi ayrı yol — kişi başına bir kez, 6 saat
     // sınırına takılmadan bildirilir; aşama değişmez (kişi kayıp ya da devredilmiş değil).
     // 2026-12-23: defter fotoğrafı da öyle (6 saat sınırı bildirimi yutmasın).
-    if (sebep === 'android_bekliyor' || sebep === 'defter_fotografi') {
-        if (String(aday.devir_sebebi ?? '').startsWith(sebep)) return aday;
+    // 2026-12-28: fotograf_geldi / defter_aktarimi'nin tekrarını çağıran sınırlar.
+    const herSefer = sebep === 'fotograf_geldi' || sebep === 'defter_aktarimi';
+    if (herSefer || sebep === 'android_bekliyor' || sebep === 'defter_fotografi') {
+        if (!herSefer && String(aday.devir_sebebi ?? '').startsWith(sebep)) return aday;
         const p: Record<string, unknown> = { devir_sebebi: `${sebep}: ${ozet}`.slice(0, 400), updated_at: nowIso() };
         await bildir(admin, devirBildirimi(aday, sebep, ozet));
         await admin.from('satis_adaylari').update(p).eq('telefon', aday.telefon);

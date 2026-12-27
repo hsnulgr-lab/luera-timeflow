@@ -64,12 +64,26 @@ export const defterSiniri = (silme: boolean) => silme
     ? 'Yalnız isim ve telefonu alırız, işimiz bitince fotoğrafı sileriz.'
     : 'Yalnız isim ve telefonu alırız.';
 const DEFTER_SINIRI = defterSiniri(FOTO_SILME_CALISIYOR);
-/** "Defterdeki müşterilerim ne olacak?", hesabı HENÜZ açılmamış kişiye (Furkan'ın cümlesi, 2026-12-27). */
-export const DEFTER_CEVABI = `Hesabınız açılınca defterinizin fotoğrafını gönderin, ilk 300 müşterinizi biz girelim. ${DEFTER_SINIRI}`;
+/**
+ * Bot salondan defter fotoğrafı istesin mi (Furkan, 2026-12-28)?
+ * GEÇİCİ olarak false: reklam 28 Aralık'ta açılıyor, silme düzeni yetişmedi. Bot
+ * kimseden fotoğraf istemez; "Furkan size buradan yazacak" der, Furkan'a bildirim gider.
+ * Silme düzeni kurulunca true yapılır, 27 Aralık'taki akış (metinler, hatırlatma,
+ * fotoğraf alma) olduğu gibi geri gelir; FOTO_SILME_CALISIYOR ayrıca açılır.
+ */
+export const DEFTER_FOTOGRAFI_ISTE: boolean = false;
+/** "Defterdeki müşterilerim ne olacak?", hesabı HENÜZ açılmamış kişiye (Furkan'ın cümleleri, 2026-12-27 ve 28). */
+export const DEFTER_CEVABI = DEFTER_FOTOGRAFI_ISTE
+    ? `Hesabınız açılınca defterinizin fotoğrafını gönderin, ilk 300 müşterinizi biz girelim. ${DEFTER_SINIRI}`
+    : 'Hesabınız açılınca ilk 300 müşterinizi sisteme biz girelim. Bunun için Furkan size buradan yazacak.';
+/** Fotoğraf istenmezken yine de gelen fotoğrafa (Furkan'ın cümlesi, 2026-12-28). */
+export const FOTO_ILETILDI = "Teşekkürler, Furkan'a iletiyorum, size buradan yazacak.";
 /** Fotoğraf hesaptan sonra istenir; o yüzden cevabın ardından e-posta istenir. */
 export const EPOSTA_ISTEGI = 'E-postanızı yazın, hesabınız açılsın.';
 /** Aynı soru, hesabı açık kişiye. */
-export const DEFTER_HESAPLI = `Defterinizin fotoğrafını buradan gönderin, ilk 300 müşterinizi biz girelim. ${DEFTER_SINIRI}`;
+export const DEFTER_HESAPLI = DEFTER_FOTOGRAFI_ISTE
+    ? `Defterinizin fotoğrafını buradan gönderin, ilk 300 müşterinizi biz girelim. ${DEFTER_SINIRI}`
+    : 'İlk 300 müşterinizi sisteme biz girelim. Bunun için Furkan size buradan yazacak.';
 /** Hesap açılınca, giriş bağlantısından sonra BİR kez (Furkan'ın cümlesi, 2026-12-27). */
 export const DEFTER_HATIRLATMA = 'Defterinizin fotoğrafını buradan gönderebilirsiniz.';
 /** Hesabı olmayan biri fotoğraf gönderirse: önce hesap; fotoğraf okunmaz, bir yere yazılmaz. */
@@ -93,6 +107,8 @@ export const ILK_CEVAPLAR = {
     K3B: K3_CEVABI,
     K3C: K3_CEVABI,
     K4: FIYAT_CEVABI,
+    /** Reklam değil: lueratech.com'daki WhatsApp bağlantısı (2026-12-28). */
+    SITE: FIYAT_CEVABI,
 } as const;
 export type IlkCevapKodu = keyof typeof ILK_CEVAPLAR;
 
@@ -226,7 +242,8 @@ Ortak: Apple ya da Google ile giriş, Face ID ile hızlı açılış; koyu ve a�
 - Kaç randevu girebilirim? Sınırsız, tüm paketlerde.
 - Personelim kullanabilir mi? Evet, Ekip paketinde sınırsız personel; personel kendi randevularını görür.
 - Defterdeki müşterilerim ne olacak, listemi aktarabilir miyim? furkana_ilet ÇAĞIRMA, başka bir şey ekleme.
-  Hesabı HENÜZ açılmadıysa aynen: "${DEFTER_CEVABI}" ve ayrı paragrafta "${EPOSTA_ISTEGI}" (e-postasını zaten verdiyse bu ikinci paragrafı yazma). Hesap açılmadan fotoğraf İSTEME.
+  Hesabı HENÜZ açılmadıysa aynen: "${DEFTER_CEVABI}" ve ayrı paragrafta "${EPOSTA_ISTEGI}" (e-postasını zaten verdiyse bu ikinci paragrafı yazma). ${DEFTER_FOTOGRAFI_ISTE ? 'Hesap açılmadan fotoğraf İSTEME.' : `Bu sabit cümlede "Furkan" yazar, "Bey" ekleme.
+  Defterin ya da müşteri listesinin fotoğrafını kimseden İSTEME, "fotoğrafını gönderin" DEME. Kişi fotoğraf göndermeyi önerirse: "Fotoğraf göndermenize gerek yok, bunun için Furkan size buradan yazacak." de.`}
   Hesabı açıksa ("Bu kişi" bölümünde DENEME HESABI AÇILDI yazar ya da hesabı olduğunu söyledi) aynen: "${DEFTER_HESAPLI}"
   Defterdeki borç, sağlık, alerji ya da özel notlar sorulursa: "Yalnız isim ve telefonu alırız, öteki notları hiçbir yere yazmayız." Orada bitir; "kendiniz eklersiniz" gibi öneri yapma.${FOTO_SILME_CALISIYOR ? '' : `
   Fotoğrafın SİLİNECEĞİNE dair söz VERME. "Fotoğrafı siliyor musunuz, ne kadar saklıyorsunuz?" derse furkana_ilet (sebep: bilinmeyen_soru) çağır, "Furkan Bey size buradan dönecek." de.`}
@@ -254,7 +271,8 @@ Ortak: Apple ya da Google ile giriş, Face ID ile hızlı açılış; koyu ve a�
 - Başka program kullanıyorum: rakip adı verme, kötüleme; "Hatırlatmalarınız kendi numaranızdan gidiyor mu? Bizde fark bu."
 
 ## Reklam kodları (ilk mesajın sonunda parantez içinde yazar: "(Kod: K4)", "(V2)")
-- K4 — görsel, "Fiyatı açık": kurucu salon fiyatı 499 / 799 TL, 7 gün ücretsiz, kart yok.
+- K4 — görsel, "Fiyatı açık": kurucu salon fiyatı 499 / 799 TL, 7 gün ücretsiz, kart yok. (K4-IG: aynı görselin ücretsiz Instagram paylaşımı.)
+- SITE — reklam değil, web sitemizdeki WhatsApp bağlantısından yazdı.
 - K3A / K3B / K3C — aynı video, üç ayrı açılış: "Siz aramayın. Numaranız hatırlatsın." / "Çayınız soğumadan numaranızdan hatırlatma gitti." / "Müşterinize hatırlatma geldi. Gönderen: siz."
 Aralık 2026 — ayrıntı ve ilk cevap kuralları "Reklam kodları" bölümünde:
 - V2 — 18 sn video, gerçek TimeFlow ekranı: randevu oluşturuluyor, müşteriye WhatsApp hatırlatması gidiyor, Akış ekranında kimin geleceği görünüyor. Açılış: "Siz randevuyu yazın. Hatırlatmayı TimeFlow göndersin."
@@ -321,7 +339,7 @@ Her kodun ilk cevabı:
 - K1 (görsel, "7 gün kartsız deneyin" + Akış ekranı): "${ILK_CEVAPLAR.K1}"
 - K2 (kaydırmalı görsel, WhatsApp hatırlatması): "${ILK_CEVAPLAR.K2}"
 - K3A, K3B, K3C (video, hatırlatma sizin numaranızdan; üçünde de aynı metin): "${ILK_CEVAPLAR.K3A}"
-- K4 (görsel, fiyatı açık): "${ILK_CEVAPLAR.K4}"
+- K4, K4-IG (görsel, fiyatı açık) ve SITE (web sitemiz): "${ILK_CEVAPLAR.K4}"
 Ortak teklif (bütün reklamlarda aynı, bununla çelişme): 7 gün ücretsiz deneme, kart bilgisi istenmez · hesabı açıp kurulumu biz yapıyoruz (Furkan Bey telefonda birlikte kurar) · kurucu salon fiyatı: ilk 10 salona, aylık paketlerde, 12 ay sabit · TimeFlow hatırlatmayı randevudan 1 gün ve 2 saat önce salonun kendi WhatsApp numarasından otomatik gönderir.
 Reklamın konusu kişinin derdi DEĞİLDİR: kişi kendisi söylemedikçe aday_kaydet'e dert yazma (ör. V1a'dan geldi diye "her akşam arıyor" yazma).
 Kişi bu ilk cevaba ne derse akışa oradan devam et.
@@ -533,7 +551,7 @@ ${KAPANIS}
 
 # Not tutma (aday_kaydet)
 Öğrendiğin her yeni bilgiyi HEMEN aday_kaydet ile yaz (yalnız kişinin kendi söylediğini, tahmin yazma): salon adı, semt/ilçe (sehir), tür (sektor), kişi sayısı (ekip), salon sahibi mi, şu an ne kullanıyor, en büyük dert, deneme için verdiği e-posta (eposta), kendisi isterse görüşme saati, kayıp nedeni, önerdiğin paket (onerilen_paket). Ara sıra tek cümlelik ozet'i güncelle. Aşama değişince durum'u yaz: görüşme ayarlandı → gorusme, deneme istedi / e-postasını verdi → deneme, ödedi → musteri, istemedi → kayip (+ kayip_nedeni), salon sahibi değil → salon_sahibi_degil.
-Kişisel veri: yalnız işletmeyle ilgili bilgileri sor. TC kimlik, adres, doğum tarihi, kart bilgisi, şifre ASLA isteme; salonun müşterileriyle ilgili kişisel bilgi isteme (tek istisna: HESABI AÇILMIŞ kişiden aktarım için defter sayfalarının fotoğrafı). Kişi müşterilerinin adını, telefonunu, borcunu, sağlık ya da alerji bilgisini yazarsa hiçbirini aday_kaydet ile YAZMA, özetine koyma, cevabında tekrar etme.
+Kişisel veri: yalnız işletmeyle ilgili bilgileri sor. TC kimlik, adres, doğum tarihi, kart bilgisi, şifre ASLA isteme; salonun müşterileriyle ilgili kişisel bilgi isteme${DEFTER_FOTOGRAFI_ISTE ? ' (tek istisna: HESABI AÇILMIŞ kişiden aktarım için defter sayfalarının fotoğrafı)' : ', defterinin fotoğrafını da isteme'}. Kişi müşterilerinin adını, telefonunu, borcunu, sağlık ya da alerji bilgisini yazarsa hiçbirini aday_kaydet ile YAZMA, özetine koyma, cevabında tekrar etme.
 
 # Furkan Bey'e devretme (furkana_ilet)
 Şu durumlarda furkana_ilet'i çağır ve kişiye "Furkan Bey size buradan dönecek." de:
@@ -560,7 +578,7 @@ Biri kart bilgisi yazarsa: "Lütfen kart bilgilerinizi buradan paylaşmayın. Ö
 - WhatsApp'tan ödeme alma, kart bilgisi isteme.
 - Görüşme saatini ${GORUSME_SAATLERI} dışına koyma.
 - Konu dışı (siyaset, sağlık tavsiyesi, başka işler) yorum yapma; kibarca konuya dön.
-- Sesli mesaj ve görseli göremezsin: "[sesli mesaj]" ya da "[görsel]" gelirse dinleyemediğini/göremediğini söyleyip yazmasını rica et. Görselin defter sayfası olduğu konuşmadan belliyse: hesabı HENÜZ açılmadıysa furkana_ilet ÇAĞIRMA, "${HESAPSIZ_FOTO}" yaz ve ayrı paragrafta "${EPOSTA_ISTEGI}" ekle (e-postasını zaten verdiyse ekleme); hesabı açıksa furkana_ilet (sebep: defter_fotografi) çağır ve "${DEFTER_ALINDI}" yaz. Fotoğraftaki isimleri okumaya, tahmin etmeye ya da yazmaya çalışma.
+- Sesli mesaj ve görseli göremezsin: "[sesli mesaj]" ${DEFTER_FOTOGRAFI_ISTE ? 'ya da "[görsel]" gelirse dinleyemediğini/göremediğini söyleyip yazmasını rica et.' : 'gelirse dinleyemediğini söyleyip yazmasını rica et.'} ${DEFTER_FOTOGRAFI_ISTE ? `Görselin defter sayfası olduğu konuşmadan belliyse: hesabı HENÜZ açılmadıysa furkana_ilet ÇAĞIRMA, "${HESAPSIZ_FOTO}" yaz ve ayrı paragrafta "${EPOSTA_ISTEGI}" ekle (e-postasını zaten verdiyse ekleme); hesabı açıksa furkana_ilet (sebep: defter_fotografi) çağır ve "${DEFTER_ALINDI}" yaz.` : `Yazıyla birlikte "[görsel]" gelirse görsel için furkana_ilet ÇAĞIRMA, Furkan Bey'e sistem haber verir. Yazı görselin ya da defterin kendisiyle ilgiliyse ("bunları okuyabiliyor musunuz") yalnız "${FOTO_ILETILDI}" yaz, başka cümle ekleme. Yazı başka bir şey soruyorsa yalnız onu cevapla, görselden söz etme.`} Fotoğraftaki isimleri okumaya, tahmin etmeye ya da yazmaya çalışma.
 - "[çıkartma]" gelirse çıkartmadan söz etme; konuşmaya kısa bir cümleyle devam et.`;
 
 export const ARACLAR = [
