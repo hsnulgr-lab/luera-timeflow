@@ -144,3 +144,54 @@ export function renewalDue<P extends { customerId: string; status: string; sessi
         && !p.renewalOfferedAt
         && !packages.some((o) => o.customerId === p.customerId && o.status !== 'cancelled' && o.createdAt > p.createdAt));
 }
+
+export interface LateNext {
+    /** Bekleyecek müşteri — henüz salona gelmedi, haber verilebilir */
+    r: Reservation;
+    staffName: string;
+    /** Tahmini bekleme (5'e yuvarlı); işlem uzayıp da kestirilemiyorsa null */
+    wait: number | null;
+    /** İçerideki işlem planlanan bitişini kaç dk aştı */
+    over: number;
+}
+
+/** Bundan azı için kimse rahatsız edilmez; bekleme uyarısıyla aynı eşik. */
+const LATE_MIN = 10;
+
+/**
+ * Gecikme zinciri: içeride işi uzayan ya da geç başlayan uzmanın SIRADAKİ
+ * müşterisi. Araya salonda bekleyenler girer; onlar bitmeden sıradaki alınamaz.
+ * Yalnız işlemde müşterisi olan uzmana bakılır — "Başlat" unutulduysa boş yere
+ * müşteriye yazdırmayalım.
+ */
+export function lateChain(todayAll: Reservation[], now: Date): LateNext[] {
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const live = todayAll.filter((r) => r.status !== 'cancelled');
+    const length = (r: Reservation) => Math.max(5, toMin(r.endTime) - toMin(r.startTime));
+    const clock = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
+    // Art arda iki işlemi olan müşteri zaten salonda: ona "gecikeceğiz" yazılmaz
+    const here = new Set(live.filter((r) => ['arrived', 'active'].includes(phaseOf(r))).map((r) => r.customerId).filter(Boolean));
+
+    const out: LateNext[] = [];
+    for (const id of new Set(live.map((r) => r.staffId).filter(Boolean))) {
+        const mine = live.filter((r) => r.staffId === id).sort((a, b) => a.startTime.localeCompare(b.startTime));
+        const active = mine.filter((r) => phaseOf(r) === 'active');
+        if (active.length === 0) continue;
+        let free = Math.max(nowMin, ...active.map((r) => Math.max(toMin(r.endTime), r.arrivedAt ? clock(r.arrivedAt) + length(r) : 0)));
+        const over = Math.max(0, nowMin - Math.max(...active.map((r) => toMin(r.endTime))));
+
+        for (const r of mine) {
+            const phase = phaseOf(r);
+            const planned = toMin(r.startTime);
+            // Saati geçip de gelmeyen kendi gecikmiştir; "gelemem" diyen gelmeyecek
+            if (phase !== 'arrived' && (phase !== 'wait' || planned <= nowMin || r.customerConfirm === 'no')) continue;
+            const start = Math.max(free, planned);
+            if (phase === 'arrived' || here.has(r.customerId)) { free = start + length(r); continue; }
+            const wait = start - planned;
+            if (wait >= LATE_MIN) out.push({ r, staffName: r.staffName || '', wait: Math.round(wait / 5) * 5, over });
+            else if (over >= LATE_MIN && planned - nowMin <= LATE_MIN) out.push({ r, staffName: r.staffName || '', wait: null, over });
+            break;
+        }
+    }
+    return out.sort((a, b) => a.r.startTime.localeCompare(b.r.startTime));
+}

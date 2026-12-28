@@ -164,6 +164,20 @@ export function buildQueueReadyMessage(params: { customerName: string; businessN
     return M.queueReady(ctx(params.customerName, params.businessName, params.comms));
 }
 
+/** Uzman geride kaldı — panelde "Haber ver" (2026-12-29). */
+export function buildRunningLateMessage(params: {
+    customerName: string;
+    startTime: string;
+    /** Tahmini bekleme; kestirilemiyorsa null. */
+    minutes: number | null;
+    businessName: string;
+    comms?: SectorComms;
+}): string {
+    return M.runningLate(ctx(params.customerName, params.businessName, params.comms), {
+        time: params.startTime.slice(0, 5), minutes: params.minutes,
+    });
+}
+
 // ─── Sıradaki randevu daveti ─────────────────────────────────────────────────
 
 // Zamanlayıcı açık işletmede sunucudan (132), kapalıysa panelden gider; ikisi

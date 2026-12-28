@@ -12,7 +12,7 @@ import './opportunityWheel.css';
 // iOS UIPickerView'ın aksine bu bir SEÇİM kontrolü değil: aksiyon her zaman tek
 // tık uzakta, kaydırma yalnız kayıtlar arasında gezinmek için.
 
-export type OpportunityKind = 'pkg' | 'gift' | 'conf' | 'plan' | 'lost' | 'debt';
+export type OpportunityKind = 'late' | 'pkg' | 'gift' | 'conf' | 'plan' | 'lost' | 'debt';
 
 export interface Opportunity {
     id: string;
@@ -31,6 +31,7 @@ export interface Opportunity {
 }
 
 const RAIL: Record<OpportunityKind, string> = {
+    late: 'var(--dc-red)',
     pkg: 'var(--dc-orange)',
     gift: 'var(--dc-green)',
     conf: 'var(--dc-amber)',
@@ -58,7 +59,7 @@ const IconWallet = () => (
 );
 
 const ICON: Record<OpportunityKind, () => ReactNode> = {
-    pkg: IconWa, gift: IconGift, conf: IconCheck, plan: IconCal, lost: IconWa, debt: IconWallet,
+    late: IconWa, pkg: IconWa, gift: IconGift, conf: IconCheck, plan: IconCal, lost: IconWa, debt: IconWallet,
 };
 
 // Cila (2026-10-20): satır 32 → 34 px — yazılar büyüdü, nefes payı.

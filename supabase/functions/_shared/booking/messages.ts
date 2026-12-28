@@ -687,6 +687,16 @@ export function queueJoined(c: Ctx, o: { position: number; etaMin: number }): st
     return `${helloLine(c)}\n*${c.businessName}* sırasına eklendiniz.\n\n${pos}\n\nSıranız gelince size haber vereceğiz.`;
 }
 
+/**
+ * Uzman geride kaldı: henüz yola çıkmamış olabilecek sıradaki müşteriye haber.
+ * `minutes` yoksa süre kestirilemiyordur; sayı uydurulmaz.
+ */
+export function runningLate(c: Ctx, o: { time: string; minutes?: number | null }): string {
+    const much = o.minutes ? `yaklaşık *${o.minutes} dakika*` : 'biraz';
+    return `${helloLine(c)}\n*${c.businessName}* olarak yazıyoruz: bugünkü *${o.time}* randevunuz ${much} gecikebilir.\n\n`
+        + 'Beklettiğimiz için özür dileriz. Bu saat size uymazsa bu mesaja yazmanız yeterli.';
+}
+
 /** Sırasız bekleme: sıra geldi. */
 export function queueReady(c: Ctx): string {
     return `${helloLine(c)}\nSıranız geldi, sizi bekliyoruz.`;

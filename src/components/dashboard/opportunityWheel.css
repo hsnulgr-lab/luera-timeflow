@@ -199,6 +199,7 @@
 .gz-ops .opp-t-conf { color: var(--dc-amber);    background: var(--dc-amber-bg); }
 .gz-ops .opp-t-plan { color: var(--dc-blue);     background: var(--dc-blue-bg); }
 .gz-ops .opp-t-debt { color: var(--dc-amber);    background: var(--dc-amber-bg); }
+.gz-ops .opp-t-late { color: var(--dc-red);      background: var(--dc-red-bg); }
 .gz-ops .opp-t-lost { color: var(--dc-red);      background: var(--dc-red-bg); }
 
 .gz-ops .opp-mod .opp-right {

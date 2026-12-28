@@ -10,7 +10,7 @@ import { useStaffTimeOff } from '@/hooks/useStaffTimeOff';
 import { useOrgPackages } from '@/hooks/useOrgPackages';
 import { normalizePhone } from '@/lib/phone';
 import { commsForSector, profileForSector } from '@/lib/sectorProfiles';
-import { buildRenewalMessage, buildWinbackMessage } from '@/services/waTemplates';
+import { buildRenewalMessage, buildRunningLateMessage, buildWinbackMessage } from '@/services/waTemplates';
 import { useCashEnabled } from '@/hooks/useModules';
 import { usePendingBills } from '@/hooks/usePendingBills';
 import { OpportunityWheel, type Opportunity } from '@/components/dashboard/OpportunityWheel';
@@ -26,8 +26,9 @@ import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
 import {
-    etaLabel, freedSlots, holders, isMissed, oldUnpaid, renewalDue, saatte, staffAway, staffOnShift, waitAdvice, type Away,
+    etaLabel, freedSlots, holders, isMissed, lateChain, oldUnpaid, renewalDue, saatte, staffAway, staffOnShift, waitAdvice, type Away, type LateNext,
 } from '@/lib/panelGun';
+import { readTold, writeTold } from '@/lib/gecikmeHaberi';
 import { readWinback, recentlyContacted, stampWinback, type WinbackLog } from '@/lib/geriKazan';
 import type { Customer, Reservation, Service, Staff, TreatmentPlan } from '@/types';
 import './beautyOps.css';
@@ -61,6 +62,9 @@ const timeToH = (t: string) => {
     return h + (m || 0) / 60;
 };
 const initialsOf = (name: string) => name.split(' ').map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toLocaleUpperCase('tr');
+/** WhatsApp'ı hazır metinle açar; göndermek kullanıcıda kalır */
+const wa = (phone: string, text: string) =>
+    window.open(`https://wa.me/${normalizePhone(phone) ?? phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, '_blank');
 const fmtTL = (n: number) => `₺${Math.round(n).toLocaleString('tr-TR')}`;
 /** Bugüne kadar geçen tam gün — "113 gündür yok" sayacı için. */
 const daysSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(`${iso}T12:00:00`).getTime()) / 86_400_000));
@@ -437,8 +441,6 @@ export function GuzellikDashboard() {
     // rapor değil, tıklanacak bir kuyruk.
     const opportunities = useMemo((): Opportunity[] => {
         const firstName = (n: string) => n.split(' ')[0];
-        const wa = (phone: string, text: string) =>
-            window.open(`https://wa.me/${normalizePhone(phone) ?? phone.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, '_blank');
         const business = settings.businessName || 'Salonumuz';
         const comms = commsForSector(settings.sector);
 
@@ -625,6 +627,43 @@ export function GuzellikDashboard() {
         return null;
     }, [waiting, inService, upcoming, now, cabins, todayList, solo, mask, duePackages, atTill]);
 
+    // ── Gecikme zinciri: geride kalan uzmanın sıradaki müşterisi ──────────────
+    const lateNext = useMemo(() => (solo ? [] : lateChain(todayList, now)), [solo, todayList, now]);
+    const [told, setTold] = useState<string[]>([]);
+    useEffect(() => { setTold(readTold(orgId, today)); }, [orgId, today]);
+    const markTold = (id: string, on: boolean) => setTold((prev) => {
+        const next = on ? [...new Set([...prev, id])] : prev.filter((x) => x !== id);
+        writeTold(orgId, today, next);
+        return next;
+    });
+    const tellLate = ({ r, wait }: LateNext, phone: string) => {
+        wa(phone, buildRunningLateMessage({
+            customerName: r.customerName, startTime: r.startTime, minutes: wait,
+            businessName: settings.businessName || 'Salonumuz', comms: commsForSector(settings.sector),
+        }));
+        markTold(r.id, true);
+        toast.success('WhatsApp açıldı, mesaj hazır. Göndermek sizde.', {
+            action: { label: 'Göndermedim', onClick: () => markTold(r.id, false) },
+        });
+    };
+    // Çarkın en önünde durur (kullanıcı kararı, 2026-12-29): gecikme beklemez,
+    // fırsat bekler. Yazılan müşteri düşer. Dakika rozette, çünkü dar çarkta
+    // bağlam satırı görünmüyor.
+    const lateItems: Opportunity[] = lateNext.filter((x) => !told.includes(x.r.id)).map((x) => {
+        const phone = x.r.customerPhone || customerById.get(x.r.customerId)?.phone;
+        return {
+            id: `late-${x.r.id}`,
+            kind: 'late',
+            label: x.wait === null ? 'Gecikme' : `${x.wait} dk gecikme`,
+            name: mask(x.r.customerName),
+            context: <><b>{x.r.startTime}</b> · {x.staffName || 'Uzman'} {x.wait === null && <><b>{x.over}</b> dk </>}geride</>,
+            actionLabel: 'Haber ver',
+            actionKind: 'wa',
+            disabled: !phone,
+            run: () => { if (phone) tellLate(x, phone); },
+        };
+    });
+
     const dayNum = now.getDate();
     // Gün halkası: bugünün mesaisinin ne kadarı geçti (0–1). Çalışma saati
     // tanımlı değilse gün planındaki varsayılan (09–19) kullanılır.
@@ -780,12 +819,12 @@ export function GuzellikDashboard() {
                             {(!solo || oldBills.length > 0 || chances > 0) && <span className="sub">
                                 {oldBills.length > 0 && <b>{oldBills.length} eski hesap ödenmedi</b>}
                                 {oldBills.length > 0 && chances > 0 && ' · '}
-                                {chances > 0 ? <b>{chances} fırsat bekliyor</b> : oldBills.length === 0 && <>takip işi yok</>}
+                                {chances > 0 ? <b>{chances} fırsat bekliyor</b> : oldBills.length === 0 && lateItems.length === 0 && <>takip işi yok</>}
                             </span>}
                         </div>
                         <div className="opp-slot">
                             <OpportunityWheel
-                                items={opportunities}
+                                items={[...lateItems, ...opportunities]}
                                 busy={busyId}
                                 onAct={async (op) => {
                                     if (busyId) return;
