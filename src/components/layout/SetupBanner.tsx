@@ -51,7 +51,9 @@ export function SetupBanner() {
     });
 
     if (progress.complete || !progress.next) return null;
-    const at = SETUP_SCREENS.findIndex((s) => s.key === progress.next);
+    const label = SETUP_SCREENS.find((s) => s.key === progress.next)?.label;
+    // "Kurulum 3 / 3" bitmiş gibi okunuyordu; kalan iş yazılır (2026-12-29).
+    const left = SETUP_SCREENS.length - progress.done.length;
 
     return (
         <div className="kv-t kv-strip-w" data-theme={dark ? 'dark' : 'light'}>
@@ -61,8 +63,8 @@ export function SetupBanner() {
                     {SETUP_SCREENS.map((s) => <i key={s.key} className={progress.done.includes(s.key) ? 'on' : undefined} />)}
                 </div>
                 <div className="t">
-                    <b>Kurulum {at + 1} / {SETUP_SCREENS.length}</b>
-                    <span>Sırada: {SETUP_SCREENS[at].label}</span>
+                    <b>Kurulumda {left} adım kaldı{left === 1 && ':'}</b>
+                    <span>{left > 1 && 'Sırada: '}{label}</span>
                 </div>
                 <button type="button" className="btn sm" onClick={() => navigate(`/kurulum?adim=${progress.next}`)}>
                     Devam et<KurulumIkon n="arr" />

@@ -46,6 +46,7 @@ import { EpostaBaglantiPage } from '@/pages/EpostaBaglantiPage';
 import { SatinAlPage } from '@/pages/SatinAlPage';
 import { HosgeldinPage } from '@/pages/HosgeldinPage';
 import { BookingManagePage } from '@/pages/public/BookingManagePage';
+import { useSurumUyarisi } from '@/lib/surumUyarisi';
 import { AppToaster } from '@/components/AppToaster';
 import { LoginNotice } from '@/components/LoginNotice';
 import { ConfirmDialogHost } from '@/components/ConfirmDialog';
@@ -98,7 +99,10 @@ const SubscriptionGate = ({ children }: { children: React.ReactNode }) => {
 
 // Kabuk seçici: mobilde alt sekme çubuklu MobileShell, masaüstünde Sidebar'lı Layout.
 // Veri katmanı (ReservationsProvider) ortak — entegrasyonlar değişmez.
-const RootLayout = () => (useIsMobile() ? <MobileShell /> : <Layout />);
+const RootLayout = () => {
+  useSurumUyarisi();
+  return useIsMobile() ? <MobileShell /> : <Layout />;
+};
 
 // Mobil ana ekran: yönetici modunda Yönetici Paneli, değilse operasyonel ana sayfa.
 const MobileHomeSwitch = () => {

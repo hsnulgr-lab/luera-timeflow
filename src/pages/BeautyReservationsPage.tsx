@@ -401,7 +401,7 @@ export function BeautyReservationsPage() {
     const runPrimary = async () => {
         if (!selected || busy) return;
         const { kind } = selected.action;
-        if (kind === 'none') { toast('Bu rezervasyon için açık işlem yok'); return; }
+        if (kind === 'none') { toast('Bu seans için açık işlem yok'); return; }
         if (kind === 'collect') {
             if (cashOn) navigate('/kasa');
             else toast.error('Kasa modülü kapalı');
@@ -441,7 +441,7 @@ export function BeautyReservationsPage() {
                 <section className="tfr-page-head">
                     <div className="tfr-page-title">
                         <p className="tfr-eyebrow">Güzellik salonu · Operasyon merkezi</p>
-                        <h1>Rezervasyonlar, tek kontrollü akışta.</h1>
+                        <h1>Seanslar, tek kontrollü akışta.</h1>
                         <p>Kimi karşılayacağınızı, hangi hazırlığın eksik olduğunu ve sıradaki işlemi anında görün.</p>
                     </div>
                     <div className="tfr-page-actions">
@@ -455,7 +455,7 @@ export function BeautyReservationsPage() {
                             <TfIcon name="calendar" /><span>Takvimi aç</span>
                         </button>
                         <button className="tfr-button is-primary" onClick={() => setCreating(true)}>
-                            <TfIcon name="plus" /><span>Yeni randevu</span>
+                            <TfIcon name="plus" /><span>Yeni seans</span>
                         </button>
                     </div>
                 </section>
@@ -498,7 +498,7 @@ export function BeautyReservationsPage() {
 
                 <section className="tfr-workspace">
                     {/* ── Akış ── */}
-                    <article className="tfr-agenda" aria-label="Rezervasyon akışı">
+                    <article className="tfr-agenda" aria-label="Seans akışı">
                         <div className="tfr-pulse">
                             {([
                                 { key: 'attention' as const, n: metrics.attention, label: 'Dikkat gerekiyor', icon: 'alert', tone: 'amber' },
@@ -520,12 +520,12 @@ export function BeautyReservationsPage() {
                             <div className="tfr-agenda-title">
                                 <h2>{dayTitle}</h2>
                                 <span>{rows.length > 0
-                                    ? `${rows.length} rezervasyon · ${rows[0].r.startTime}–${rows[rows.length - 1].r.endTime}`
+                                    ? `${rows.length} seans · ${rows[0].r.startTime}–${rows[rows.length - 1].r.endTime}`
                                     : 'Sonuç bulunamadı'}</span>
                             </div>
                             <div className="tfr-toolbar">
                                 <label className="tfr-search">
-                                    <span className="tfr-sr">Rezervasyon ara</span>
+                                    <span className="tfr-sr">Seans ara</span>
                                     <TfIcon name="search" />
                                     <input ref={searchRef} type="search" value={query} onChange={(e) => setQuery(e.target.value)}
                                         placeholder="Müşteri, telefon veya hizmet ara" />
@@ -579,7 +579,7 @@ export function BeautyReservationsPage() {
                             {rows.length === 0 ? (
                                 <div className="tfr-empty">
                                     <TfIcon name="search" />
-                                    <strong style={{ display: 'block' }}>Bu görünümde rezervasyon yok</strong>
+                                    <strong style={{ display: 'block' }}>Bu görünümde seans yok</strong>
                                     <span style={{ display: 'block', marginTop: 4 }}>Arama veya filtreleri temizleyin.</span>
                                     <button className="tfr-button is-small" style={{ marginTop: 14 }} onClick={clearFilters}>
                                         Filtreleri temizle
@@ -634,14 +634,14 @@ export function BeautyReservationsPage() {
                     </article>
 
                     {/* ── Kontrol fişi ── */}
-                    <aside className="tfr-inspector" aria-label="Seçili rezervasyon kontrolü">
+                    <aside className="tfr-inspector" aria-label="Seçili seans kontrolü">
                         <div className="tfr-inspector-top">
-                            <p className="tfr-inspector-label">Rezervasyon kontrol fişi</p>
+                            <p className="tfr-inspector-label">Seans kontrol fişi</p>
                             <div className="tfr-inspector-time">
                                 <strong>{selected?.r.startTime ?? '—:—'}</strong>
                                 <span>{selected?.live ?? 'SEÇİM YOK'}</span>
                             </div>
-                            <h2>{selected ? maskName(selected.r.customerName, privacy) : 'Bir rezervasyon seçin'}</h2>
+                            <h2>{selected ? maskName(selected.r.customerName, privacy) : 'Bir seans seçin'}</h2>
                             <p>{selected
                                 ? [selected.r.service, selected.staffName].filter(Boolean).join(' · ')
                                 : 'Soldaki listeden seçim yaptığınızda kontrol fişi burada açılır.'}</p>
@@ -654,14 +654,14 @@ export function BeautyReservationsPage() {
 
                         <section className="tfr-inspector-section">
                             <div className="tfr-section-head">
-                                <h3>Rezervasyon özeti</h3>
+                                <h3>Seans özeti</h3>
                                 <span>{selected?.state.label ?? '—'}</span>
                             </div>
                             <div className="tfr-fact-grid">
                                 <div className="tfr-fact"><small>Süre</small><strong>{selected && selected.durationMin > 0 ? `${selected.durationMin} dakika` : '—'}</strong></div>
                                 <div className="tfr-fact"><small>Kaynak</small><strong>{selected?.resourceName || '—'}</strong></div>
                                 <div className="tfr-fact"><small>Paket / ödeme</small><strong>{selected?.packageText || '—'}</strong></div>
-                                <div className="tfr-fact"><small>Randevu kaynağı</small><strong>{selected?.sourceText || '—'}{selected?.neredenText ? ` · ${selected.neredenText}` : ''}</strong></div>
+                                <div className="tfr-fact"><small>Seans kaynağı</small><strong>{selected?.sourceText || '—'}{selected?.neredenText ? ` · ${selected.neredenText}` : ''}</strong></div>
                             </div>
                         </section>
 
@@ -690,8 +690,8 @@ export function BeautyReservationsPage() {
 
                         <section className="tfr-inspector-section">
                             <div className="tfr-inspector-note">
-                                <strong>Rezervasyon notu</strong>
-                                <span>{selected?.r.notes?.trim() || 'Bu rezervasyona not eklenmemiş.'}</span>
+                                <strong>Seans notu</strong>
+                                <span>{selected?.r.notes?.trim() || 'Bu seansa not eklenmemiş.'}</span>
                             </div>
                         </section>
 

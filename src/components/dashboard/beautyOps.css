@@ -230,6 +230,8 @@
 }
 .gz-ops .gz-units,
 .gz-ops .gz-units-empty { margin-bottom: 22px; }
+/* Tek kişilikte yazı yokken de düğme yerinde (sağda) durur */
+.gz-ops .gz-wait > .gz-btn { margin-left: auto; }
 .gz-ops .gz-wait-ic {
     width: 40px; height: 40px; border-radius: 12px; flex: none;
     display: grid; place-items: center; background: var(--dc-surface2); color: var(--dc-muted);
@@ -298,6 +300,48 @@
 @media (max-width: 900px) {
     .gz-ops .gz-salon-main { flex-basis: 100%; }
     .gz-ops .gz-next { flex-basis: 100%; order: -1; }
+}
+
+/* Alçak sıra — tek kişi + tek ünite. Büyük panelin parçaları, yarı boyda. */
+.gz-ops .gz-salon.low .gz-salon-main { flex: 1 1 420px; justify-content: center; padding: 18px 22px; }
+.gz-ops .gz-salon.low .gz-salon-main h2 { margin-top: 6px; font-size: 22px; }
+.gz-ops .gz-low-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.gz-ops .gz-salon.low .gz-next { height: 100%; flex-direction: row; align-items: center; justify-content: flex-start; gap: 22px; padding: 18px 22px; }
+.gz-ops .gz-salon.low .gz-next-top { flex: none; }
+.gz-ops .gz-salon.low .gz-next-clock { margin-top: 6px; font-size: 34px; }
+.gz-ops .gz-salon.low .gz-next-eta { margin-top: 4px; }
+.gz-ops .gz-salon.low .gz-next-who { flex: 1; min-width: 0; gap: 3px; padding-left: 22px; border-left: 1px solid var(--gz-box-b); }
+.gz-ops .gz-salon.low .gz-next-who strong,
+.gz-ops .gz-salon.low .gz-next-who > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .gz-salon.low .gz-next-who > span b { color: var(--dc-inkbox-fg); font-weight: 700; }
+.gz-ops .gz-salon.low .gz-next .gz-btn.orange { width: auto; flex: none; }
+/* Seçici — kartlar aynı gözde üst üste; arkadakilerin kenarı kartlar arası
+   boşluğa taşar, sıra uzamaz. Ölçüler: src/lib/siradakiSecici.ts */
+.gz-ops .gz-pick {
+    flex: 1 1 420px; min-width: 0; display: grid; position: relative; z-index: 1; isolation: isolate;
+    border-radius: 18px; outline: none; user-select: none; touch-action: pan-x;
+}
+.gz-ops .gz-pick[tabindex] { cursor: grab; }
+.gz-ops .gz-pick[tabindex]:active { cursor: grabbing; }
+.gz-ops .gz-pick:focus-visible { box-shadow: 0 0 0 2px var(--dc-orange); }
+.gz-ops .gz-pick-card { grid-area: 1 / 1; min-width: 0; will-change: transform, opacity; }
+.gz-ops .gz-pick-card .gz-next > * { opacity: var(--ic, 1); }
+/* Düğmenin kendi solma geçişi her karede yazılan opaklığın gerisinde kalırdı */
+.gz-ops .gz-pick-card .gz-next > .gz-btn { transition: background .14s ease-out; }
+.gz-ops .gz-pick-card .gz-next > .gz-btn:disabled { opacity: calc(var(--ic, 1) * .5); }
+.gz-ops .gz-pick-step { flex: none; display: flex; flex-direction: column; gap: 4px; }
+.gz-ops .gz-pick-step button {
+    width: 34px; height: 28px; display: grid; place-items: center; border-radius: 9px; cursor: pointer;
+    background: var(--gz-box-s); border: 1px solid var(--gz-box-b); color: var(--dc-inkbox-fg);
+}
+.gz-ops .gz-pick-step button:hover:not(:disabled) { border-color: var(--gz-box-m); }
+.gz-ops .gz-pick-step button:disabled { opacity: .3; cursor: default; }
+.gz-ops .gz-pick-step svg { width: 16px; height: 16px; }
+/* Öndeki randevunun gün planındaki saati turuncu (telefondaki listeyle aynı) */
+.gz-ops .gz-appt.picked small { color: var(--dc-orange-d); font-weight: 700; }
+@media (max-width: 560px) {
+    .gz-ops .gz-salon.low .gz-next { flex-wrap: wrap; }
+    .gz-ops .gz-salon.low .gz-next .gz-btn.orange { width: 100%; }
 }
 
 /* ── C · Operasyon kontrolü ─────────────────────────────────────────────────── */

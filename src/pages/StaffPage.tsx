@@ -344,7 +344,8 @@ export const StaffPage = () => {
                   </div>
                   <div style={{ display:'flex', flexDirection:'column', gap:'4px', alignItems:'flex-end' }} onClick={e=>e.stopPropagation()}>
                     <IBtn onClick={()=>openEdit(member)} title="Düzenle"><Edit2 size={12}/></IBtn>
-                    <IBtn onClick={()=>handleDelete(member)} title="Sil"><Trash2 size={12}/></IBtn>
+                    {/* Son kişi silinemez: tek kişilikte bu, sahibin kendisi */}
+                    {staff.length > 1 && <IBtn onClick={()=>handleDelete(member)} title="Sil"><Trash2 size={12}/></IBtn>}
                   </div>
                 </div>
 

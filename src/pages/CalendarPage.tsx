@@ -5,6 +5,7 @@ import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Plus, Clock, X, Sp
 import { useNavigate } from 'react-router-dom';
 import { useReservations } from '@/hooks/useReservations';
 import { useLabels } from '@/hooks/useLabels';
+import { useOrgSolo } from '@/hooks/useOrgSolo';
 import { useSlotResolver } from '@/hooks/useSlotResolver';
 import { clockMin, addMinutesToTime, type SlotResolution } from '@/lib/slotResolution';
 import { monthGridOf, weekDaysOf } from '@/lib/calendarGrid';
@@ -90,6 +91,7 @@ export const CalendarPage = () => {
     const [cfValues, setCfValues] = useState<Record<string, string | number | boolean>>({});
     const { allCustomers } = useCustomers();
     const [staffFilter, setStaffFilter] = useState<string>('all');
+    const solo = useOrgSolo();
     const [staffMenuOpen, setStaffMenuOpen] = useState(false);
     const staffMenuRef = useRef<HTMLDivElement>(null);
     const [currentDate, setCurrentDate] = useState(new Date());
@@ -742,7 +744,8 @@ export const CalendarPage = () => {
                         </div>
 
                         {/* Personel filtresi — özel dropdown */}
-                        {staff.length > 0 && (
+                        {/* Tek kişide süzülecek kimse yok */}
+                        {staff.length > 1 && solo !== true && (
                             <div className="relative" ref={staffMenuRef}>
                                 <button
                                     onClick={() => setStaffMenuOpen(o => !o)}

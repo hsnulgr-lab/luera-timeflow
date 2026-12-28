@@ -269,7 +269,7 @@ export const Sidebar = ({ isCollapsed, onCollapsedChange, isMobileOpen = false, 
 
                 {/* Ayarlar menünün dibinde sabit — listenin ortasında değil.
                     Eskiden altında ~220 px boş alan kalıyordu. */}
-                <div className="shrink-0 px-3 pb-2">
+                <div className="shrink-0 px-3 pt-2 pb-2">
                     <button
                         type="button"
                         title={rail ? 'Ayarlar' : undefined}

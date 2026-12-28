@@ -12,7 +12,7 @@ import './opportunityWheel.css';
 // iOS UIPickerView'ın aksine bu bir SEÇİM kontrolü değil: aksiyon her zaman tek
 // tık uzakta, kaydırma yalnız kayıtlar arasında gezinmek için.
 
-export type OpportunityKind = 'pkg' | 'gift' | 'conf' | 'plan' | 'lost';
+export type OpportunityKind = 'pkg' | 'gift' | 'conf' | 'plan' | 'lost' | 'debt';
 
 export interface Opportunity {
     id: string;
@@ -36,6 +36,7 @@ const RAIL: Record<OpportunityKind, string> = {
     conf: 'var(--dc-amber)',
     plan: 'var(--dc-blue)',
     lost: 'var(--dc-red)',
+    debt: 'var(--dc-amber)',
 };
 
 // Tasarımdaki ikonlar — birebir aynı path'ler.
@@ -52,8 +53,12 @@ const IconGift = () => (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M20 12v9H4v-9M2 7h20v5H2zM12 21V7M12 7H7.5a2.5 2.5 0 010-5C11 2 12 7 12 7zM12 7h4.5a2.5 2.5 0 000-5C13 2 12 7 12 7z" /></svg>
 );
 
+const IconWallet = () => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 8V5a1 1 0 00-1-1H5a2 2 0 000 4h15a1 1 0 011 1v10a1 1 0 01-1 1H5a2 2 0 01-2-2V6M17 14h.01" /></svg>
+);
+
 const ICON: Record<OpportunityKind, () => ReactNode> = {
-    pkg: IconWa, gift: IconGift, conf: IconCheck, plan: IconCal, lost: IconWa,
+    pkg: IconWa, gift: IconGift, conf: IconCheck, plan: IconCal, lost: IconWa, debt: IconWallet,
 };
 
 // Cila (2026-10-20): satır 32 → 34 px — yazılar büyüdü, nefes payı.
