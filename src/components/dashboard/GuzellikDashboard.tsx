@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Check, Clock, DoorOpen, Gift, Layers, Lock, MapPin, Plus, Sparkles, User, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
@@ -6,6 +6,7 @@ import { useReservations } from '@/hooks/useReservations';
 import { useResources } from '@/hooks/useResources';
 import { useCustomers } from '@/hooks/useCustomers';
 import { useStaff } from '@/hooks/useStaff';
+import { useStaffTimeOff } from '@/hooks/useStaffTimeOff';
 import { useOrgPackages } from '@/hooks/useOrgPackages';
 import { normalizePhone } from '@/lib/phone';
 import { commsForSector, profileForSector } from '@/lib/sectorProfiles';
@@ -24,8 +25,11 @@ import { advancePatch, phaseOf, minsSince } from '@/lib/sessionPhase';
 import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
-import { etaLabel, freedSlots, isMissed, oldUnpaid, saatte } from '@/lib/panelGun';
-import type { Customer, Reservation, Service, TreatmentPlan } from '@/types';
+import {
+    etaLabel, freedSlots, holders, isMissed, oldUnpaid, renewalDue, saatte, staffAway, staffOnShift, waitAdvice, type Away,
+} from '@/lib/panelGun';
+import { readWinback, recentlyContacted, stampWinback, type WinbackLog } from '@/lib/geriKazan';
+import type { Customer, Reservation, Service, Staff, TreatmentPlan } from '@/types';
 import './beautyOps.css';
 import { adisyonExtras, reservationPrice } from '@/utils/reservationServices';
 
@@ -82,6 +86,7 @@ export function GuzellikDashboard() {
     const { resources } = useResources();
     const { customers, customerById, redeemLoyalty, addCustomer } = useCustomers();
     const { staff } = useStaff();
+    const { timeOff } = useStaffTimeOff();
     const { packages, refresh: refreshPackages, markRenewalOffered } = useOrgPackages();
     const cashOn = useCashEnabled();
     const pendingBills = usePendingBills();
@@ -178,17 +183,17 @@ export function GuzellikDashboard() {
             || todayList.find((r) => r.resourceId === res.id)?.staffName || '';
         // Dolum karosu için işlemin başı; boş ünitede bugün sıradaki seansın saati
         const nextAt = upcoming.find((r) => r.resourceId === res.id)?.startTime;
-        return { id: res.id, name: res.name, staffName, status, startAt: busyWith?.startTime, freeAt: busyWith?.endTime, nextAt };
+        // Karoya basınca içerideki kişi seçilir; boşsa kimse yok
+        const personId = (busyWith ?? prepFor)?.id;
+        return { id: res.id, name: res.name, capacity: res.capacity, personId, staffName, status, startAt: busyWith?.startTime, freeAt: busyWith?.endTime, nextAt };
     }), [activeResources, inService, waiting, todayList, upcoming]);
-
-    const firstFreeCabin = useMemo(() => cabins.find((c) => c.status === 'free') || null, [cabins]);
 
     // ── Personel şeridi: kim müsait, kim yüklü ────────────────────────────────
     const staffStrip = useMemo(() => activeStaff.map((s) => {
         const withNow = inService.find((r) => r.staffId === s.id);
         const count = todayList.filter((r) => r.staffId === s.id).length;
-        return { id: s.id, name: s.name, busyWith: withNow?.customerName, count };
-    }), [activeStaff, inService, todayList]);
+        return { id: s.id, name: s.name, busyWith: withNow?.customerName, count, away: staffAway(s, timeOff, today) };
+    }), [activeStaff, inService, todayList, timeOff, today]);
 
     // ── Gizlilik: ortak ekranda soyad maskelenir (yetki değil, nezaket) ───────
     const mask = useMemo(() => (name: string) => {
@@ -282,7 +287,10 @@ export function GuzellikDashboard() {
             return base;
         }
         const base = staffStrip.map((s) => {
-            const sub = s.busyWith ? `${mask(s.busyWith)} ile` : summarize('staff', s.id);
+            // İzinli uzman "boş" görünmesin; yine de işi varsa ikisi birden yazar
+            const work = summarize('staff', s.id);
+            const sub = s.busyWith ? `${mask(s.busyWith)} ile`
+                : s.away ? [s.away[0].toLocaleUpperCase('tr') + s.away.slice(1), work].filter(Boolean).join(' · ') : work;
             return { id: s.id, name: s.name, tone: (s.busyWith ? 'busy' : 'free') as CabinStatus, sub };
         });
         if (todayList.some((r) => !r.staffId)) base.push({ id: '__none', name: 'Atanmamış', tone: 'prep' as CabinStatus, sub: summarize('staff', '__none') });
@@ -366,11 +374,12 @@ export function GuzellikDashboard() {
     // Klinik/ticari ayrımı artık kaynakta yapılıyor (useOrgPackages yalnız
     // plan_kind='paket' çeker); buradaki sessionCount > 1 koşulu tek seanslık
     // satışları "yenilenecek paket" saymamak içindir.
-    const finishedPackages = useMemo(
-        () => packages.filter((p) => p.status !== 'cancelled' && p.sessionCount > 1 && p.sessionsDone >= p.sessionCount),
-        [packages],
+    // Teklifi gönderilen ya da yenisini alan düşer (renewalDue) — yoksa ipucu
+    // satırı aynı paketi hiç bırakmıyor, "kasada bekleyen var"ı örtüyordu.
+    const duePackages = useMemo(
+        () => renewalDue(packages).filter((p) => customerById.has(p.customerId)),
+        [packages, customerById],
     );
-
 
     // ── Aksiyon kuyruğu ───────────────────────────────────────────────────────
     const futureByCustomer = useMemo(() => {
@@ -387,21 +396,23 @@ export function GuzellikDashboard() {
 
     // Teklifi gönderilmiş paket fırsat sayılmaz — yoksa aynı müşteri her gün
     // listede kalır ve kuyruk güvenilirliğini kaybeder (damga: markRenewalOffered).
-    const renewals = useMemo(() => finishedPackages
-        .filter((p) => !p.renewalOfferedAt)
+    const renewals = useMemo(() => duePackages
         .map((p) => ({ plan: p, customer: customerById.get(p.customerId) }))
         .filter((x): x is { plan: typeof x.plan; customer: Customer } => Boolean(x.customer))
-        .slice(0, 3), [finishedPackages, customerById]);
+        .slice(0, 3), [duePackages, customerById]);
 
+    // Mesaj atılan kişi 30 gün dinlenir, sıra ötekilere gelir (lib/geriKazan)
+    const [winback, setWinback] = useState<WinbackLog>({});
+    useEffect(() => { setWinback(readWinback(orgId)); }, [orgId]);
     const lost = useMemo(() => {
         const cutoff = new Date(now);
         cutoff.setDate(now.getDate() - 60);
         const cutoffISO = toISODate(cutoff);
         return customers
-            .filter((c) => c.lastVisit && c.lastVisit < cutoffISO && !futureByCustomer.has(c.id))
+            .filter((c) => c.lastVisit && c.lastVisit < cutoffISO && !futureByCustomer.has(c.id) && !recentlyContacted(winback, c.id, now))
             .sort((a, b) => (a.lastVisit || '').localeCompare(b.lastVisit || ''))
             .slice(0, 2);
-    }, [customers, futureByCustomer, now]);
+    }, [customers, futureByCustomer, now, winback]);
 
     const tomorrowPending = useMemo(() => {
         const t = new Date(now);
@@ -510,11 +521,17 @@ export function GuzellikDashboard() {
                 actionLabel: 'Mesaj at',
                 actionKind: 'wa',
                 disabled: !c.phone,
-                run: () => { wa(c.phone, buildWinbackMessage({ customerName: firstName(c.name), businessName: business, comms })); },
+                run: () => {
+                    wa(c.phone, buildWinbackMessage({ customerName: firstName(c.name), businessName: business, comms }));
+                    setWinback(stampWinback(orgId, c.id, new Date()));
+                    toast.success('WhatsApp açıldı. Bu müşteri 30 gün listede çıkmaz.', {
+                        action: { label: 'Göndermedim', onClick: () => setWinback(stampWinback(orgId, c.id, null)) },
+                    });
+                },
             })),
         ];
     }, [oldBills, navigate, renewals, giftEarned, tomorrowPending, unplanned, lost, settings.businessName, settings.sector,
-        loyaltyThreshold, markRenewalOffered, redeemLoyalty, updateReservation, mask]);
+        loyaltyThreshold, markRenewalOffered, redeemLoyalty, updateReservation, mask, orgId]);
 
     // Müşteri başına aktif paket — kartta seans ilerlemesi
     const pkgByCustomer = useMemo(() => {
@@ -549,6 +566,15 @@ export function GuzellikDashboard() {
         () => todayList.find((r) => r.id === selectedId) ?? null,
         [todayList, selectedId],
     );
+    // Çubuk planın üstünde açılır; aşağıdaki karta ya da yukarıdaki ünite karosuna
+    // basınca ekran dışında kalıyordu. Yapışkan (CSS) + görünmüyorsa oraya kay.
+    const selbarRef = useRef<HTMLDivElement>(null);
+    const selectedShown = selected?.id;
+    useEffect(() => {
+        if (!selectedShown) return;
+        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        selbarRef.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+    }, [selectedShown]);
 
     // ── Faz aksiyonları ───────────────────────────────────────────────────────
     const advance = async (r: Reservation, to: 'arrived' | 'active' | 'completed') => {
@@ -573,21 +599,31 @@ export function GuzellikDashboard() {
             .filter((x) => x.mins >= 10)
             .sort((a, b) => b.mins - a.mins)[0];
         if (late) {
-            const cab = cabins.find((c) => c.id === late.r.resourceId);
-            const alt = firstFreeCabin && firstFreeCabin.id !== late.r.resourceId ? firstFreeCabin.name : null;
-            return <><b className="text-[var(--dc-ink)] font-bold">{late.r.customerName}</b> {late.mins} dakikadır bekliyor{cab?.freeAt && <> ve {cab.name} daha {saatte(cab.freeAt)} boşalıyor</>} — {alt ? <>ikram önerin ya da <b className="text-[var(--dc-ink)] font-bold">{alt}</b>'e alalım mı?</> : 'ikram sunmayı unutmayın.'}</>;
-        }
-        if (finishedPackages.length > 0) {
-            return <><b className="text-[var(--dc-ink)] font-bold">{finishedPackages.length} müşterinin</b> paketi bitti — bugün teklif göndermek en verimli an.</>;
+            const a = waitAdvice(late.r, todayList, cabins, now, solo);
+            const strong = (t: string) => <b className="text-[var(--dc-ink)] font-bold">{t}</b>;
+            // Süresi aşan işlemde "14:45'te boşalıyor" denmez, o saat geçti
+            const when = (x: { endTime: string; over: number }, verb: string) =>
+                x.over > 0 ? `süresini ${x.over} dk aştı` : `${saatte(x.endTime)} ${verb}`;
+            const advice = a.kind === 'staff'
+                ? (solo ? <>içerideki işlem {when(a, 'bitiyor')}, ikram önerin.</>
+                    : a.over > 0 ? <>{strong(a.staffName || 'Uzmanı')} önceki müşteride, {when(a, '')}; ikram önerin.</>
+                        : <>{strong(a.staffName || 'Uzmanı')} {when(a, 'boşalıyor')}, ikram önerin.</>)
+                : a.kind === 'move' ? <>{a.from} dolu, {strong(a.to)} boş. Oraya alalım mı?</>
+                    : a.kind === 'cabin' ? <>{strong(a.cabin)} {a.over > 0 ? `hâlâ dolu, ${when(a, '')}` : when(a, 'boşalıyor')}; ikram önerin.</>
+                        : a.cabin ? <>{strong(a.cabin)} hazır, içeri alabilirsiniz.</> : <>içeri alabilirsiniz.</>;
+            return <>{strong(mask(late.r.customerName))} {late.mins} dakikadır bekliyor — {advice}</>;
         }
         if (atTill.length > 0) {
             // Önünde iş varken "günü kapatın" denmez
             const dayOver = waiting.length + inService.length + upcoming.length === 0;
             return <><b className="text-[var(--dc-ink)] font-bold">{atTill.length} müşteri</b> kasada bekliyor — {dayOver ? 'tahsilatı tamamlayıp günü kapatabilirsiniz.' : 'tahsilatı tamamlamayı unutmayın.'}</>;
         }
+        if (duePackages.length > 0) {
+            return <><b className="text-[var(--dc-ink)] font-bold">{duePackages.length} müşterinin</b> paketi bitti — bugün teklif göndermek en verimli an.</>;
+        }
         // Söyleyecek bağlamsal bir şey yoksa şerit hiç görünmez — dolgu cümle kurmayız
         return null;
-    }, [waiting, inService, upcoming, now, cabins, firstFreeCabin, finishedPackages, atTill]);
+    }, [waiting, inService, upcoming, now, cabins, todayList, solo, mask, duePackages, atTill]);
 
     const dayNum = now.getDate();
     // Gün halkası: bugünün mesaisinin ne kadarı geçti (0–1). Çalışma saati
@@ -917,19 +953,25 @@ export function GuzellikDashboard() {
                                                 // İki saate kadar dakika ("80 dk") — dar karoda "1 sa 20 dk"
                                                 // sığmıyordu. "kaldı" dar karoda düşer (beautyOps.css).
                                                 const left = e - nowMin;
-                                                const leftText = left <= 0 ? 'süre doldu'
+                                                const leftText = left <= 0 ? 'doldu'
                                                     : left < 120 ? `${left} dk`
                                                         : left % 60 ? `${Math.floor(left / 60)} sa ${left % 60} dk` : `${left / 60} sa`;
                                                 return (
-                                                    <button key={c.id} type="button" className={cn('gz-unit', c.status)} onClick={() => setModalCustomer(null)}
-                                                        title={c.status === 'busy' ? `~${c.freeAt} boşalıyor` : c.status === 'prep' ? 'Hazırlanıyor' : `Boş — ${resWord} ekle`}>
+                                                    <button key={c.id} type="button" className={cn('gz-unit', c.status)}
+                                                        onClick={() => {
+                                                            // Dolu karo içerideki müşteriyi, boş karo o üniteyle yeni seansı açar
+                                                            if (c.personId) { setSelectedId(c.personId); return; }
+                                                            setModalPreset({ date: today, resourceId: c.id });
+                                                            setModalCustomer(null);
+                                                        }}
+                                                        title={c.status === 'busy' ? `~${c.freeAt} boşalıyor — müşteriyi göster` : c.status === 'prep' ? 'Hazırlanıyor — müşteriyi göster' : `Boş — ${resWord} ekle`}>
                                                         {c.status === 'busy' && <span className="fill" style={{ '--p': pct } as React.CSSProperties} />}
                                                         <span className="row"><b>{c.name}</b><i className={cn('gz-udot', c.status)} /></span>
                                                         {/* Boş ünitede alt satır yalnız bugün sırası varsa. Yedi
                                                             karoda yeşil "Boş" yazmak gürültüydü (2026-10-20);
                                                             nokta ve "Boş · N" zaten söylüyor. */}
                                                         {c.status === 'busy' ? (
-                                                            <span className="row"><span className="t">~{c.freeAt}</span><small className={cn(left <= 0 && 'over')}>{leftText}{left > 0 && <span className="kw"> kaldı</span>}</small></span>
+                                                            <span className="row"><span className="t">~{c.freeAt}</span><small className={cn(left <= 0 && 'over')}>{left <= 0 && <span className="kw">süre </span>}{leftText}{left > 0 && <span className="kw"> kaldı</span>}</small></span>
                                                         ) : c.status === 'prep' ? (
                                                             <span className="row"><span className="st">Hazırlanıyor</span></span>
                                                         ) : c.nextAt && (
@@ -1047,6 +1089,8 @@ export function GuzellikDashboard() {
                             cabins={cabins}
                             staff={activeStaff}
                             staffBusy={Object.fromEntries(staffStrip.filter((s) => s.busyWith).map((s) => [s.id, true]))}
+                            staffAwayOf={(id) => staffStrip.find((s) => s.id === id)?.away ?? null}
+                            todayList={todayList}
                             history={active}
                             sector={settings.sector}
                             onCreateCustomer={addCustomer}
@@ -1176,7 +1220,7 @@ export function GuzellikDashboard() {
                             const cab = cabins.find((c) => c.id === selected.resourceId);
                             const cabBusy = ph === 'arrived' && cab?.status === 'busy';
                             return (
-                                <div className="gz-selbar" aria-live="polite">
+                                <div className="gz-selbar" aria-live="polite" ref={selbarRef}>
                                     <span className="rail" style={{ background: serviceColor(selected.service) }} />
                                     <div className="gz-selbar-copy">
                                         <div className="l1">
@@ -1264,10 +1308,14 @@ export function GuzellikDashboard() {
                                     </div>
                                     {lanes.map((lane, i) => {
                                         const items = placed.get(lane.id) || [];
+                                        // İzinli ya da mesaisi dışındaki uzmana "+" önerilmez
+                                        const member = laneMode === 'staff' && !solo ? activeStaff.find((m) => m.id === lane.id) : undefined;
+                                        const away = member ? staffAway(member, timeOff, today) : null;
                                         return (
-                                            <div className="gz-lane" key={lane.id} style={{ gridColumn: i + 2, gridRow: 1 }}>
+                                            <div className={cn('gz-lane', away && 'away')} key={lane.id} style={{ gridColumn: i + 2, gridRow: 1 }}>
                                                 {/* "+" ipucu yalnız boş ve geçmemiş saat satırında */}
                                                 {addableHours
+                                                    .filter((h) => !away && (!member || staffOnShift(member, today, h * 60)))
                                                     .filter((h) => !items.some(({ r }) => timeToH(r.startTime) < h + 1 && timeToH(r.endTime) > h))
                                                     .map((h) => (
                                                         <button key={`add-${h}`} type="button" className="gz-slot"
@@ -1289,7 +1337,7 @@ export function GuzellikDashboard() {
                                                     const narrow = lanes.length > 2 || split;
                                                     return (
                                                         <button key={r.id} type="button" aria-pressed={isSel}
-                                                            title={st ? `${r.customerName} · ${st.text}` : undefined}
+                                                            title={st ? `${mask(r.customerName)} · ${st.text}` : undefined}
                                                             className={cn('gz-appt', noshow ? 'noshow' : PHASE_UI[ph], isSel && 'selected', compact && 'compact', r.id === pickedShown && 'picked')}
                                                             style={{
                                                                 top, height,
@@ -1441,13 +1489,17 @@ export function GuzellikDashboard() {
 }
 
 // ── Randevusuz müşteri: 4 tıkta işleme başlat ────────────────────────────────
-function WalkInForm({ customers, services, cabins, staff, staffBusy, history, sector, onCreateCustomer, onClose, onStart }: {
+function WalkInForm({ customers, services, cabins, staff, staffBusy, staffAwayOf, todayList, history, sector, onCreateCustomer, onClose, onStart }: {
     customers: Customer[];
     services: Service[];
-    cabins: { id: string; name: string; status: CabinStatus; freeAt?: string }[];
-    staff: { id: string; name: string }[];
+    cabins: { id: string; name: string; status: CabinStatus; freeAt?: string; capacity?: number }[];
+    staff: Pick<Staff, 'id' | 'name' | 'workingHours'>[];
     /** İşlemdeki uzmanlar — seçilemez gösterilir */
     staffBusy: Record<string, boolean>;
+    /** Bugün izinli / çalışmayan uzman — seçilemez gösterilir */
+    staffAwayOf: (id: string) => Away;
+    /** Bugünün iptal dışı randevuları — işlem süresince kim/neresi dolacak */
+    todayList: Reservation[];
     /** İptal dışı tüm randevular — müşterinin ziyaret sayısı ve son hizmeti için */
     history: Reservation[];
     sector?: string | null;
@@ -1464,8 +1516,9 @@ function WalkInForm({ customers, services, cabins, staff, staffBusy, history, se
     const [newPhone, setNewPhone] = useState('');
     const [risks, setRisks] = useState<Record<string, boolean>>({});
     const [serviceId, setServiceId] = useState(services[0]?.id || '');
-    const [cabinId, setCabinId] = useState(cabins.find((c) => c.status === 'free')?.id || '');
-    const [staffId, setStaffId] = useState('');
+    // null = henüz seçilmedi → uygun ilk ünite; '' = "Fark etmez"
+    const [cabinPick, setCabinId] = useState<string | null>(null);
+    const [staffPick, setStaffId] = useState('');
     const [saving, setSaving] = useState(false);
 
     const results = useMemo(() => {
@@ -1476,6 +1529,36 @@ function WalkInForm({ customers, services, cabins, staff, staffBusy, history, se
 
     const service = services.find((s) => s.id === serviceId);
     const canStart = Boolean(picked && service && !saving);
+
+    // Neresi/kim İŞLEM SÜRESİNCE boş? Yalnız "şu an" bakılınca 2 dk sonra dolacak
+    // ünite seçili geliyor, kayıt veritabanında çakışmaya takılıyordu.
+    const startMin = new Date().getHours() * 60 + new Date().getMinutes();
+    const endMin = startMin + (service?.duration || 60);
+    const heldText = (list: Reservation[]) => {
+        const next = list.find((r) => timeToH(r.startTime) * 60 > startMin);
+        return next && next === list[0] ? `${saatte(next.startTime)} dolu` : 'planda dolu';
+    };
+    /** Seçilemiyorsa nedeni, seçilebiliyorsa null. */
+    const cabinBlock = (c: (typeof cabins)[number]): string | null => {
+        if (c.status === 'busy') return c.freeAt ? `~${c.freeAt}` : 'dolu';
+        const held = holders(todayList, 'resourceId', c.id, startMin, endMin);
+        if (held.length < Math.max(1, c.capacity ?? 1)) return null;
+        return c.status === 'prep' ? 'hazırlanıyor' : heldText(held);
+    };
+    const staffBlock = (id: string): string | null => {
+        if (staffBusy[id]) return 'işlemde';
+        const away = staffAwayOf(id);
+        if (away) return away;
+        const held = holders(todayList, 'staffId', id, startMin, endMin);
+        if (held.length === 0) return null;
+        return held.some((r) => phaseOf(r) === 'arrived') ? 'bekleyeni var' : heldText(held);
+    };
+    const openCabins = cabins.filter((c) => !cabinBlock(c));
+    const openStaff = staff.filter((s) => !staffBlock(s.id));
+    // Hizmet uzayınca seçili yer/kişi uygunluğunu yitirebilir → ilk uygun olana döner
+    const cabinId = cabinPick === '' ? '' : openCabins.find((c) => c.id === cabinPick)?.id ?? openCabins[0]?.id ?? '';
+    const staffId = openStaff.some((s) => s.id === staffPick) ? staffPick : '';
+    const nobody = staff.length > 1 && openStaff.length === 0;
 
     // Geçmiş kayıttaki hizmet metni ek taşıyabilir ("lazer · 4 seans",
     // "kaş, bıyık") — eşleşme ilk hizmet adıyla yapılır.
@@ -1513,8 +1596,8 @@ function WalkInForm({ customers, services, cabins, staff, staffBusy, history, se
     const nowD = new Date();
     const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     const endsAt = hm(new Date(nowD.getTime() + (service?.duration || 60) * 60_000));
-    const freeCabins = cabins.filter((c) => c.status === 'free').length;
-    const freeStaff = staff.filter((s) => !staffBusy[s.id]).length;
+    const freeCabins = openCabins.length;
+    const freeStaff = openStaff.length;
 
     // Sektörün kontrendikasyon bayrakları — güzellikte "Hamilelik", kuaförde yok.
     const riskFlags = useMemo(() => profileForSector(sector).riskFlags ?? [], [sector]);
@@ -1575,7 +1658,7 @@ function WalkInForm({ customers, services, cabins, staff, staffBusy, history, se
                 </div>
                 <div className="live">
                     {cabins.length > 0 && <span><i className={cn(freeCabins === 0 && 'off')} />{freeCabins > 0 ? `${freeCabins} ünite boş` : 'Boş ünite yok'}</span>}
-                    {staff.length > 1 && <span><i className={cn(freeStaff === 0 && 'off')} />{freeStaff > 0 ? `${freeStaff} uzman müsait` : 'Herkes işlemde'}</span>}
+                    {staff.length > 1 && <span><i className={cn(freeStaff === 0 && 'off')} />{freeStaff > 0 ? `${freeStaff} uzman müsait` : 'Müsait uzman yok'}</span>}
                     <button type="button" onClick={onClose} aria-label="Kapat" className="x"><X /></button>
                 </div>
             </header>
@@ -1670,11 +1753,12 @@ function WalkInForm({ customers, services, cabins, staff, staffBusy, history, se
                                     <p className="gz-wi-lb">3 · Nerede</p>
                                     <div className="gz-wi-chips">
                                         {cabins.map((c) => {
-                                            const busy = c.status === 'busy';
+                                            const block = cabinBlock(c);
+                                            const busy = block !== null;
                                             return (
                                                 <button key={c.id} type="button" disabled={busy} aria-pressed={cabinId === c.id}
                                                     onClick={() => setCabinId(c.id)} className={cn('gz-wi-chip', cabinId === c.id && 'on', busy && 'off')}>
-                                                    {c.name} <small>{busy ? (c.freeAt ? `~${c.freeAt}` : 'dolu') : c.status === 'prep' ? 'hazırlanıyor' : 'boş'}</small>
+                                                    {c.name} <small>{block ?? 'boş'}</small>
                                                 </button>
                                             );
                                         })}
@@ -1688,17 +1772,19 @@ function WalkInForm({ customers, services, cabins, staff, staffBusy, history, se
                                     <p className="gz-wi-lb">{cabins.length > 0 ? 'Kim' : '3 · Kim'}</p>
                                     <div className="gz-wi-chips">
                                         {staff.map((s) => {
-                                            const busy = Boolean(staffBusy[s.id]);
+                                            const block = staffBlock(s.id);
+                                            const busy = block !== null;
                                             return (
                                                 <button key={s.id} type="button" disabled={busy} aria-pressed={staffId === s.id}
                                                     onClick={() => setStaffId(s.id)} className={cn('gz-wi-chip person', staffId === s.id && 'on', busy && 'off')}>
-                                                    <span className="av">{initialsOf(s.name)}</span>{s.name.split(' ')[0]} <small>{busy ? 'işlemde' : 'müsait'}</small>
+                                                    <span className="av">{initialsOf(s.name)}</span>{s.name.split(' ')[0]} <small>{block ?? (staffOnShift(s, todayISO(), startMin) ? 'müsait' : 'mesai dışı')}</small>
                                                 </button>
                                             );
                                         })}
                                         <button type="button" aria-pressed={staffId === ''} onClick={() => setStaffId('')}
                                             className={cn('gz-wi-chip', staffId === '' && 'on')}>Fark etmez</button>
                                     </div>
+                                    {nobody && <p className="gz-wi-warn">Şu an müsait uzman yok. Başlatırsanız seans "Atanmamış" açılır.</p>}
                                 </div>
                             )}
                         </div>

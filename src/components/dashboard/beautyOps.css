@@ -139,8 +139,9 @@
 }
 
 /* Tam panel: solda salon, sağda koyu Sıradaki kutusu */
-.gz-ops .gz-salon { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; }
-.gz-ops .gz-salon-main { flex: 1 1 520px; display: flex; flex-direction: column; padding: 24px 26px; container-type: inline-size; }
+.gz-ops .gz-salon { display: flex; flex-wrap: wrap; gap: 16px; align-items: stretch; container: salon / inline-size; }
+/* 999: yan yanayken boşluğun tamamı bu karta; Sıradaki alta inince satırı kendi doldurur */
+.gz-ops .gz-salon-main { flex: 999 1 520px; display: flex; flex-direction: column; padding: 24px 26px; container-type: inline-size; }
 .gz-ops .gz-salon-head { display: flex; align-items: center; gap: 9px; }
 .gz-ops .gz-salon-main h2 {
     margin-top: 12px; font-size: 26px; font-weight: 800; letter-spacing: -.025em; line-height: 1.15;
@@ -198,6 +199,10 @@
 @container (max-width: 124px) {
     .gz-ops .gz-unit .kw { display: none; }
 }
+/* Telefon: dört karo yan yana "Ü…" diye kesiliyordu → ikişer */
+@container (max-width: 420px) {
+    .gz-ops .gz-units { grid-template-columns: repeat(min(2, var(--cols-narrow, 2)), minmax(0, 1fr)); }
+}
 /* iPad dikeyde karo ~105 px: süre de sığmıyor, saat tek başına yeter */
 @container (max-width: 90px) {
     .gz-ops .gz-unit .t + small { display: none; }
@@ -246,7 +251,7 @@
 
 /* Sıradaki — koyu kutu, gölgesiz. Üç blok kart boyunca dağılır, düğme dipte. */
 .gz-ops .gz-next {
-    flex: 0 0 340px; min-width: 0; padding: 22px 24px 24px; border-radius: 18px;
+    flex: 1 0 340px; min-width: 0; padding: 22px 24px 24px; border-radius: 18px;
     background: var(--dc-inkbox); color: var(--dc-inkbox-fg);
     display: flex; flex-direction: column; justify-content: space-between; gap: 20px;
 }
@@ -295,11 +300,24 @@
 .gz-ops .gz-next.empty h3 { margin-top: 14px; font-size: 22px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; max-width: 15ch; }
 .gz-ops .gz-next.empty .gz-btn { margin-top: 24px; }
 
-@media (max-width: 1279px) { .gz-ops .gz-next { flex-basis: 300px; } }
+@media (max-width: 1279px) { .gz-ops .gz-salon-main { flex-basis: 500px; } .gz-ops .gz-next { flex-basis: 300px; } }
 @media (max-width: 1100px) { .gz-ops .gz-next { flex-basis: 280px; } }
 @media (max-width: 900px) {
     .gz-ops .gz-salon-main { flex-basis: 100%; }
     .gz-ops .gz-next { flex-basis: 100%; order: -1; }
+}
+/* İki kart yan yana sığmayınca (500 + 16 + 280) Sıradaki tek satıra yayılır:
+   yarım satırda duruyor, yanı boş kalıyordu. */
+@container salon (min-width: 561px) and (max-width: 795px) {
+    .gz-ops .gz-salon:not(.low) .gz-next:not(.empty) { flex-basis: 100%; flex-direction: row; align-items: center; justify-content: flex-start; gap: 24px; padding: 18px 22px; }
+    .gz-ops .gz-salon:not(.low) .gz-next-top { flex: none; }
+    .gz-ops .gz-salon:not(.low) .gz-next-head .gz-dot { display: none; }
+    .gz-ops .gz-salon:not(.low) .gz-next-clock { margin-top: 6px; font-size: 40px; }
+    .gz-ops .gz-salon:not(.low) .gz-next-eta { margin-top: 4px; }
+    .gz-ops .gz-salon:not(.low) .gz-next-who,
+    .gz-ops .gz-salon:not(.low) .gz-next-list { flex: 1; min-width: 0; padding-left: 24px; border-left: 1px solid var(--gz-box-b); }
+    .gz-ops .gz-salon:not(.low) .gz-next-row:first-child { border-top: 0; }
+    .gz-ops .gz-salon:not(.low) .gz-next > .gz-btn.orange { width: auto; flex: none; }
 }
 
 /* Alçak sıra — tek kişi + tek ünite. Büyük panelin parçaları, yarı boyda. */
@@ -441,7 +459,9 @@
 
 /* Seçili seans çubuğu — yalnız seçim varken */
 .gz-ops .gz-selbar {
-    position: relative; overflow: hidden; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    /* Yapışkan: planın aşağısındaki karta basınca da görünür kalır. Eksi 24:
+       kaydırma alanının iç payı kadar; yoksa üstünden yazı sızıyordu. */
+    position: sticky; top: -24px; z-index: 6; overflow: hidden; scroll-margin: 16px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
     margin-bottom: 22px; padding: 14px 14px 14px 20px; border-radius: 12px;
     background: var(--dc-surface); border: 1px solid var(--dc-border);
 }
@@ -582,6 +602,8 @@
     flex: none; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     background: var(--dc-surface2); font-size: 12px; font-weight: 700; color: var(--dc-ink);
 }
+/* İzinli uzman: sütun durur, zemini söner, "+" çıkmaz */
+.gz-ops .gz-lane.away { background: var(--dc-surface); }
 .gz-ops .gz-lav.busy { background: var(--dc-inkbox); color: var(--dc-inkbox-fg); }
 
 /* Tek kişilik: ızgara + yan panel. Dar ekranda panel ızgaranın altına iner. */
@@ -727,6 +749,7 @@
 .gz-ops .gz-wi-where { display: flex; flex-wrap: wrap; gap: 22px; }
 .gz-ops .gz-wi-where > div { flex: 1 1 300px; min-width: 0; }
 .gz-ops .gz-wi-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.gz-ops .gz-wi-warn { margin-top: 10px; font-size: 13.5px; font-weight: 600; line-height: 1.4; color: var(--dc-amber); }
 .gz-ops .gz-wi-chip {
     display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border: 0; border-radius: 12px;
     background: var(--dc-surface2); color: var(--dc-ink); font-size: 14.5px; font-weight: 600; white-space: nowrap; cursor: pointer;
