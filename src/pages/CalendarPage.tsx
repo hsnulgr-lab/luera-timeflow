@@ -1010,7 +1010,7 @@ export const CalendarPage = () => {
                                         {([['agenda', 'Takvim'], ['list', 'Liste'], ...(resources.length > 0 ? [['lane', resourceTypeLabel] as const] : [])] as const).map(([m, l]) => (
                                             <button key={m} type="button" onClick={() => setDayLayout(m)}
                                                 className={cn('px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors',
-                                                    dayLayout === m ? 'bg-[var(--dc-ink)] text-white' : 'text-[var(--dc-muted)] hover:text-[var(--dc-ink)]')}>
+                                                    dayLayout === m ? 'bg-[var(--dc-ink)] text-[var(--dc-surface)]' : 'text-[var(--dc-muted)] hover:text-[var(--dc-ink)]')}>
                                                 {l}
                                             </button>
                                         ))}

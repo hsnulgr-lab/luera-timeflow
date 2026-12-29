@@ -775,6 +775,9 @@
 .gz-ops .gz-wi-chip.on { background: var(--dc-inkbox); color: var(--dc-inkbox-fg); }
 .gz-ops .gz-wi-chip.on small { color: var(--gz-box-m); }
 .gz-ops .gz-wi-chip.on .av { background: var(--dc-orange); color: #fff; }
+.dash-theme.gz-ops.dark .gz-wi-tile.on, .dash-theme.gz-ops.dark .gz-wi-chip.on { background: var(--dc-ink); color: var(--dc-surface); } /* koyu kutu koyu zeminde seçilmiyordu */
+.dash-theme.gz-ops.dark .gz-wi-tile.on .mt, .dash-theme.gz-ops.dark .gz-wi-chip.on small { color: rgba(28, 23, 16, .66); }
+.dash-theme.gz-ops.dark .gz-wi-tile.on .tag { color: #B93A0B; }
 .gz-ops .gz-wi-chip.off { background: transparent; box-shadow: inset 0 0 0 1px var(--dc-border2); color: var(--dc-muted); cursor: not-allowed; opacity: .7; }
 
 .gz-ops .gz-wi-sum {
