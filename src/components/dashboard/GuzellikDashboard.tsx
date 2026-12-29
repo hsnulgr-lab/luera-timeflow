@@ -26,7 +26,7 @@ import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
 import {
-    etaLabel, freedSlots, holders, isMissed, lateChain, oldUnpaid, renewalDue, saatte, staffAway, staffOnShift, waitAdvice, type Away, type LateNext,
+    etaLabel, freedSlots, holders, isMissed, lateChain, oldUnpaid, renewalDue, saate, saatte, staffAway, staffOnShift, staffUntil, waitAdvice, type Away, type LateNext,
 } from '@/lib/panelGun';
 import { readTold, writeTold } from '@/lib/gecikmeHaberi';
 import { readWinback, recentlyContacted, stampWinback, type WinbackLog } from '@/lib/geriKazan';
@@ -293,13 +293,23 @@ export function GuzellikDashboard() {
         const base = staffStrip.map((s) => {
             // İzinli uzman "boş" görünmesin; yine de işi varsa ikisi birden yazar
             const work = summarize('staff', s.id);
-            const sub = s.busyWith ? `${mask(s.busyWith)} ile`
-                : s.away ? [s.away[0].toLocaleUpperCase('tr') + s.away.slice(1), work].filter(Boolean).join(' · ') : work;
-            return { id: s.id, name: s.name, tone: (s.busyWith ? 'busy' : 'free') as CabinStatus, sub };
+            // Telefondaki müşteriye takvimi açmadan saat verilebilsin: "Dolu · 15:20'ye
+            // kadar". Asıl kelime başta: dar sütunda kesilse de okunur, "kadar" düşer. Kiminle olduğu zaten hemen alttaki koyu kartta yazıyor.
+            const day = now.getDay();
+            const own = activeStaff.find((m) => m.id === s.id)?.workingHours;
+            const hours = (own?.length ? own : settings.workingHours)?.find((w) => w.day === day);
+            const u = s.away && !s.busyWith ? null
+                : staffUntil(todayList, s.id, now, hours?.isOff ? '24:00' : hours?.start || '00:00', hours?.end || '24:00');
+            const sub = u?.state === 'over' ? (u.mins > 0 ? `${u.mins} dk aştı` : 'Süre doldu')
+                : u ? `${u.state === 'free' ? 'Boş' : 'Dolu'} · ${u.until ? saate(u.until) : 'gün sonu'}`
+                    : s.away ? [s.away[0].toLocaleUpperCase('tr') + s.away.slice(1), work].filter(Boolean).join(' · ') : work;
+            return { id: s.id, name: s.name, tone: (s.busyWith ? 'busy' : 'free') as CabinStatus, sub, open: u?.state === 'free',
+                till: !u || u.state === 'over' ? '' : u.until ? ' kadar' : 'na kadar',
+                hint: u?.state === 'plan' ? 'Şu an müşterisi yok ama bu saat planda tutulmuş' : undefined };
         });
-        if (todayList.some((r) => !r.staffId)) base.push({ id: '__none', name: 'Atanmamış', tone: 'prep' as CabinStatus, sub: summarize('staff', '__none') });
+        if (todayList.some((r) => !r.staffId)) base.push({ id: '__none', name: 'Atanmamış', tone: 'prep' as CabinStatus, sub: summarize('staff', '__none'), open: false, till: '', hint: undefined });
         return base;
-    }, [solo, laneMode, cabins, staffStrip, todayList, mask, now, resWord]);
+    }, [solo, laneMode, cabins, staffStrip, activeStaff, settings.workingHours, todayList, now, resWord]);
 
     const laneKeyOf = useMemo(
         () => (r: Reservation) => solo ? '__all' : (laneMode === 'unit' ? r.resourceId : r.staffId) || '__none',
@@ -1323,7 +1333,11 @@ export function GuzellikDashboard() {
                                             <span className={cn('gz-lav', l.tone === 'busy' && 'busy')}>{initialsOf(l.name)}</span>
                                             <span className="col">
                                                 <b>{l.name}</b>
-                                                {l.sub && <small>{l.sub}</small>}
+                                                {l.sub && (
+                                                    <small className={cn('open' in l && l.open === true && 'open')} title={'hint' in l && typeof l.hint === 'string' ? l.hint : undefined}>
+                                                        {l.sub}{'till' in l && typeof l.till === 'string' && l.till && <span className="kw">{l.till}</span>}
+                                                    </small>
+                                                )}
                                             </span>
                                         </span>
                                     ) : (

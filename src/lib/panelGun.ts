@@ -195,3 +195,59 @@ export function lateChain(todayAll: Reservation[], now: Date): LateNext[] {
     }
     return out.sort((a, b) => a.r.startTime.localeCompare(b.r.startTime));
 }
+
+/** Saatin yönelme eki: "15:20'ye", "16:00'ya", "15:00'e". Kural `saatte` ile aynı. */
+export function saate(hm: string): string {
+    const [h, m] = hm.split(':').map(Number);
+    const n = m || h;
+    const ones = ['', "'e", "'ye", "'e", "'e", "'e", "'ya", "'ye", "'e", "'a"];
+    const tens: Record<number, string> = { 0: "'a", 10: "'a", 20: "'ye", 30: "'a", 40: "'a", 50: "'ye" };
+    return `${hm}${n % 10 ? ones[n % 10] : tens[n] ?? "'e"}`;
+}
+
+export type StaffUntil =
+    /** busy: müşterisi var · plan: elinde kimse yok ama saati tutulmuş · free: randevu verilebilir. until null → gün sonu */
+    | { state: 'busy' | 'plan' | 'free'; until: string | null }
+    /** İşlem süresini aştı, ne zaman biteceği bilinmiyor */
+    | { state: 'over'; mins: number };
+
+/** Bundan kısa aralık "boş" sayılmaz: oraya seans sığmaz. */
+const GAP_FREE = 15;
+
+/**
+ * Uzman ne zamana kadar dolu ya da boş? Telefondaki müşteriye saat verebilmek
+ * için: art arda randevular tek blok sayılır, geç başlayan işlem ileri kayar.
+ * Yer tutma kuralı veritabanıyla aynı (`holders`): gelmeyen ve erken biten de
+ * saatini tutar — "boş" deyip kaydı reddettirmeyelim.
+ * Mesai dışındaysa null: söylenecek saat yok.
+ */
+export function staffUntil(todayAll: Reservation[], staffId: string, now: Date, open: string, close: string): StaffUntil | null {
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const closeMin = toMin(close);
+    const clock = (iso: string) => { const d = new Date(iso); return d.getHours() * 60 + d.getMinutes(); };
+    const length = (r: Reservation) => Math.max(5, toMin(r.endTime) - toMin(r.startTime));
+    const mine = todayAll.filter((r) => r.status !== 'cancelled' && r.staffId === staffId)
+        .sort((a, b) => a.startTime.localeCompare(b.startTime));
+    const active = mine.filter((r) => phaseOf(r) === 'active');
+    if (active.length === 0 && (nowMin < toMin(open) || nowMin >= closeMin)) return null;
+
+    let free = Math.max(nowMin, ...active.map((r) => Math.max(toMin(r.endTime), r.arrivedAt ? clock(r.arrivedAt) + length(r) : 0)));
+    let next: number | null = null;
+    for (const r of mine) {
+        if (phaseOf(r) === 'active') continue;
+        const start = toMin(r.startTime);
+        // Henüz alınmamış müşteri öndeki iş uzarsa kayar; ötekinin saati sabittir
+        const moves = phaseOf(r) === 'arrived' || (phaseOf(r) === 'wait' && start > nowMin);
+        if (!moves && toMin(r.endTime) <= free) continue;
+        if (start - free >= GAP_FREE) { next = start; break; }
+        free = moves ? Math.max(free, start) + length(r) : Math.max(free, toMin(r.endTime));
+    }
+
+    const text = (min: number) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+    if (free > nowMin) {
+        const until = Math.ceil(free / 5) * 5;
+        return { state: active.length ? 'busy' : 'plan', until: closeMin - until < GAP_FREE ? null : text(until) };
+    }
+    if (active.length) return { state: 'over', mins: nowMin - Math.max(...active.map((r) => toMin(r.endTime))) };
+    return { state: 'free', until: next === null ? null : text(next) };
+}
