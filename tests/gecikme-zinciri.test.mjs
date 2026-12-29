@@ -73,5 +73,5 @@ test('panel: tek kişilikte çıkmaz, ad gizlilikte maskelenir', () => {
     const src = readFileSync(new URL('../src/components/dashboard/GuzellikDashboard.tsx', import.meta.url), 'utf8');
     assert.match(src, /solo \? \[\] : lateChain\(todayList, now\)/);
     assert.match(src, /name: mask\(x\.r\.customerName\)/);
-    assert.match(src, /items=\{\[\.\.\.lateItems, \.\.\.opportunities\]\}/);
+    assert.match(src, /items=\{\[\.\.\.lateItems, \.\.\.freedItems, \.\.\.opportunities\]\}/);
 });

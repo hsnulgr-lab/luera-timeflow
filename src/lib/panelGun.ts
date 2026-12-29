@@ -67,6 +67,24 @@ export function freedSlots(todayAll: Reservation[], now: Date): Reservation[] {
         .sort((a, b) => a.startTime.localeCompare(b.startTime));
 }
 
+/**
+ * Bugün ve yarın boşalanlar, önce bugün. Hatırlatma bir gün önceden gittiği için
+ * "gelemem" çoğu zaman yarına gelir; yarın görünürse doldurmaya vakit kalır.
+ * Aynı uzmanın aynı saatinden art arda iki kişi vazgeçtiyse tek kayıt.
+ */
+export function freedSoon(all: Reservation[], today: string, tomorrow: string, now: Date): Reservation[] {
+    const midnight = new Date(now);
+    midnight.setHours(0, 0, 0, 0);
+    const seen = new Set<string>();
+    return [
+        ...freedSlots(all.filter((r) => r.date === today), now),
+        ...freedSlots(all.filter((r) => r.date === tomorrow), midnight),
+    ].filter((r) => {
+        const key = `${r.date}|${r.startTime}|${r.staffId ?? ''}`;
+        return seen.has(key) ? false : Boolean(seen.add(key));
+    });
+}
+
 // ── Ekipli panel (2026-12-29 denetimi) ──────────────────────────────────────
 
 /**

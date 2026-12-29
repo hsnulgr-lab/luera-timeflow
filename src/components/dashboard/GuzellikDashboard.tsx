@@ -26,7 +26,7 @@ import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
 import {
-    etaLabel, freedSlots, holders, isMissed, lateChain, oldUnpaid, renewalDue, saate, saatte, staffAway, staffOnShift, staffUntil, waitAdvice, type Away, type LateNext,
+    etaLabel, freedSlots, freedSoon, holders, isMissed, lateChain, oldUnpaid, renewalDue, saate, saatte, staffAway, staffOnShift, staffUntil, waitAdvice, type Away, type LateNext,
 } from '@/lib/panelGun';
 import { readTold, writeTold } from '@/lib/gecikmeHaberi';
 import { readWinback, recentlyContacted, stampWinback, type WinbackLog } from '@/lib/geriKazan';
@@ -674,6 +674,37 @@ export function GuzellikDashboard() {
         };
     });
 
+    // ── Boşalan saat: hatırlatmaya "gelemem" denmiş, yeri hâlâ boş ────────────
+    // Randevu iptal olup plandan sessizce düşüyordu. Tek kişilikte bunu gün
+    // planının yanındaki kutu söylüyor; ekipte çarkta, gecikmenin ardında durur.
+    // Uzman o gün yoksa ya da ayrıldıysa saat zaten doldurulamaz, çıkmaz.
+    const tomorrow = (() => { const t = new Date(now); t.setDate(now.getDate() + 1); return toISODate(t); })();
+    const freedItems: Opportunity[] = (solo ? [] : freedSoon(reservations, today, tomorrow, now)).flatMap((r): Opportunity[] => {
+        const member = activeStaff.find((s) => s.id === r.staffId);
+        const from = Math.round(timeToH(r.startTime) * 60);
+        const until = Math.round(timeToH(r.endTime) * 60);
+        if (r.staffId && (!member || staffAway(member, timeOff, r.date) || !staffOnShift(member, r.date, from))) return [];
+        const unitFree = activeResources.some((u) => u.id === r.resourceId)
+            && holders(reservations.filter((o) => o.date === r.date), 'resourceId', r.resourceId!, from, until).length === 0;
+        return [{
+            id: `freed-${r.id}`,
+            kind: 'freed',
+            label: `${r.date === today ? '' : 'Yarın '}${r.startTime} boşaldı`,
+            name: mask(r.customerName),
+            context: <>gelemiyor · {member ? `${member.name} · ` : ''}<b>{until - from}</b> dk</>,
+            actionLabel: 'Doldur',
+            actionKind: 'ink',
+            run: () => {
+                setModalPreset({
+                    date: r.date, slot: r.startTime,
+                    ...(r.staffId ? { staffId: r.staffId } : {}),
+                    ...(unitFree ? { resourceId: r.resourceId } : {}),
+                });
+                setModalCustomer(null);
+            },
+        }];
+    });
+
     const dayNum = now.getDate();
     // Gün halkası: bugünün mesaisinin ne kadarı geçti (0–1). Çalışma saati
     // tanımlı değilse gün planındaki varsayılan (09–19) kullanılır.
@@ -829,12 +860,12 @@ export function GuzellikDashboard() {
                             {(!solo || oldBills.length > 0 || chances > 0) && <span className="sub">
                                 {oldBills.length > 0 && <b>{oldBills.length} eski hesap ödenmedi</b>}
                                 {oldBills.length > 0 && chances > 0 && ' · '}
-                                {chances > 0 ? <b>{chances} fırsat bekliyor</b> : oldBills.length === 0 && lateItems.length === 0 && <>takip işi yok</>}
+                                {chances > 0 ? <b>{chances} fırsat bekliyor</b> : oldBills.length === 0 && lateItems.length + freedItems.length === 0 && <>takip işi yok</>}
                             </span>}
                         </div>
                         <div className="opp-slot">
                             <OpportunityWheel
-                                items={[...lateItems, ...opportunities]}
+                                items={[...lateItems, ...freedItems, ...opportunities]}
                                 busy={busyId}
                                 onAct={async (op) => {
                                     if (busyId) return;
