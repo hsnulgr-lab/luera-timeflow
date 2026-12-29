@@ -1,0 +1,202 @@
+/* ── Salon kartları: ünite halkaları (sr-) + koyu Sıradaki kartı (sn-) ─────────
+   Kaynak: Claude Design · "Şu an salonda: 3 Halkalar" (2026-12-30).
+   Renk kuralı: siyah normal, turuncu "bak". Yeşil/amber nokta yok; her rengin
+   yanında yazısı da var. Tek ünitelik alçak sıra (.gz-salon.low) buraya bağlı
+   değildir, onun kuralları beautyOps.css'te. */
+.gz-ops {
+    --sr-trk: rgba(14, 14, 14, .09);
+    --sr-trk0: rgba(14, 14, 14, .065);
+    --sr-dash: rgba(14, 14, 14, .38);
+    --sr-hov: rgba(14, 14, 14, .045);
+}
+.gz-ops.dark,
+.dash-theme.dark .gz-ops {
+    --sr-trk: rgba(243, 237, 227, .12);
+    --sr-trk0: rgba(243, 237, 227, .075);
+    --sr-dash: rgba(243, 237, 227, .42);
+    --sr-hov: rgba(243, 237, 227, .05);
+}
+
+/* ── Sol kart ───────────────────────────────────────────────────────────────── */
+.gz-ops .gz-salon.rings .gz-salon-main { padding: 21px 24px 18px; }
+.gz-ops .sr-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.gz-ops .sr-ttl { flex: 1 1 240px; min-width: 0; }
+.gz-ops .gz-salon.rings .gz-salon-main h2 {
+    margin: 0; display: flex; align-items: center; gap: 10px;
+    font-size: 23px; line-height: 28px; font-weight: 700; letter-spacing: -.028em;
+}
+.gz-ops .sr-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--gz-off); }
+.gz-ops .sr-dot.on { background: var(--dc-orange); animation: gz-live 2.4s ease-in-out infinite; }
+.gz-ops .sr-note { margin-top: 2px; font-size: 14px; line-height: 19px; font-weight: 500; color: var(--dc-muted); }
+.gz-ops .sr-note b { font-weight: 700; color: var(--dc-orange-d); }
+.gz-ops .gz-salon.rings .gz-hint { margin-top: 12px; }
+
+.gz-ops .sr-wait,
+.gz-ops .sr-walk {
+    flex: none; height: 44px; border-radius: 22px; display: inline-flex; align-items: center;
+    font-size: 14.5px; white-space: nowrap; transition: background .16s ease-out, border-color .16s ease-out, transform .16s cubic-bezier(.3, 1.4, .5, 1);
+}
+.gz-ops .sr-wait svg, .gz-ops .sr-walk svg { width: 17px; height: 17px; flex: none; }
+.gz-ops .sr-wait { max-width: min(100%, 250px); gap: 7px; padding: 0 15px 0 12px; background: var(--sr-hov); font-size: 14px; }
+.gz-ops .sr-wait:hover { background: var(--sr-trk); }
+.gz-ops .sr-wait b { min-width: 0; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .sr-wait > span { flex: none; font-weight: 500; color: var(--dc-muted); }
+.gz-ops .sr-wait > span.late { font-weight: 700; color: var(--dc-orange-d); }
+.gz-ops .sr-walk { gap: 8px; padding: 0 18px; font-weight: 600; border: 1px solid var(--dc-border2); background: var(--dc-card); }
+.gz-ops .sr-walk:hover { background: var(--dc-surface2); }
+.gz-ops .sr-walk:active { transform: scale(.975); }
+.gz-ops .sr-walk.is-on { background: var(--dc-surface2); border-color: var(--dc-ink); }
+
+/* 1366'da başlık, bekleyen ve düğme tek satırda kalsın */
+@container (max-width: 700px) {
+    .gz-ops .sr-wait { max-width: min(100%, 190px); }
+    .gz-ops .sr-wait .kw { display: none; }
+}
+
+/* Halkalar. Az ünitede hücre 168 px'i geçmez: halkalar kartın iki ucuna kaçmaz. */
+.gz-ops .sr-rings {
+    display: grid; grid-template-columns: repeat(var(--cols, 7), minmax(0, 168px));
+    justify-content: space-between; row-gap: 8px; margin: auto -8px 0; padding-top: 16px;
+}
+.gz-ops .sr-rings.few { justify-content: start; }
+/* Hücre 66 px'in altına inmesin: sekizli sıra 530'da, altılı ve yedili 460'ta
+   dörderliye döner (7 → 4 + 3). Beşli sıra telefona kadar sığar. */
+@container (max-width: 530px) {
+    .gz-ops .sr-rings.c8 { grid-template-columns: repeat(var(--cols-narrow, 4), minmax(0, 1fr)); }
+}
+@container (max-width: 460px) {
+    .gz-ops .sr-rings.c6 { grid-template-columns: repeat(var(--cols-narrow, 4), minmax(0, 1fr)); }
+}
+@container (max-width: 340px) {
+    .gz-ops .sr-rings.c5 { grid-template-columns: repeat(var(--cols-narrow, 4), minmax(0, 1fr)); }
+}
+.gz-ops .sr-unit {
+    container-type: inline-size; min-width: 0; padding: 8px 2px 7px; border-radius: 18px;
+    display: flex; flex-direction: column; align-items: center; text-align: center;
+    transition: background .16s ease-out;
+}
+.gz-ops .sr-unit:hover { background: var(--sr-hov); }
+.gz-ops .sr-ring { position: relative; flex: none; width: 76px; height: 76px; display: grid; place-items: center; }
+.gz-ops .sr-ring > svg:first-child { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.gz-ops .sr-ring > svg:not(:first-child) { width: 21px; height: 21px; }
+.gz-ops .sr-ring .trk, .gz-ops .sr-ring .arc { fill: none; stroke-width: 6; }
+.gz-ops .sr-ring .trk { stroke: var(--sr-trk); }
+.gz-ops .sr-ring .arc {
+    stroke: var(--dc-ink); stroke-linecap: round; stroke-dasharray: 100 100;
+    animation: sr-draw .9s cubic-bezier(.2, .8, .2, 1) backwards; transition: stroke-dashoffset .8s ease-out, stroke .3s ease-out;
+}
+@keyframes sr-draw { from { stroke-dashoffset: 100; } }
+.gz-ops .sr-ring .num { position: relative; display: flex; flex-direction: column; align-items: center; }
+.gz-ops .sr-ring .num b { font-size: 22px; line-height: 22px; font-weight: 700; letter-spacing: -.04em; }
+.gz-ops .sr-ring .num small { font-size: 12px; line-height: 13px; font-weight: 600; opacity: .72; }
+.gz-ops .sr-ring .add { position: relative; opacity: .45; transition: opacity .16s ease-out, transform .22s cubic-bezier(.3, 1.4, .5, 1); }
+.gz-ops .sr-unit:hover .add, .gz-ops .sr-unit:focus-visible .add { opacity: 1; transform: scale(1.12); }
+/* İki satıra kadar: "Cilt bakım odası" gibi adlar kesilmesin. Halkalar üstten
+   hizalı olduğundan uzun ad yalnız kendi yazısını uzatır. */
+.gz-ops .sr-unit .nm {
+    margin-top: 9px; max-width: 100%; font-size: 14px; line-height: 18px; font-weight: 700; overflow-wrap: anywhere; text-wrap: balance;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;
+}
+.gz-ops .sr-unit .st { font-size: 12.5px; line-height: 17px; font-weight: 500; color: var(--dc-muted); white-space: nowrap; }
+.gz-ops .sr-unit .kd { display: none; }
+
+.gz-ops .sr-unit.free .trk { stroke: var(--sr-trk0); }
+.gz-ops .sr-unit.free .nm { font-weight: 600; }
+.gz-ops .sr-unit.prep .sr-ring > svg:first-child { animation: sr-turn 14s linear infinite; }
+.gz-ops .sr-unit.prep .trk { stroke: var(--sr-dash); stroke-linecap: round; stroke-dasharray: 1 3; stroke-width: 5; }
+@keyframes sr-turn { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
+.gz-ops .sr-unit.soon .arc, .gz-ops .sr-unit.over .arc { stroke: var(--dc-orange); }
+.gz-ops .sr-unit.soon .num, .gz-ops .sr-unit.over .num { color: var(--dc-orange-d); }
+.gz-ops .sr-unit.over .st { font-weight: 600; color: var(--dc-orange-d); }
+
+/* Dar hücre: "Sıradaki 15:30" sığmıyor → "15:30 dolu", "Hazırlanıyor" → "Hazırlık" */
+@container (max-width: 88px) {
+    .gz-ops .sr-ring { width: 62px; height: 62px; }
+    .gz-ops .sr-ring .num b { font-size: 19px; line-height: 19px; }
+    .gz-ops .sr-unit .kw { display: none; }
+    .gz-ops .sr-unit .kd { display: inline; }
+    .gz-ops .sr-unit .st { font-size: 12px; }
+}
+
+/* ── Sıradaki: koyu kart, destenin ön kartıyla aynı ışık ────────────────────── */
+.gz-ops .sn-card {
+    flex: 1 0 340px; min-width: 0; box-sizing: border-box; padding: 20px 22px 22px; border-radius: 18px;
+    display: flex; flex-direction: column; justify-content: space-between; gap: 12px; color: #F6F0E6;
+    background:
+        radial-gradient(300px 190px at 8% -12%, var(--od-warm), transparent 72%),
+        radial-gradient(260px 190px at 106% 112%, rgba(255, 90, 31, .20), transparent 72%),
+        var(--od-front);
+    box-shadow: inset 0 1px 0 var(--od-rim), inset 0 0 0 .5px rgba(255, 255, 255, .08);
+    --sn-m: rgba(246, 240, 230, .68); --sn-line: rgba(246, 240, 230, .13);
+}
+.gz-ops .sn-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px; line-height: 18px; font-weight: 600; }
+.gz-ops .sn-k { color: var(--sn-m); }
+.gz-ops .sn-eta { flex: none; white-space: nowrap; }
+.gz-ops .sn-eta.soon { color: #FF8A57; }
+.gz-ops .sn-clock { display: block; margin-top: 4px; font-size: 38px; line-height: 42px; font-weight: 700; letter-spacing: -.045em; }
+.gz-ops .sn-who { min-width: 0; }
+.gz-ops .sn-who > strong {
+    display: block; font-size: 20px; line-height: 25px; font-weight: 700; letter-spacing: -.02em; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.gz-ops .sn-card strong:hover { text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.gz-ops .sn-sub { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 19px; font-weight: 500; color: var(--sn-m); white-space: nowrap; }
+.gz-ops .sn-sub .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .sn-sub .rp { flex: none; display: inline-flex; align-items: center; gap: 4px; }
+.gz-ops .sn-card .ok { flex: none; width: 14px; height: 14px; stroke-width: 2.8; }
+.gz-ops .sn-pkg { margin-top: 11px; display: flex; align-items: center; gap: 10px; font-size: 13px; line-height: 16px; font-weight: 600; color: var(--sn-m); }
+.gz-ops .sn-pkg b { font-weight: 700; color: #F6F0E6; }
+.gz-ops .sn-pkg .bar { flex: 1; min-width: 0; display: flex; gap: 3px; }
+.gz-ops .sn-pkg .bar > i { flex: 1; height: 5px; border-radius: 3px; background: rgba(246, 240, 230, .17); overflow: hidden; }
+.gz-ops .sn-pkg .bar > i.on, .gz-ops .sn-pkg .long > i { background: #F6F0E6; }
+.gz-ops .sn-pkg .long > i { display: block; height: 100%; }
+
+.gz-ops .sn-go {
+    flex: none; width: 100%; height: 46px; padding: 0 18px; border-radius: 23px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 15px; font-weight: 700; white-space: nowrap; color: #12100E;
+    background: linear-gradient(180deg, #FFFDF9, #EADFCF); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5);
+    transition: transform .16s cubic-bezier(.3, 1.4, .5, 1), filter .16s ease-out, opacity .16s;
+}
+.gz-ops .sn-go svg { width: 17px; height: 17px; flex: none; stroke-width: 2.4; }
+.gz-ops .sn-go.soon { color: #180A03; background: linear-gradient(180deg, #FF6A33, #F4511A); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .35); }
+.gz-ops .sn-go:hover { filter: brightness(1.05); }
+.gz-ops .sn-go:active { transform: scale(.975); }
+.gz-ops .sn-go:disabled { opacity: .5; cursor: not-allowed; transform: none; filter: none; }
+.gz-ops .sn-go.sm { width: auto; height: 32px; padding: 0 14px; border-radius: 16px; font-size: 13.5px; }
+
+/* Aynı saatte birden çok müşteri: saat bir kez, her satırın kendi "Geldi"si */
+.gz-ops .sn-card.multi .sn-top { align-items: baseline; justify-content: flex-start; gap: 9px; }
+.gz-ops .sn-card.multi .sn-clock { margin: 0; font-size: 26px; line-height: 28px; letter-spacing: -.04em; }
+.gz-ops .sn-card.multi .sn-k { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .sn-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--sn-line); }
+.gz-ops .sn-row:last-child { padding-bottom: 0; }
+.gz-ops .sn-row .tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.gz-ops .sn-row .nm { min-width: 0; display: flex; align-items: center; gap: 6px; }
+.gz-ops .sn-row strong { min-width: 0; font-size: 15px; line-height: 19px; font-weight: 700; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .sn-row em { flex: none; font-style: normal; font-size: 12.5px; font-weight: 500; color: var(--sn-m); }
+.gz-ops .sn-row small { font-size: 13px; line-height: 17px; font-weight: 500; color: var(--sn-m); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .sn-more { display: block; padding-top: 7px; font-size: 13px; color: var(--sn-m); }
+
+.gz-ops .sn-card.empty { justify-content: center; align-items: center; text-align: center; gap: 0; font-size: 13px; font-weight: 600; }
+.gz-ops .sn-card.empty h3 { margin: 8px 0 20px; max-width: 15ch; font-size: 21px; font-weight: 700; letter-spacing: -.02em; line-height: 1.2; }
+.gz-ops .sn-card.empty .sn-go { width: auto; }
+
+@media (max-width: 1279px) { .gz-ops .sn-card { flex-basis: 300px; } }
+@media (max-width: 1100px) { .gz-ops .sn-card { flex-basis: 280px; } }
+@media (max-width: 900px) { .gz-ops .sn-card { flex-basis: 100%; order: -1; } }
+/* İki kart yan yana sığmayınca (500 + 16 + 280) Sıradaki tek satıra yayılır */
+@container salon (min-width: 561px) and (max-width: 795px) {
+    .gz-ops .sn-card:not(.empty) { flex-basis: 100%; flex-direction: row; align-items: center; justify-content: flex-start; gap: 24px; padding: 18px 22px; }
+    .gz-ops .sn-when { flex: none; }
+    .gz-ops .sn-card:not(.multi) .sn-top { gap: 14px; }
+    .gz-ops .sn-card:not(.empty) .sn-who,
+    .gz-ops .sn-list { flex: 1; min-width: 0; padding-left: 24px; border-left: 1px solid var(--sn-line); }
+    .gz-ops .sn-card:not(.empty):not(.multi) .sn-go { width: auto; }
+    .gz-ops .sn-card.multi .sn-top { flex: none; flex-direction: column; align-items: flex-start; gap: 2px; }
+    .gz-ops .sn-card.multi .sn-k { flex: none; }
+    .gz-ops .sn-row:first-child { border-top: 0; padding-top: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gz-ops .sr-dot.on, .gz-ops .sr-ring .arc, .gz-ops .sr-unit.prep .sr-ring > svg:first-child { animation: none; transition: none; }
+}

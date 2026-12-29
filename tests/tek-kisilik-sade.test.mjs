@@ -7,14 +7,17 @@ import test from 'node:test';
 const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
 const panel = read('components/dashboard/GuzellikDashboard.tsx');
 
+const kart = read('components/dashboard/SalonKartlari.tsx');
+
 test('tek ünite tek kişide gizlenir, ekipte ve birden çok ünitede durur', () => {
-    assert.match(panel, /if \(solo && n === 1\) \{/);
+    assert.match(panel, /if \(solo && cabins\.length === 1\) \{/);
 });
 
-test('"Bekleme odası boş" tek kişide yazılmaz ama Randevusuz müşteri düğmesi kalır', () => {
-    assert.match(panel, /\(!solo \|\| waiting\.length > 0\) && <div className="gz-wait-txt">/);
-    const wait = panel.slice(panel.indexOf('<div className="gz-wait">'));
-    assert.match(wait.slice(0, 2600), /<\/div>\}\s*<button type="button" className=\{cn\('gz-btn line'/);
+test('kimse beklemiyorken bekleme odası hiç yazılmaz ama Randevusuz müşteri düğmesi kalır', () => {
+    assert.match(kart, /export function Bekleyenler[\s\S]{0,200}if \(people\.length === 0\) return null;/);
+    assert.doesNotMatch(panel + kart, /Bekleme odası boş/);
+    const head = panel.slice(panel.indexOf('<div className="sr-head">'), panel.indexOf('<UniteHalkalari'));
+    assert.match(head, /<Bekleyenler [^>]*\/>\}?\s*<button type="button" className=\{cn\('sr-walk'/);
 });
 
 test('sıradaki müşteri yan kutuda tekrar etmez, kutu yalnız içeride biri varken çıkar', () => {

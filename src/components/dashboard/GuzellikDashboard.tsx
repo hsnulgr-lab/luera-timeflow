@@ -13,7 +13,7 @@ import { commsForSector, profileForSector } from '@/lib/sectorProfiles';
 import { buildRenewalMessage, buildRunningLateMessage, buildWinbackMessage } from '@/services/waTemplates';
 import { useCashEnabled } from '@/hooks/useModules';
 import { usePendingBills } from '@/hooks/usePendingBills';
-import { OpportunityWheel, type Opportunity } from '@/components/dashboard/OpportunityWheel';
+import { OpportunityDeck, type Opportunity } from '@/components/dashboard/OpportunityDeck';
 import { useLabels } from '@/hooks/useLabels';
 import { useTheme } from '@/contexts/ThemeContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -25,6 +25,8 @@ import { advancePatch, phaseOf, minsSince } from '@/lib/sessionPhase';
 import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
+import { Bekleyenler, SiradakiKart, UniteHalkalari } from './SalonKartlari';
+import { arriveSoon, salonNote } from '@/lib/uniteHalka';
 import {
     etaLabel, freedSlots, freedSoon, holders, isMissed, lateChain, oldUnpaid, reminderReply, renewalDue, saate, saatte, staffAway, staffOnShift, staffUntil, waitAdvice, type Away, type LateNext,
 } from '@/lib/panelGun';
@@ -185,9 +187,9 @@ export function GuzellikDashboard() {
         const status: CabinStatus = busyWith ? 'busy' : prepFor ? 'prep' : 'free';
         const staffName = busyWith?.staffName || prepFor?.staffName
             || todayList.find((r) => r.resourceId === res.id)?.staffName || '';
-        // Dolum karosu için işlemin başı; boş ünitede bugün sıradaki seansın saati
+        // Halka için işlemin başı; boş ünitede bugün sıradaki seansın saati
         const nextAt = upcoming.find((r) => r.resourceId === res.id)?.startTime;
-        // Karoya basınca içerideki kişi seçilir; boşsa kimse yok
+        // Halkaya basınca içerideki kişi seçilir; boşsa kimse yok
         const personId = (busyWith ?? prepFor)?.id;
         return { id: res.id, name: res.name, capacity: res.capacity, personId, staffName, status, startAt: busyWith?.startTime, freeAt: busyWith?.endTime, nextAt };
     }), [activeResources, inService, waiting, todayList, upcoming]);
@@ -455,16 +457,16 @@ export function GuzellikDashboard() {
         const comms = commsForSector(settings.sector);
 
         // Geçmiş günlerden kalan ödenmemiş hesap: Kasa rozeti "1" derken panel
-        // "takip işi yok" diyordu. İkiden fazlası tek satır — çarkı doldurmasın.
+        // "takip işi yok" diyordu. İkiden fazlası tek satır — desteyi doldurmasın.
         const debts: Opportunity[] = oldBills.length > 2
             ? [{
                 id: 'debt-all', kind: 'debt', label: 'Ödenmedi', name: `${oldBills.length} eski hesap`,
-                context: <>önceki günlerden kaldı</>, actionLabel: 'Kasayı aç', actionKind: 'ink',
+                context: <>önceki günlerden kaldı</>, brief: 'önceki günlerden kaldı', actionLabel: 'Kasayı aç', actionKind: 'ink',
                 run: () => navigate('/kasa'),
             }]
             : oldBills.map((r): Opportunity => ({
                 id: `debt-${r.id}`, kind: 'debt', label: 'Ödenmedi', name: mask(r.customerName),
-                context: <>{r.service} · <b>{formatDateEU(r.date)}</b></>, actionLabel: 'Tahsil et', actionKind: 'ink',
+                context: <>{r.service} · <b>{formatDateEU(r.date)}</b></>, brief: formatDateEU(r.date), actionLabel: 'Tahsil et', actionKind: 'ink',
                 run: () => navigate(`/kasa?reservation=${encodeURIComponent(r.id)}`),
             }));
 
@@ -477,7 +479,9 @@ export function GuzellikDashboard() {
                 label: 'Paket bitti',
                 name: mask(customer.name),
                 context: <>{plan.title} · <b>{plan.sessionCount}</b> seans tamamlandı</>,
+                brief: plan.title,
                 actionLabel: 'Teklif gönder',
+                doneLabel: 'WhatsApp açıldı',
                 actionKind: 'wa',
                 disabled: !customer.phone,
                 run: async () => {
@@ -495,7 +499,9 @@ export function GuzellikDashboard() {
                 label: 'Hediye hak etti',
                 name: mask(c.name),
                 context: <><b>{c.loyaltyStamps}</b>/<b>{loyaltyThreshold}</b> damga doldu · ödül hazır</>,
+                brief: `${c.loyaltyStamps}/${loyaltyThreshold} damga doldu`,
                 actionLabel: 'Ödülü kullan',
+                doneLabel: 'Ödül kullanıldı',
                 actionKind: 'ink',
                 run: () => redeemLoyalty(c.id, loyaltyThreshold),
             })),
@@ -506,7 +512,9 @@ export function GuzellikDashboard() {
                 label: 'Yarın onay bekliyor',
                 name: mask(r.customerName),
                 context: <>{r.service} · yarın <b>{r.startTime}</b></>,
+                brief: `yarın ${r.startTime}`,
                 actionLabel: 'Onayla',
+                doneLabel: 'Onaylandı',
                 actionKind: 'ink',
                 run: async () => { await updateReservation(r.id, { status: 'confirmed' }); },
             })),
@@ -517,6 +525,7 @@ export function GuzellikDashboard() {
                 label: 'Seansı planlanmamış',
                 name: mask(customer.name),
                 context: <>{plan.title} · <b>{plan.sessionCount - plan.sessionsDone}</b> seans hakkı · tarih yok</>,
+                brief: `${plan.sessionCount - plan.sessionsDone} seans hakkı`,
                 actionLabel: 'Seans planla',
                 actionKind: 'ink',
                 run: () => setModalCustomer(customer),
@@ -530,7 +539,9 @@ export function GuzellikDashboard() {
                 context: c.lastVisit
                     ? <>son ziyaret <b>{formatDateEU(c.lastVisit)}</b> · <b>{daysSince(c.lastVisit)}</b> gündür yok</>
                     : <>uzun süredir gelmiyor</>,
+                brief: c.lastVisit ? `${daysSince(c.lastVisit)} gündür yok` : 'uzun süredir gelmiyor',
                 actionLabel: 'Mesaj at',
+                doneLabel: 'WhatsApp açıldı',
                 actionKind: 'wa',
                 disabled: !c.phone,
                 run: () => {
@@ -578,7 +589,7 @@ export function GuzellikDashboard() {
         () => todayList.find((r) => r.id === selectedId) ?? null,
         [todayList, selectedId],
     );
-    // Çubuk planın üstünde açılır; aşağıdaki karta ya da yukarıdaki ünite karosuna
+    // Çubuk planın üstünde açılır; aşağıdaki karta ya da yukarıdaki ünite halkasına
     // basınca ekran dışında kalıyordu. Yapışkan (CSS) + görünmüyorsa oraya kay.
     const selbarRef = useRef<HTMLDivElement>(null);
     const selectedShown = selected?.id;
@@ -656,9 +667,9 @@ export function GuzellikDashboard() {
             action: { label: 'Göndermedim', onClick: () => markTold(r.id, false) },
         });
     };
-    // Çarkın en önünde durur (kullanıcı kararı, 2026-12-29): gecikme beklemez,
-    // fırsat bekler. Yazılan müşteri düşer. Dakika rozette, çünkü dar çarkta
-    // bağlam satırı görünmüyor.
+    // Destenin en önünde durur (kullanıcı kararı, 2026-12-29): gecikme beklemez,
+    // fırsat bekler. Yazılan müşteri düşer. Dakika etikette: arkadaki kartta
+    // yalnız ad ve etiket okunuyor.
     const lateItems: Opportunity[] = lateNext.filter((x) => !told.includes(x.r.id)).map((x) => {
         const phone = x.r.customerPhone || customerById.get(x.r.customerId)?.phone;
         return {
@@ -667,7 +678,9 @@ export function GuzellikDashboard() {
             label: x.wait === null ? 'Gecikme' : `${x.wait} dk gecikme`,
             name: mask(x.r.customerName),
             context: <><b>{x.r.startTime}</b> · {x.staffName || 'Uzman'} {x.wait === null && <><b>{x.over}</b> dk </>}geride</>,
+            brief: `${x.r.startTime} · ${x.staffName || 'Uzman'} ${x.wait === null ? `${x.over} dk ` : ''}geride`,
             actionLabel: 'Haber ver',
+            doneLabel: 'WhatsApp açıldı',
             actionKind: 'wa',
             disabled: !phone,
             run: () => { if (phone) tellLate(x, phone); },
@@ -676,7 +689,7 @@ export function GuzellikDashboard() {
 
     // ── Boşalan saat: hatırlatmaya "gelemem" denmiş, yeri hâlâ boş ────────────
     // Randevu iptal olup plandan sessizce düşüyordu. Tek kişilikte bunu gün
-    // planının yanındaki kutu söylüyor; ekipte çarkta, gecikmenin ardında durur.
+    // planının yanındaki kutu söylüyor; ekipte destede, gecikmenin ardında durur.
     // Uzman o gün yoksa ya da ayrıldıysa saat zaten doldurulamaz, çıkmaz.
     const tomorrow = (() => { const t = new Date(now); t.setDate(now.getDate() + 1); return toISODate(t); })();
     const freedItems: Opportunity[] = (solo ? [] : freedSoon(reservations, today, tomorrow, now)).flatMap((r): Opportunity[] => {
@@ -692,6 +705,7 @@ export function GuzellikDashboard() {
             label: `${r.date === today ? '' : 'Yarın '}${r.startTime} boşaldı`,
             name: mask(r.customerName),
             context: <>gelemiyor · {member ? `${member.name} · ` : ''}<b>{until - from}</b> dk</>,
+            brief: `gelemiyor${member ? ` · ${member.name}` : ''}`,
             actionLabel: 'Doldur',
             actionKind: 'ink',
             run: () => {
@@ -812,10 +826,10 @@ export function GuzellikDashboard() {
                         adımlı kart aynı anda başka sayı söylüyordu (2026-10-19). */}
 
                     {/* A · Karşılama — tasarım: Claude Design "Luera Fırsat Modülü v2".
-                        Tarih kutusu, metin bloğu, fırsat çarkı yuvası ve aksiyonlar
-                        tek satırda; çark yuvası boşsa kart sade hâline döner.
+                        Tarih kutusu, metin bloğu, fırsat destesi ve aksiyonlar
+                        tek satırda (deste: C3 Cüzdan, 2026-12-30).
                         Panel rötuşunun iki katlı hâli beğenilmedi (2026-10-20):
-                        eski yapı korunur, yalnız ölçüler cilalandı (opportunityWheel.css). */}
+                        eski yapı korunur, yalnız ölçüler cilalandı (opportunityDeck.css). */}
                     <section className="opp-wc" aria-label="Karşılama">
                         {/* Gün halkası — rakamın çevresinde mesainin ne kadarının
                             geçtiği. Kullanıcı dört yön arasından seçti (2026-10-20). */}
@@ -850,7 +864,7 @@ export function GuzellikDashboard() {
                                             : <>Bugün <b className="text-[var(--dc-red)]">kimse gelmedi</b>.</>}
                             </h1>
                             {/* Günün kırılımı bir satır, fırsat sayısı kendi satırı: fırsat
-                                yanındaki çarkı anlatır, günü değil. Aynı satırdayken uzun
+                                yanındaki desteyi anlatır, günü değil. Aynı satırdayken uzun
                                 günlerde "5 fırsat / bekliyor" diye bölünüyor, "·" satır
                                 başında ya da sonunda asılı kalıyordu (2026-10-20). */}
                             {todayList.length > 0 && (
@@ -869,7 +883,7 @@ export function GuzellikDashboard() {
                             </span>}
                         </div>
                         <div className="opp-slot">
-                            <OpportunityWheel
+                            <OpportunityDeck
                                 items={[...lateItems, ...freedItems, ...opportunities]}
                                 busy={busyId}
                                 onAct={async (op) => {
@@ -890,12 +904,9 @@ export function GuzellikDashboard() {
                         const nextUp = nextThree[0];
                         const nowMin = now.getHours() * 60 + now.getMinutes();
                         const etaText = nextUp ? etaLabel(nextUp.startTime, now) : '';
-                        const pkg = nextUp ? pkgByCustomer.get(nextUp.customerId) : undefined;
                         const freeCabins = cabins.filter((c) => c.status === 'free');
                         // Aynı saatte birden çok uzmanın müşterisi olabilir — hepsi tek kartta
                         const nextGroup = nextUp ? upcoming.filter((r) => r.startTime === nextUp.startTime) : [];
-                        const multi = nextGroup.length > 1;
-                        const shown = nextGroup.slice(0, 3);
 
                         // Büyük panel YALNIZ en önemli şey olduğunda açılır:
                         //   salon boş + randevu var → tam panel (Sıradaki kutusu yıldız)
@@ -924,17 +935,10 @@ export function GuzellikDashboard() {
                             );
                         }
 
-                        // Ünite şeridi tek parça: geniş panelde ≤ 8 tek sıra, fazlası eşit
-                        // sıralar (10 → 5 + 5); panel darsa ≤ 4 (7 → 4 + 3). Yetim hücre
-                        // kalmaz. Hangisinin geçerli olduğuna CSS kapsayıcı sorgusu karar verir.
-                        const n = cabins.length;
-                        const cols = n ? Math.ceil(n / Math.ceil(n / 8)) : 1;
-                        const colsNarrow = n ? Math.ceil(n / Math.ceil(n / 4)) : 1;
-
                         // Tek kişi + tek ünite: ünite karoları olmayınca büyük panelin içi boş
                         // kalıyordu (kullanıcı, 2026-12-29). Aynı parçalar tek alçak sırada.
                         // Sıradaki kartı telefondaki gibi SEÇİCİ: sonraki randevular arkasında.
-                        if (solo && n === 1) {
+                        if (solo && cabins.length === 1) {
                             return (
                                 <section className="gz-salon low" aria-label="Salon durumu">
                                     <div className="gz-card gz-salon-main">
@@ -995,182 +999,70 @@ export function GuzellikDashboard() {
                             );
                         }
 
+                        // Halkalar (kullanıcı üç taslak arasından seçti, 2026-12-30): dolu ünitede
+                        // kalan süre halkada azalır, boş ünite "+" ile yeni seans açar.
+                        const note = salonNote(cabins, nowMin);
+                        // Tek bekleyeni öngörü satırı zaten adıyla söylüyorsa ikinci kez yazılmaz
+                        const people = waiting.map((r) => ({
+                            id: r.id, name: mask(r.customerName), mins: r.customerArrivedAt ? minsSince(r.customerArrivedAt, now) : 0,
+                        }));
+                        const inHint = people.length === 1 && people[0].mins >= 10;
+                        const byId = (id: string) => nextGroup.find((r) => r.id === id);
                         return (
-                            <section className="gz-salon" aria-label="Salon durumu">
+                            <section className="gz-salon rings" aria-label="Salon durumu">
                                 <div className="gz-card gz-salon-main">
-                                    <div className="gz-salon-head">
-                                        <span className={cn('gz-dot gz-live', inSalon.length > 0 ? 'orange' : 'green')} />
-                                        <span className="eyebrow">Şu an salonda</span>
+                                    <div className="sr-head">
+                                        <div className="sr-ttl">
+                                            <h2>
+                                                {inSalon.length === 0 ? 'Salon şu an sakin' : `${inSalon.length} müşteri salonda`}
+                                                <i className={cn('sr-dot', inSalon.length > 0 && 'on')} />
+                                            </h2>
+                                            {(note.over || note.rest) && (
+                                                <p className="sr-note">{note.over && <b>{note.over}</b>}{note.over && ' · '}{note.rest}</p>
+                                            )}
+                                        </div>
+                                        {!inHint && <Bekleyenler people={people} onPick={setSelectedId} />}
+                                        <button type="button" className={cn('sr-walk', walkInOpen && 'is-on')} onClick={() => setWalkInOpen((v) => !v)}>
+                                            <Zap />Randevusuz müşteri
+                                        </button>
                                     </div>
-                                    {inSalon.length === 0
-                                        ? <h2>Salon şu an sakin.<br /><span className="soft">{nextUp ? 'Sıradaki müşteriye hazırız.' : 'Günün geri kalanı boş.'}</span></h2>
-                                        : <h2>{inSalon.length} müşteri salonda</h2>}
-                                    {/* Öngörü satırı — YALNIZ bağlamsal AI ipucu varken çıkar.
-                                        Dolgu cümle kurmuyoruz; başlığın söylediğini tekrar etmez.
-                                        Yeri ve metni rötuşta değişmedi (kullanıcı kararı). */}
+                                    {/* Öngörü satırı — YALNIZ bağlamsal bir şey varken çıkar; metni
+                                        değişmedi (kullanıcı kararı). Dolgu cümle kurmuyoruz. */}
                                     {aiHint && (
                                         <p className="gz-hint"><Sparkles /><span>{aiHint}</span></p>
                                     )}
-
-                                    <div className="gz-units-head">
-                                        <span className="eyebrow">Üniteler</span>
-                                        {/* Ünite tanımlı değilken "Hepsi dolu" yazıyordu — hemen altında
-                                            "Henüz ünite eklenmemiş" ile birlikte. Yokluk doluluk değildir. */}
-                                        {n > 0 && (
-                                            <span className={cn('eyebrow', freeCabins.length > 0 ? 'free' : 'full')}>
-                                                {freeCabins.length > 0 ? `Boş · ${freeCabins.length}` : 'Hepsi dolu'}
-                                            </span>
-                                        )}
-                                    </div>
-                                    {n === 0 ? (
+                                    {cabins.length === 0 ? (
                                         <p className="gz-units-empty">Henüz ünite eklenmemiş — Ayarlar'dan ekleyin.</p>
                                     ) : (
-                                        // Dolum karoları (kullanıcı dört taslak arasından C'yi seçti,
-                                        // 2026-10-21): dolu karonun zemini işlem ilerledikçe soldan
-                                        // sağa dolar; saat ne zaman boşalacağını, yanındaki süre ne
-                                        // kadar kaldığını söyler. Müşteri adı yok — aynı kişi aşağıda
-                                        // Bugünün planı'nda görünüyor (kural 09).
-                                        <div className="gz-units" style={{ '--cols': cols, '--cols-narrow': colsNarrow } as React.CSSProperties}>
-                                            {cabins.map((c) => {
-                                                const s = c.startAt ? Math.round(timeToH(c.startAt) * 60) : nowMin;
-                                                const e = c.freeAt ? Math.round(timeToH(c.freeAt) * 60) : nowMin;
-                                                const pct = e > s ? Math.min(1, Math.max(0, (nowMin - s) / (e - s))) : 1;
-                                                // İki saate kadar dakika ("80 dk") — dar karoda "1 sa 20 dk"
-                                                // sığmıyordu. "kaldı" dar karoda düşer (beautyOps.css).
-                                                const left = e - nowMin;
-                                                const leftText = left <= 0 ? 'doldu'
-                                                    : left < 120 ? `${left} dk`
-                                                        : left % 60 ? `${Math.floor(left / 60)} sa ${left % 60} dk` : `${left / 60} sa`;
-                                                return (
-                                                    <button key={c.id} type="button" className={cn('gz-unit', c.status)}
-                                                        onClick={() => {
-                                                            // Dolu karo içerideki müşteriyi, boş karo o üniteyle yeni seansı açar
-                                                            if (c.personId) { setSelectedId(c.personId); return; }
-                                                            setModalPreset({ date: today, resourceId: c.id });
-                                                            setModalCustomer(null);
-                                                        }}
-                                                        title={c.status === 'busy' ? `~${c.freeAt} boşalıyor — müşteriyi göster` : c.status === 'prep' ? 'Hazırlanıyor — müşteriyi göster' : `Boş — ${resWord} ekle`}>
-                                                        {c.status === 'busy' && <span className="fill" style={{ '--p': pct } as React.CSSProperties} />}
-                                                        <span className="row"><b>{c.name}</b><i className={cn('gz-udot', c.status)} /></span>
-                                                        {/* Boş ünitede alt satır yalnız bugün sırası varsa. Yedi
-                                                            karoda yeşil "Boş" yazmak gürültüydü (2026-10-20);
-                                                            nokta ve "Boş · N" zaten söylüyor. */}
-                                                        {c.status === 'busy' ? (
-                                                            <span className="row"><span className="t">~{c.freeAt}</span><small className={cn(left <= 0 && 'over')}>{left <= 0 && <span className="kw">süre </span>}{leftText}{left > 0 && <span className="kw"> kaldı</span>}</small></span>
-                                                        ) : c.status === 'prep' ? (
-                                                            <span className="row"><span className="st">Hazırlanıyor</span></span>
-                                                        ) : c.nextAt && (
-                                                            <span className="row"><small>Sıradaki <b>{c.nextAt}</b></small></span>
-                                                        )}
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
+                                        <UniteHalkalari
+                                            cabins={cabins}
+                                            nowMin={nowMin}
+                                            resWord={resWord}
+                                            onPerson={setSelectedId}
+                                            onFree={(resourceId) => { setModalPreset({ date: today, resourceId }); setModalCustomer(null); }}
+                                        />
                                     )}
-
-                                    {/* Bekleme odası — 10 dk'yı geçen bekleme kırmızı. Bu bölgenin
-                                        turuncusu Sıradaki'deki düğme; buradaki eylem çerçeveli. */}
-                                    <div className="gz-wait">
-                                        {/* Tek kişilikte kimse beklemiyorken yalnız düğme kalır; sıradaki
-                                            müşteri zaten yandaki koyu kartta. */}
-                                        {(!solo || waiting.length > 0) && <span className={cn('gz-wait-ic', waiting.length > 0 && 'on')}><User /></span>}
-                                        {(!solo || waiting.length > 0) && <div className="gz-wait-txt">
-                                            <b>{waiting.length > 0 ? `Bekleme odasında ${waiting.length} kişi` : 'Bekleme odası boş'}</b>
-                                            <span>
-                                                {waiting.length > 0
-                                                    ? waiting.map((r, i) => {
-                                                        const m = r.customerArrivedAt ? minsSince(r.customerArrivedAt, now) : 0;
-                                                        return <Fragment key={r.id}>{i > 0 && ' · '}{mask(r.customerName)} <b className={cn(m >= 10 && 'late')}>{m} dk</b></Fragment>;
-                                                    })
-                                                    : nextUp
-                                                        ? <>Sıradaki {resWord} <b>{nextUp.startTime}</b> · {multi ? `${nextGroup.length} müşteri` : mask(nextUp.customerName)}</>
-                                                        : <>Bugün başka {resWord} yok</>}
-                                            </span>
-                                        </div>}
-                                        <button type="button" className={cn('gz-btn line', walkInOpen && 'is-on')} onClick={() => setWalkInOpen((v) => !v)}>
-                                            <Zap className="or" />Randevusuz müşteri
-                                        </button>
-                                    </div>
                                 </div>
-
-                                {/* Sıradaki — koyu kutu, gölgesiz. Üç blok kart boyunca dağılır,
-                                    düğme dipte: kart uzasa da altta boşluk kalmaz. */}
-                                <aside className={cn('gz-next', !nextUp && 'empty')} aria-label="Sıradaki">
-                                    {nextUp ? (
-                                        <>
-                                            <div className="gz-next-top">
-                                                <div className="gz-next-head">
-                                                    <span className="eyebrow">{multi ? `Sıradaki · ${nextGroup.length} müşteri` : 'Sıradaki'}</span>
-                                                    <span className="gz-dot orange" />
-                                                </div>
-                                                <span className="gz-next-clock">{nextUp.startTime}</span>
-                                                <span className="gz-next-eta">{etaText}</span>
-                                            </div>
-
-                                            {multi ? (
-                                                // Aynı saatte birden çok müşteri: her satırın kendi "Geldi"
-                                                // düğmesi. Turuncu dolu yok — üçü alt alta bağırırdı.
-                                                <div className="gz-next-list">
-                                                    {shown.map((r) => (
-                                                        <div className="gz-next-row" key={r.id}>
-                                                            <span className="av">{initialsOf(r.customerName)}</span>
-                                                            <span className="tx">
-                                                                <span className="gz-nm">
-                                                                    <strong onClick={() => openCustomer(r.customerId)}>{mask(r.customerName)}</strong>
-                                                                    {okMark(r)}
-                                                                    {replyOf(r) && <em className={cn('gz-reply', replyOf(r) === 'yes' && 'yes')}>{replyOf(r) === 'yes' ? 'Gelirim dedi' : 'cevap yok'}</em>}
-                                                                </span>
-                                                                <small>{[r.service, r.staffName].filter(Boolean).join(' · ')}</small>
-                                                            </span>
-                                                            <button type="button" className="gz-btn sm" title="Geldi olarak işaretle"
-                                                                disabled={busyId === r.id} onClick={() => void advance(r, 'arrived')}>
-                                                                <Check />Geldi
-                                                            </button>
-                                                        </div>
-                                                    ))}
-                                                    {nextGroup.length > shown.length && (
-                                                        <span className="gz-next-more">+{nextGroup.length - shown.length} müşteri daha</span>
-                                                    )}
-                                                </div>
-                                            ) : (
-                                                <>
-                                                    <div className="gz-next-who">
-                                                        <strong onClick={() => openCustomer(nextUp.customerId)}>{mask(nextUp.customerName)}</strong>
-                                                        <span>{[nextUp.service, nextUp.staffName].filter(Boolean).join(' · ')}</span>
-                                                        {replyOf(nextUp) && (
-                                                            <span className={cn('gz-reply', replyOf(nextUp) === 'yes' && 'yes')}>
-                                                                {okMark(nextUp)}{replyOf(nextUp) === 'yes' ? 'Gelirim dedi' : 'Hatırlatmaya cevap yok'}
-                                                            </span>
-                                                        )}
-                                                        {pkg && (
-                                                            <div className="gz-next-pkg">
-                                                                <Layers />
-                                                                <div>
-                                                                    <b>{pkg.title}</b>
-                                                                    <i><i style={{ width: `${Math.round((pkg.sessionsDone / pkg.sessionCount) * 100)}%` }} /></i>
-                                                                </div>
-                                                                <span>{pkg.sessionsDone}/{pkg.sessionCount}</span>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <button type="button" className="gz-btn orange" disabled={busyId === nextUp.id}
-                                                        onClick={() => void advance(nextUp, 'arrived')}>
-                                                        <Check />Geldi olarak işaretle
-                                                    </button>
-                                                </>
-                                            )}
-                                        </>
-                                    ) : (
-                                        <>
-                                            {/* Salon durumu solda anlatılıyor — burada tekrar etmiyoruz */}
-                                            <span className="eyebrow">Sıradaki</span>
-                                            <h3>Bugün başka {resWord} yok.</h3>
-                                            <button type="button" className="gz-btn orange" onClick={() => setModalCustomer(null)}>
-                                                <Zap />Randevusuz müşteri al
-                                            </button>
-                                        </>
-                                    )}
-                                </aside>
+                                <SiradakiKart
+                                    time={nextUp?.startTime}
+                                    eta={etaText}
+                                    soon={Boolean(nextUp) && arriveSoon(nextUp.startTime, nowMin)}
+                                    group={nextGroup.map((r) => {
+                                        const pk = pkgByCustomer.get(r.customerId);
+                                        return {
+                                            id: r.id,
+                                            name: mask(r.customerName),
+                                            detail: [r.service, r.staffName].filter(Boolean).join(' · '),
+                                            reply: replyOf(r),
+                                            pkg: pk && { title: pk.title, done: pk.sessionsDone, total: pk.sessionCount },
+                                        };
+                                    })}
+                                    resWord={resWord}
+                                    busyId={busyId}
+                                    onArrived={(id) => { const r = byId(id); if (r) void advance(r, 'arrived'); }}
+                                    onOpen={(id) => openCustomer(byId(id)?.customerId)}
+                                    onWalkIn={() => setWalkInOpen(true)}
+                                />
                             </section>
                         );
                     })()}

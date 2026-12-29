@@ -1,0 +1,461 @@
+/* ── Fırsat destesi (C3 Cüzdan) ───────────────────────────────────────────────
+   Kaynak: Claude Design · "TimeFlow panel · seçici tasarımı" (2026-12-30).
+   Önde koyu kart (seçili iş), arkasında üstten görünen iki krem kart (sonraki
+   işler). Hepsi aynı boyda; yerlerini data-at verir, geçişi CSS yapar.
+   Renk kuralı: krem + koyu + turuncu. Turuncu yalnız bekletilmeyecek işte. */
+.gz-ops {
+    --od-front: #12100E;
+    --od-one: #EDE4D7;
+    --od-two: #F5EFE6;
+    --od-strip: rgba(14, 14, 14, .74);
+    --od-line: rgba(14, 14, 14, .07);
+    --od-rim: rgba(255, 255, 255, .10);
+    --od-warm: rgba(255, 236, 214, .16);
+}
+
+/* GuzellikDashboard'da dash-theme, gz-ops ve dark AYNI elemanda duruyor —
+   ".dash-theme.dark .gz-ops" gibi torun seçici hiç eşleşmez. İkisi de yazılı:
+   biri bugünkü yapı, diğeri kök ayrılırsa. */
+.gz-ops.dark,
+.dash-theme.dark .gz-ops {
+    --od-front: #3D3326;
+    --od-one: #30281D;
+    --od-two: #2A2319;
+    --od-strip: rgba(243, 237, 227, .76);
+    --od-line: rgba(243, 237, 227, .10);
+    --od-rim: rgba(255, 255, 255, .13);
+    --od-warm: rgba(255, 236, 214, .12);
+}
+
+.gz-ops .opp-deck {
+    width: 100%;
+    container-type: inline-size;
+    outline: none;
+    border-radius: 22px;
+}
+.gz-ops .opp-deck:focus-visible { outline: 2px solid var(--dc-orange); outline-offset: 4px; }
+
+/* --h ön kartın boyu, --y ön kartın üstten payı. Az iş kalınca deste ortalanır. */
+.gz-ops .opp-stack {
+    --h: 74px;
+    --y: 52px;
+    position: relative;
+    height: calc(var(--h) + 52px);
+}
+.gz-ops .opp-stack[data-n="2"] { --y: 39px; }
+.gz-ops .opp-stack[data-n="1"] { --y: 26px; }
+
+.gz-ops .opp-card {
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--h);
+    border-radius: 22px;
+    overflow: hidden;
+    transform-origin: 50% 0;
+    background-color: var(--od-two);
+    box-shadow:
+        inset 0 0 0 1px var(--od-line),
+        0 0 7px -4px rgba(14, 14, 14, .3),
+        0 16px 26px -20px rgba(14, 14, 14, .5);
+    transition: transform .5s cubic-bezier(.22, 1.12, .36, 1), opacity .16s ease-out, background-color .3s ease-out;
+}
+.gz-ops .opp-card[data-at="0"] { z-index: 10; transform: translateY(var(--y)); background-color: var(--od-front); }
+.gz-ops .opp-card[data-at="1"] { z-index: 9; transform: translateY(calc(var(--y) - 26px)) scale(.975); background-color: var(--od-one); }
+.gz-ops .opp-card[data-at="2"] { z-index: 8; transform: translateY(calc(var(--y) - 52px)) scale(.95); }
+.gz-ops .opp-card[data-at="back"] { z-index: 7; transform: translateY(calc(var(--y) - 46px)) scale(.92); opacity: 0; pointer-events: none; }
+.gz-ops .opp-card[data-at="out"] { z-index: 12; transform: translate(16px, var(--y)) scale(.98); opacity: 0; pointer-events: none; background-color: var(--od-front); }
+
+/* Ön kartın ışığı: üstte sıcak bir yansıma, altta turuncu bir sızıntı */
+.gz-ops .opp-card::before,
+.gz-ops .opp-card::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .22s ease-out;
+}
+.gz-ops .opp-card::before {
+    background:
+        radial-gradient(420px 150px at 12% -30%, var(--od-warm), transparent 70%),
+        radial-gradient(300px 120px at 100% 130%, rgba(255, 90, 31, .16), transparent 70%);
+    box-shadow: inset 0 1px 0 var(--od-rim), inset 0 0 0 .5px rgba(255, 255, 255, .08);
+}
+.gz-ops .opp-card::after { background: radial-gradient(190px circle at var(--lx, 50%) var(--ly, 0), rgba(255, 244, 228, .13), transparent 72%); }
+.gz-ops .opp-card[data-at="0"]::before,
+.gz-ops .opp-card[data-at="out"]::before { opacity: 1; }
+@media (hover: hover) {
+    .gz-ops .opp-card[data-at="0"]:hover::after { opacity: 1; }
+}
+
+/* Seçili iş */
+.gz-ops .opp-front {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 14px 0 22px;
+    color: #F3EDE3;
+    animation: opp-in .24s ease-out .12s backwards;
+}
+@keyframes opp-in { from { opacity: 0; } }
+
+.gz-ops .opp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.gz-ops .opp-nm {
+    font-size: 21px;
+    line-height: 26px;
+    font-weight: 700;
+    letter-spacing: -.028em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.gz-ops .opp-why {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13.5px;
+    line-height: 18px;
+    font-weight: 500;
+    color: rgba(243, 237, 227, .7);
+}
+.gz-ops .opp-why > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gz-ops .opp-why > i { flex: none; width: 6px; height: 6px; border-radius: 50%; background: rgba(243, 237, 227, .86); }
+.gz-ops .opp-why b { font-weight: 600; color: rgba(243, 237, 227, .86); }
+.gz-ops .opp-why .long b { color: inherit; }
+.gz-ops .opp-why .long { display: none; }
+.gz-ops .opp-card.urgent .opp-why > i { background: #FF9068; box-shadow: 0 0 0 4px rgba(255, 90, 31, .22); }
+.gz-ops .opp-card.urgent .opp-why > span > b { color: #FF9068; }
+
+.gz-ops .opp-nav { flex: none; display: flex; align-items: center; gap: 2px; }
+.gz-ops .opp-count { min-width: 28px; text-align: center; font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.gz-ops .opp-nav button {
+    width: 30px;
+    height: 36px;
+    border-radius: 13px;
+    display: grid;
+    place-items: center;
+    color: rgba(243, 237, 227, .82);
+    transition: background .16s, color .16s;
+}
+.gz-ops .opp-nav button svg { width: 16px; height: 16px; stroke-width: 2.6; }
+.gz-ops .opp-nav button:hover { background: rgba(243, 237, 227, .12); color: #F3EDE3; }
+
+/* Tek düğme, hep aynı yerde ve aynı boyda: iş değişince zıplamaz */
+.gz-ops .opp-act {
+    flex: none;
+    width: 152px;
+    height: 46px;
+    border-radius: 23px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    white-space: nowrap;
+    color: #12100E;
+    background: linear-gradient(180deg, #FFFDFA, #EADFCF);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5);
+    transition: transform .16s cubic-bezier(.3, 1.4, .5, 1), filter .16s ease-out, opacity .16s;
+}
+.gz-ops .opp-act svg { width: 16px; height: 16px; flex: none; }
+.gz-ops .opp-act:hover { filter: brightness(1.05); }
+.gz-ops .opp-act:active { transform: scale(.965); }
+.gz-ops .opp-act:disabled { opacity: .45; cursor: not-allowed; transform: none; filter: none; }
+.gz-ops .opp-act.done { opacity: 1; color: #F3EDE3; background: rgba(243, 237, 227, .14); cursor: default; }
+.gz-ops .opp-act.done svg { stroke-width: 2.6; }
+
+.gz-ops .opp-front button:focus-visible,
+.gz-ops .opp-next:focus-visible { outline: 2px solid var(--dc-orange); outline-offset: -3px; }
+
+/* Sonraki işler: kartın yalnız üst şeridi görünür */
+.gz-ops .opp-next {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 27px;
+    padding: 0 22px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border-radius: 22px 22px 0 0;
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    white-space: nowrap;
+    color: var(--od-strip);
+    animation: opp-in .22s ease-out .16s backwards;
+}
+.gz-ops .opp-next b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; color: var(--dc-ink); }
+.gz-ops .opp-next span { flex: none; }
+.gz-ops .opp-next:hover b { text-decoration: underline; text-underline-offset: 3px; }
+
+/* Boş durum — modül yerini korur, sessizleşir */
+.gz-ops .opp-mod.is-empty {
+    width: 100%;
+    min-height: 104px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 22px;
+    border-radius: 22px;
+    background: var(--dc-surface);
+    border: 1px solid var(--dc-border);
+}
+.gz-ops .opp-mod.is-empty strong { font-size: 14.5px; font-weight: 800; letter-spacing: -.02em; }
+.gz-ops .opp-mod.is-empty span { font-size: 13px; font-weight: 500; color: var(--dc-muted); }
+
+/* Deste kendi genişliğine bakar, pencereye değil: 1366'da yan yana ~480 px,
+   1200'de alt satırda ~850 px. */
+@container (min-width: 760px) {
+    .gz-ops .opp-why .long { display: inline; }
+    .gz-ops .opp-why .short { display: none; }
+}
+@container (max-width: 540px) {
+    .gz-ops .opp-front { padding: 0 14px 0 18px; gap: 10px; }
+    .gz-ops .opp-act { width: 138px; font-size: 13px; gap: 6px; }
+    .gz-ops .opp-nav .opp-count { display: none; }
+}
+/* Telefon tarayıcısı: ad ve geri düğmesi üstte, neden satırı tam genişlik,
+   asıl düğme altta. Neden satırı adın yanında kalınca kesiliyordu. */
+@container (max-width: 430px) {
+    .gz-ops .opp-stack { --h: 138px; }
+    .gz-ops .opp-front {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-content: center;
+        gap: 0 10px;
+        padding: 0 14px;
+    }
+    .gz-ops .opp-txt { display: contents; }
+    .gz-ops .opp-nm { grid-area: 1 / 1; padding-left: 4px; }
+    .gz-ops .opp-nav { grid-area: 1 / 2; }
+    .gz-ops .opp-nav .opp-count { display: inline; }
+    .gz-ops .opp-why { grid-area: 2 / 1 / 3 / 3; padding-left: 4px; }
+    .gz-ops .opp-act { grid-area: 3 / 1 / 4 / 3; width: 100%; margin-top: 12px; font-size: 14px; }
+    .gz-ops .opp-next { padding: 0 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gz-ops .opp-card, .gz-ops .opp-card::before, .gz-ops .opp-card::after, .gz-ops .opp-act { transition-duration: .001ms; }
+    .gz-ops .opp-front, .gz-ops .opp-next { animation: none; }
+    .gz-ops .opp-card::after { display: none; }
+}
+
+/* ── Karşılama kartı — destenin oturduğu yuva ───────────────────────────────── */
+.gz-ops .opp-wc {
+    background: var(--dc-card);
+    border: 1px solid var(--dc-border);
+    /* Kabuk öteki kartlarla aynı dil: köşe 18, tek hafif gölge (Panel rötuşu) */
+    border-radius: 18px;
+    box-shadow: var(--gz-sh);
+    /* .dash-theme yalnız değişken tanımlar, color vermez; prototipteki
+       body{color:var(--dc-ink)} karşılığı burada kurulur. Yoksa koyu temada
+       müşteri adları tarayıcı varsayılanı (siyah) ile görünmez oluyor. */
+    color: var(--dc-ink);
+    /* İnce kart (2026-10-21): kullanıcı "üstten ve alttan kalın" dedi. Boyu
+       tarih kutusu ile başlık bloğu belirliyordu (165 px); iç boşluk, halka
+       ve satır aralıkları kısıldı. Yatay ölçüler aynı. */
+    padding: 14px 18px;
+    display: flex;
+    align-items: stretch;
+    gap: 20px;
+}
+
+/* ── Tarih kutusu · Gün halkası (2026-10-20) ───────────────────────────────────
+   Kullanıcı dört yön arasından seçti (A). Rakamın çevresindeki turuncu halka
+   bugünün mesaisinin ne kadarının geçtiğini gösterir; gün boyu dolar, kapanışta
+   tamdır, kapalı günde yalnız iz halkası kalır. Açık temada koyu kutu; koyu
+   temada TERSİ — krem kutu, koyu yazı (eskiden koyu kart üstünde kayboluyordu).
+   Mono rakamlar korunur. */
+.gz-ops .opp-datebox {
+    --box-from: #2B2622;
+    --box-to: #0E0E0E;
+    --box-fg: #F3EDE3;
+    --box-muted: rgba(243, 237, 227, .62);
+    --ring-track: rgba(243, 237, 227, .12);
+    position: relative;
+    width: 96px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 8px 6px;
+    border-radius: 16px;
+    background: radial-gradient(120% 90% at 30% 0%, var(--box-from) 0%, var(--box-to) 70%);
+    color: var(--box-fg);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .07),
+        0 1px 2px rgba(14, 14, 14, .10),
+        0 10px 22px -12px rgba(14, 14, 14, .6);
+}
+
+.gz-ops.dark .opp-datebox,
+.dash-theme.dark .gz-ops .opp-datebox {
+    --box-from: #FFFFFF;
+    --box-to: #EFE7DA;
+    --box-fg: #0E0E0E;
+    --box-muted: rgba(14, 14, 14, .58);
+    --ring-track: rgba(14, 14, 14, .10);
+    box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .9),
+        0 1px 2px rgba(0, 0, 0, .35),
+        0 12px 24px -12px rgba(0, 0, 0, .8);
+}
+
+.gz-ops .opp-datebox .dw {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: .16em;
+    line-height: 1;
+    color: var(--box-muted);
+}
+
+.gz-ops .opp-datebox .dm {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--box-muted);
+}
+
+/* Halka + ortasında gün. Sınıf adı "ring" OLMAZ: Tailwind'in ring yardımcısı
+   mavi bir kutu gölgesi çiziyordu. */
+.gz-ops .opp-datebox .day-ring {
+    position: relative;
+    width: 58px;
+    height: 58px;
+    display: grid;
+    place-items: center;
+}
+.gz-ops .opp-datebox .day-ring svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+    overflow: visible;
+}
+.gz-ops .opp-datebox .day-ring .trk {
+    fill: none;
+    stroke: var(--ring-track);
+    stroke-width: 3;
+}
+.gz-ops .opp-datebox .day-ring .arc {
+    fill: none;
+    stroke: var(--dc-orange);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-dasharray: 100;
+    stroke-dashoffset: var(--off, 100);
+    filter: drop-shadow(0 0 3px rgba(255, 90, 31, .55));
+    /* Açılışta halka dolarak gelir; gün içinde yavaşça ilerler */
+    animation: day-ring-in 1.1s cubic-bezier(.2, .8, .2, 1) both;
+    transition: stroke-dashoffset .6s ease-out;
+}
+.gz-ops .opp-datebox .day-ring .arc.zero { opacity: 0; }
+.gz-ops .opp-datebox .dd {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 25px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -.03em;
+}
+
+@keyframes day-ring-in {
+    from { stroke-dashoffset: 100; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .gz-ops .opp-datebox .day-ring .arc { animation: none; transition: none; }
+}
+
+.gz-ops .opp-wc-main {
+    flex: none;
+    width: 260px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+}
+
+.gz-ops .opp-wc-main .kicker { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; line-height: 1.2; color: var(--dc-muted); }
+.gz-ops .opp-wc-main h1 { font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.04; }
+.gz-ops .opp-wc-main .sub { font-size: 13.5px; line-height: 1.3; color: var(--dc-muted); font-weight: 500; }
+/* Kırılım ve fırsat satırı arasında boşluk yok — ikisi tek blok gibi okunur */
+.gz-ops .opp-wc-main .sub + .sub { margin-top: -5px; }
+/* "1 / gelmedi" diye ortadan bölünmesin */
+.gz-ops .opp-wc-main .sub .nb { white-space: nowrap; }
+.gz-ops .opp-wc-main .sub b { color: var(--dc-ink); font-weight: 700; }
+
+.gz-ops .opp-slot {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+}
+
+.gz-ops .opp-wc-acts {
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 9px;
+    margin-left: auto;
+}
+
+.gz-ops .opp-wc-acts button {
+    height: 44px;
+    padding: 0 20px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    transition: background .14s ease-out, opacity .14s ease-out;
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+}
+
+.gz-ops .opp-wc-acts .b-out { border: 1px solid var(--dc-border2); color: var(--dc-ink); background: none; }
+.gz-ops .opp-wc-acts .b-out:hover { background: var(--dc-surface2); }
+.gz-ops .opp-wc-acts .b-fill { background: var(--dc-inkbox); color: var(--dc-inkbox-fg); }
+/* Koyu temada mürekkep kutusu kartın zeminiyle aynı tonda kalıyor, düğme düz
+   yazı gibi duruyordu: ana düğme orada krem zemin, siyah yazı olur. */
+.gz-ops.dark .opp-wc-acts .b-fill,
+.dash-theme.dark .gz-ops .opp-wc-acts .b-fill { background: var(--dc-inkbox-fg); color: #0E0E0E; }
+.gz-ops .opp-wc-acts .b-fill:hover { opacity: .87; }
+
+/* Dar ekranda deste kendi satırına iner. Sınır 1279 → 1366 (cila, 2026-10-20):
+   1300 civarında yuva ~400 px'e sıkışıyordu. Düğmeler üst satırda, sağda kalır. */
+@media (max-width: 1365px) {
+    .gz-ops .opp-wc { flex-wrap: wrap; }
+    .gz-ops .opp-wc-main { width: auto; flex: 1 1 240px; }
+    .gz-ops .opp-wc-acts { order: 2; }
+    .gz-ops .opp-slot { order: 3; flex: 1 1 100%; }
+}
+
+@media (max-width: 767px) {
+    .gz-ops .opp-datebox { width: 80px; }
+    .gz-ops .opp-datebox .day-ring { width: 56px; height: 56px; }
+    .gz-ops .opp-datebox .dd { font-size: 23px; }
+    .gz-ops .opp-wc-main h1 { font-size: 21px; }
+    /* Yan yana: alt alta dururken flex:1 yüksekliği 44'ten ~22'ye basıyordu */
+    .gz-ops .opp-wc-acts { flex: 1 1 100%; flex-direction: row; }
+    .gz-ops .opp-wc-acts button { flex: 1 1 0; min-width: 0; padding: 0 12px; }
+}

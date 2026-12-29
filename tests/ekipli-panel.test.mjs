@@ -87,9 +87,11 @@ test('Gizlilik ipucu satırını ve kart ipucunu da maskeler', () => {
     assert.doesNotMatch(src, /\$\{r\.customerName\} · \$\{st\.text\}/);
 });
 
-test('ünite karosu: dolu → içerideki müşteri, boş → o üniteyle yeni seans', () => {
-    assert.match(src, /if \(c\.personId\) \{ setSelectedId\(c\.personId\); return; \}/);
-    assert.match(src, /setModalPreset\(\{ date: today, resourceId: c\.id \}\)/);
+test('ünite halkası: dolu → içerideki müşteri, boş → o üniteyle yeni seans', () => {
+    const kart = readFileSync(new URL('../src/components/dashboard/SalonKartlari.tsx', import.meta.url), 'utf8');
+    assert.match(kart, /c\.personId \? onPerson\(c\.personId\) : onFree\(c\.id\)/);
+    assert.match(src, /onPerson=\{setSelectedId\}/);
+    assert.match(src, /onFree=\{\(resourceId\) => \{ setModalPreset\(\{ date: today, resourceId \}\)/);
 });
 
 test('seçim çubuğu yapışkan ve görünmüyorsa oraya kayılır', () => {
