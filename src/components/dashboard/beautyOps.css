@@ -293,6 +293,15 @@
 .gz-ops .gz-next-row .tx small { font-size: 13px; font-weight: 500; color: var(--gz-box-m); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .gz-ops .gz-next-row .gz-btn.sm { background: var(--gz-box-s); border-color: var(--gz-box-b); color: var(--dc-inkbox-fg); transition: background .14s ease-out, border-color .14s ease-out; }
 .gz-ops .gz-next-row .gz-btn.sm:hover:not(:disabled) { background: var(--dc-orange); border-color: var(--dc-orange); }
+/* Hatırlatmaya cevap: adın yanında ✓; yer varsa sözü de yazar */
+.gz-ops .gz-nm { min-width: 0; display: flex; align-items: center; gap: 5px; }
+.gz-ops .gz-nm strong { min-width: 0; }
+.gz-ops .gz-ok { flex: none; width: 14px; height: 14px; stroke-width: 3; color: var(--dc-green); }
+.gz-ops .gz-next .gz-ok, .gz-ops .gz-next .gz-reply.yes { color: #7FD08B; }
+.gz-ops .gz-reply { flex: none; font-style: normal; font-size: 12.5px; font-weight: 600; color: var(--gz-box-m); }
+.gz-ops .gz-next-who > .gz-reply { display: flex; align-items: center; gap: 5px; margin-top: 3px; font-size: 13.5px; font-weight: 600; }
+.gz-ops .gz-next-row .tx { container-type: inline-size; }
+@container (max-width: 210px) { .gz-ops .gz-next-row .gz-reply { display: none; } }
 .gz-ops .gz-next-more { padding-top: 8px; font-size: 13px; color: var(--gz-box-m); }
 
 /* Boş Sıradaki — emoji yok, ikon yok */

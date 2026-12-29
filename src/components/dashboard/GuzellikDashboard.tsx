@@ -26,7 +26,7 @@ import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
 import {
-    etaLabel, freedSlots, freedSoon, holders, isMissed, lateChain, oldUnpaid, renewalDue, saate, saatte, staffAway, staffOnShift, staffUntil, waitAdvice, type Away, type LateNext,
+    etaLabel, freedSlots, freedSoon, holders, isMissed, lateChain, oldUnpaid, reminderReply, renewalDue, saate, saatte, staffAway, staffOnShift, staffUntil, waitAdvice, type Away, type LateNext,
 } from '@/lib/panelGun';
 import { readTold, writeTold } from '@/lib/gecikmeHaberi';
 import { readWinback, recentlyContacted, stampWinback, type WinbackLog } from '@/lib/geriKazan';
@@ -794,6 +794,11 @@ export function GuzellikDashboard() {
     // Seçicide öndeki randevu — kimlikle tutulur; o randevu gelince ilk karta döner
     const pickIndex = Math.max(0, upcoming.findIndex((r) => r.id === pickedId));
     const pickedShown = solo && cabins.length === 1 && upcoming.length > 1 ? upcoming[pickIndex].id : null;
+    // Hatırlatmaya verilen cevap: kimi aramak gerektiği takvimi açmadan görülsün.
+    // Tek kişilik panelde yok (kullanıcı yalnız ekipli paneli seçti, 2026-12-30).
+    const replyOf = (r: Reservation) => (solo ? null : reminderReply(r, now));
+    const okMark = (r: Reservation) => replyOf(r) === 'yes'
+        && <Check className="gz-ok" role="img" aria-label="Gelirim dedi"><title>Hatırlatmaya “Gelirim” dedi</title></Check>;
     // Ödenmemiş hesap fırsat değildir; başlıkta ayrı sayılır.
     const chances = opportunities.filter((o) => o.kind !== 'debt').length;
 
@@ -1110,7 +1115,11 @@ export function GuzellikDashboard() {
                                                         <div className="gz-next-row" key={r.id}>
                                                             <span className="av">{initialsOf(r.customerName)}</span>
                                                             <span className="tx">
-                                                                <strong onClick={() => openCustomer(r.customerId)}>{mask(r.customerName)}</strong>
+                                                                <span className="gz-nm">
+                                                                    <strong onClick={() => openCustomer(r.customerId)}>{mask(r.customerName)}</strong>
+                                                                    {okMark(r)}
+                                                                    {replyOf(r) && <em className={cn('gz-reply', replyOf(r) === 'yes' && 'yes')}>{replyOf(r) === 'yes' ? 'Gelirim dedi' : 'cevap yok'}</em>}
+                                                                </span>
                                                                 <small>{[r.service, r.staffName].filter(Boolean).join(' · ')}</small>
                                                             </span>
                                                             <button type="button" className="gz-btn sm" title="Geldi olarak işaretle"
@@ -1128,6 +1137,11 @@ export function GuzellikDashboard() {
                                                     <div className="gz-next-who">
                                                         <strong onClick={() => openCustomer(nextUp.customerId)}>{mask(nextUp.customerName)}</strong>
                                                         <span>{[nextUp.service, nextUp.staffName].filter(Boolean).join(' · ')}</span>
+                                                        {replyOf(nextUp) && (
+                                                            <span className={cn('gz-reply', replyOf(nextUp) === 'yes' && 'yes')}>
+                                                                {okMark(nextUp)}{replyOf(nextUp) === 'yes' ? 'Gelirim dedi' : 'Hatırlatmaya cevap yok'}
+                                                            </span>
+                                                        )}
                                                         {pkg && (
                                                             <div className="gz-next-pkg">
                                                                 <Layers />
@@ -1433,7 +1447,7 @@ export function GuzellikDashboard() {
                                                             onClick={() => setSelectedId(isSel ? null : r.id)}>
                                                             <i className="rail" />
                                                             <span className="tx">
-                                                                <strong>{mask(r.customerName)}</strong>
+                                                                <span className="gz-nm"><strong>{mask(r.customerName)}</strong>{okMark(r)}</span>
                                                                 {!split && !(compact && narrow) && <small>{narrow ? r.startTime : `${r.startTime}–${r.endTime}`} · {r.service}</small>}
                                                             </span>
                                                             {st && (narrow && st.tone !== 'live'
@@ -1547,7 +1561,7 @@ export function GuzellikDashboard() {
                                         onClick={() => setSelectedId(selected?.id === r.id ? null : r.id)}>
                                         <time>{r.startTime}</time>
                                         <span>
-                                            <strong>{mask(r.customerName)}</strong>
+                                            <span className="gz-nm"><strong>{mask(r.customerName)}</strong>{okMark(r)}</span>
                                             <small>{noshow ? 'Gelmedi' : PHASE_TR[ph]} · {locationOf(r)}</small>
                                         </span>
                                         <i className={cn('gz-dot', DOT[noshow ? 'noshow' : PHASE_UI[ph]])} />

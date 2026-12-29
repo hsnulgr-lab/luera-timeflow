@@ -85,6 +85,17 @@ export function freedSoon(all: Reservation[], today: string, tomorrow: string, n
     });
 }
 
+/**
+ * Hatırlatmanın cevabı, yalnız henüz gelmemiş müşteri için: 'yes' "gelirim" dedi,
+ * 'none' mesaj gitti ama cevap yok. Mesaj hiç gitmediyse null — "cevap yok" demek
+ * müşteriyi haksız yere cevapsız gösterirdi. Geldikten sonra sözün hükmü kalmaz.
+ */
+export function reminderReply(r: Reservation, now: Date): 'yes' | 'none' | null {
+    if (phaseOf(r) !== 'wait' || r.status === 'cancelled' || isMissed(r, now)) return null;
+    if (r.customerConfirm === 'yes') return 'yes';
+    return r.reminder24hSent && !r.customerConfirm ? 'none' : null;
+}
+
 // ── Ekipli panel (2026-12-29 denetimi) ──────────────────────────────────────
 
 /**
