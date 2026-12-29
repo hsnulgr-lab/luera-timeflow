@@ -20,6 +20,8 @@ import { cn } from '@/utils/cn';
 import type { Customer, Reservation } from '@/types';
 import './beautyReservations.css';
 import { neredenLabel } from '@/lib/nereden';
+import { reminderReply } from '@/lib/panelGun';
+import { GelirimIsareti } from '@/components/reservations/GelirimIsareti';
 
 // ── Güzellik · Operasyon merkezi (Premium Final) ─────────────────────────────
 // Tasarımın birebir uygulaması: "Timeflow Beauty Reservations Premium Final.html".
@@ -299,7 +301,7 @@ export function BeautyReservationsPage() {
             const checks: Prepared['checks'] = [
                 {
                     icon: 'message', title: 'Hatırlatma',
-                    detail: r.reminder24hSent || r.reminder2hSent ? 'Gönderildi' : 'Planlandı',
+                    detail: { yes: 'Gelirim dedi', none: 'Gönderildi, cevap yok', yok: r.reminder24hSent || r.reminder2hSent ? 'Gönderildi' : 'Planlandı' }[reminderReply(r, now) ?? 'yok'],
                     tone: 'safe',
                 },
                 {
@@ -608,7 +610,7 @@ export function BeautyReservationsPage() {
                                                 <span className="tfr-person">
                                                     <span className="tfr-avatar">{p.initials}</span>
                                                     <span>
-                                                        <strong>{maskName(p.r.customerName, privacy)}</strong>
+                                                        <strong className="tfr-name"><span>{maskName(p.r.customerName, privacy)}</span><GelirimIsareti r={p.r} now={now} /></strong>
                                                         <small>{maskPhone(p.r.customerPhone, privacy)} · {p.tier}</small>
                                                     </span>
                                                 </span>

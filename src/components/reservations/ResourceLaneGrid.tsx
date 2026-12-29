@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import { cn } from '@/utils/cn';
+import { GelirimIsareti } from '@/components/reservations/GelirimIsareti';
 import { STATUS_BADGE, STATUS_LABEL } from '@/utils/statusColors';
 import type { Reservation, Resource } from '@/types';
 
@@ -66,7 +67,7 @@ export function ResourceLaneGrid({ dateStr, today, hours, resources, resourceTyp
                                             <div className="flex items-center gap-1.5">
                                                 <span className="w-1 h-6 rounded-full flex-shrink-0" style={{ backgroundColor: r.serviceColor || '#FF5A1F' }} />
                                                 <div className="min-w-0 flex-1">
-                                                    <div className="text-[12px] font-bold text-[var(--dc-ink)] truncate">{r.customerName}</div>
+                                                    <div className="flex items-center gap-1 text-[12px] font-bold text-[var(--dc-ink)]"><span className="truncate">{r.customerName}</span><GelirimIsareti r={r} now={new Date()} className="text-[var(--dc-green)]" /></div>
                                                     <div className="text-[10px] text-[var(--dc-muted)] tabular-nums truncate">{r.startTime}-{r.endTime} · {r.service}</div>
                                                 </div>
                                             </div>

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { reminderReply } from '../src/lib/panelGun.ts';
+import { isMissed, reminderReply } from '../src/lib/panelGun.ts';
 
 const D = '2026-12-30';
 const at = (hm) => new Date(`${D}T${hm}:00`);
@@ -31,4 +31,18 @@ test('gelen, gelmeyen, iptal olan ve "gelemem" diyende işaret yok', () => {
 test('panel: tek kişilikte çıkmaz', () => {
     const src = readFileSync(new URL('../src/components/dashboard/GuzellikDashboard.tsx', import.meta.url), 'utf8');
     assert.match(src, /replyOf = \(r: Reservation\) => \(solo \? null : reminderReply\(r, now\)\)/);
+});
+
+test('başka günler: yarının sabahı bugün öğleden sonra "geçmiş" sayılmaz', () => {
+    const tomorrow = { date: '2026-12-31', startTime: '10:00', endTime: '11:00', customerConfirm: 'yes' };
+    assert.equal(reminderReply(R(tomorrow), at('15:00')), 'yes');
+    assert.equal(reminderReply(R({ ...tomorrow, status: 'pending' }), at('15:00')), 'yes');
+    assert.equal(reminderReply(R({ ...tomorrow, date: '2026-12-29' }), at('09:00')), null, 'dün');
+    assert.equal(isMissed(R({ status: 'pending', date: '2026-12-29' }), at('09:00')), true);
+});
+
+test('takvim ve Seanslar aynı işareti kullanır', () => {
+    for (const f of ['components/reservations/DayAgendaGrid.tsx', 'components/reservations/ResourceLaneGrid.tsx', 'pages/CalendarPage.tsx', 'pages/BeautyReservationsPage.tsx']) {
+        assert.match(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), /<GelirimIsareti r=/, f);
+    }
 });

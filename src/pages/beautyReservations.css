@@ -225,6 +225,9 @@
 .tfr-service, .tfr-assignment, .tfr-readiness { min-width: 0; }
 .tfr-person strong, .tfr-person small, .tfr-service strong, .tfr-service small, .tfr-assignment strong, .tfr-assignment small, .tfr-readiness strong, .tfr-readiness small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tfr-person strong { font-size: 14px; }
+.tfr-person .tfr-name { display: flex; align-items: center; gap: 5px; }
+.tfr-name > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tfr-name > svg { color: var(--tfr-green); }
 .tfr-person small, .tfr-service small, .tfr-assignment small, .tfr-readiness small { margin-top: 2px; color: var(--tfr-muted); font-size: 12px; }
 .tfr-service strong, .tfr-assignment strong, .tfr-readiness strong { font-size: 12px; }
 .tfr-assignment strong { font-weight: 650; }

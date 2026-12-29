@@ -23,6 +23,7 @@ import { todayISO, toISODate, formatDateEU } from '@/utils/date';
 import { STATUS_BADGE, STATUS_LABEL } from '@/utils/statusColors';
 import { ResourceLaneGrid } from '@/components/reservations/ResourceLaneGrid';
 import { DayAgendaGrid } from '@/components/reservations/DayAgendaGrid';
+import { GelirimIsareti } from '@/components/reservations/GelirimIsareti';
 import { AdisyonModal } from '@/components/reservations/AdisyonModal';
 import { EditReservationModal } from '@/components/reservations/EditReservationModal';
 import { NeredenSecici } from '@/components/nereden/NeredenSecici';
@@ -894,6 +895,7 @@ export const CalendarPage = () => {
                                                             <span className="absolute left-0 top-0 bottom-0 w-[3px] rounded-l-[3px]" style={{ background: 'var(--bar)' }} />
                                                             {!isMobile && <span className="text-[9px] font-bold opacity-70 tabular-nums flex-shrink-0">{r.startTime}</span>}
                                                             <span className="truncate">{r.customerName.split(' ')[0]}</span>
+                                                            <GelirimIsareti r={r} now={new Date()} className="w-3 h-3 text-[var(--dc-green)]" />
                                                         </div>
                                                     );
                                                 })}
@@ -976,7 +978,10 @@ export const CalendarPage = () => {
                                                         )}
                                                         onClick={(e) => { e.stopPropagation(); openReservation(r); }}
                                                     >
-                                                        <span className="block text-[10.5px] font-bold leading-tight truncate">{r.customerName.split(' ')[0]}</span>
+                                                        <span className="flex items-center gap-1 text-[10.5px] font-bold leading-tight">
+                                                            <span className="truncate">{r.customerName.split(' ')[0]}</span>
+                                                            <GelirimIsareti r={r} now={new Date()} className={cn('w-3 h-3', r.status === 'pending' ? 'text-[var(--dc-green)]' : 'text-[#7FD08B]')} />
+                                                        </span>
                                                         <span className="block text-[9px] opacity-70 leading-tight truncate">{r.service}</span>
                                                     </div>
                                                 );
@@ -1090,7 +1095,7 @@ export const CalendarPage = () => {
                                                     >
                                                         <div className="w-1 h-10 rounded-full flex-shrink-0" style={{ backgroundColor: r.serviceColor || '#FF5A1F' }} />
                                                         <div className="flex-1 min-w-0">
-                                                            <p className="text-sm font-bold text-[var(--dc-ink)] truncate">{r.customerName}</p>
+                                                            <p className="flex items-center gap-1 text-sm font-bold text-[var(--dc-ink)]"><span className="truncate">{r.customerName}</span><GelirimIsareti r={r} now={new Date()} className="text-[var(--dc-green)]" /></p>
                                                             <p className="text-[11px] text-[var(--dc-muted)] tabular-nums">{r.startTime} - {r.endTime} · {r.service}</p>
                                                         </div>
                                                         <span className={cn("px-2.5 py-1 rounded-lg text-[10px] font-bold flex-shrink-0", STATUS_BADGE[r.status])}>
@@ -1154,7 +1159,7 @@ export const CalendarPage = () => {
                                                             <div className="flex-shrink-0 w-1 h-8 rounded-full" style={{ backgroundColor: r.serviceColor || '#FF5A1F' }} />
                                                             <span className="text-xs font-black text-[var(--dc-orange-d)] tabular-nums w-10 flex-shrink-0">{r.startTime}</span>
                                                             <div className="flex-1 min-w-0">
-                                                                <span className="text-[13px] text-[var(--dc-ink)] font-bold truncate block leading-tight">{r.customerName}</span>
+                                                                <span className="flex items-center gap-1 text-[13px] text-[var(--dc-ink)] font-bold leading-tight"><span className="truncate">{r.customerName}</span><GelirimIsareti r={r} now={new Date()} className="text-[var(--dc-green)]" /></span>
                                                                 <span className="text-[10.5px] text-[var(--dc-muted)] truncate block">{r.service}</span>
                                                             </div>
                                                         </div>

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '@/utils/cn';
 import {phaseOf, phaseTimer, type SessionPhase} from '@/lib/sessionPhase';
 import { packLanes } from '@/lib/calendarGrid';
+import { reminderReply } from '@/lib/panelGun';
+import { GelirimIsareti } from '@/components/reservations/GelirimIsareti';
 import type { Reservation, Resource, Staff, WorkingHours } from '@/types';
 
 // ── Seans Takvimi · premium gün görünümü ─────────────────────────────────────
@@ -378,7 +380,7 @@ export function DayAgendaGrid({
                                             onMouseLeave={() => setHover(null)}
                                             className={cn('group/appt absolute rounded-xl bg-[var(--dc-card)] overflow-hidden cursor-pointer flex transition-all hover:-translate-y-px hover:z-20',
                                                 tier === 'micro' ? 'flex-row items-center px-3 gap-2' : 'flex-col justify-center',
-                                                tier === 'micro' ? '' : tier === 'short' ? 'px-3 py-[5px] gap-px' : 'px-[13px] py-[11px] gap-[3px]',
+                                                tier === 'micro' ? '' : tier === 'short' ? 'px-3 py-[5px] gap-px' : cn('px-[13px] gap-[3px]', hPx < 72 ? 'py-[7px]' : 'py-[11px]'), // 45 dk'da hizmet adı kesilmesin
                                                 ph === 'completed' && 'opacity-55 hover:opacity-90')}
                                             style={{
                                                 top: topPx(a) + 3, height: hPx, left, width,
@@ -389,9 +391,12 @@ export function DayAgendaGrid({
                                             <span className="text-[11px] font-medium text-[var(--dc-muted)] leading-none tracking-[.01em] flex-shrink-0" style={{ fontFamily: MONO }}>
                                                 {tier === 'full' ? `${r.startTime}–${r.endTime}` : r.startTime}
                                             </span>
-                                            <span className={cn('font-bold text-[var(--dc-ink)] tracking-[-0.015em] truncate',
-                                                tier === 'micro' ? 'text-[13px] leading-none min-w-0 pr-6' : 'text-[15px] leading-[1.15]',
-                                                ph === 'completed' && 'font-medium')}>{r.customerName}</span>
+                                            <span className={cn('flex items-center gap-1 min-w-0', tier === 'micro' && 'pr-6')}>
+                                                <span className={cn('font-bold text-[var(--dc-ink)] tracking-[-0.015em] truncate',
+                                                    tier === 'micro' ? 'text-[13px] leading-none min-w-0' : 'text-[15px] leading-[1.15]',
+                                                    ph === 'completed' && 'font-medium')}>{r.customerName}</span>
+                                                <GelirimIsareti r={r} now={now} className="text-[var(--dc-green)]" />
+                                            </span>
                                             {tier === 'full' && (
                                                 <span className="text-[12px] font-medium text-[var(--dc-muted)] leading-[1.15] truncate">{r.service}</span>
                                             )}
@@ -436,6 +441,7 @@ export function DayAgendaGrid({
                 const ph = phaseOf(r);
                 const meta = PHASE_META[ph];
                 const timer = phaseTimer(r, now);
+                const reply = reminderReply(r, now);
                 const durMin = Math.round((timeToH(r.endTime) - timeToH(r.startTime)) * 60);
                 const colName = groupBy === 'resource'
                     ? (resources.find((x) => x.id === r.resourceId)?.name || 'Atanmamış')
@@ -443,7 +449,7 @@ export function DayAgendaGrid({
                 const pkg = String(r.customFields?.paket_seans || '');
                 const [pkgDone, pkgTotal] = pkg.includes('/') ? pkg.split('/').map(Number) : [0, 0];
                 const W = 264;
-                const H = pkgTotal > 0 ? 260 : 196;
+                const H = (pkgTotal > 0 ? 260 : 196) + (reply ? 22 : 0);
                 // Yer seçimi: sağ → sol → (ikisine de sığmıyorsa) kartın altı/üstü.
                 // Tek sütunlu günde kart ekran boyu uzanıyor; eskiden sol seçenek
                 // ekran dışına (x < 0) düşüyor, panel sol menünün altında kalıyordu
@@ -472,8 +478,13 @@ export function DayAgendaGrid({
                                 <div className="text-[12.5px] font-medium text-[var(--dc-muted)] mt-0.5 truncate">{r.service}</div>
                                 <div className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold mt-2" style={{ color: meta.color }}>
                                     <span className="w-[7px] h-[7px] rounded-full" style={{ background: meta.color }} />
-                                    {timer || meta.label}
+                                    {timer || (ph === 'wait' && r.status !== 'pending' ? 'Onaylı' : meta.label)}
                                 </div>
+                                {reply && (
+                                    <div className={cn('flex items-center gap-1 text-[11.5px] font-semibold mt-1', reply === 'yes' ? 'text-[var(--dc-green)]' : 'text-[var(--dc-muted)]')}>
+                                        <GelirimIsareti r={r} now={now} />{reply === 'yes' ? 'Gelirim dedi' : 'Hatırlatmaya cevap yok'}
+                                    </div>
+                                )}
                             </div>
                         </div>
                         <div className="mt-[13px] flex flex-col gap-2">

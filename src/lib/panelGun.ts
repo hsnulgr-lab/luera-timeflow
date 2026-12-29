@@ -22,7 +22,11 @@ const toMin = (hm: string): number => {
 export function isMissed(r: Reservation, now: Date): boolean {
     if (phaseOf(r) !== 'wait') return false;
     if (apptPhase(r, { now }) === 'missed') return true;
-    return r.status === 'pending' && toMin(r.endTime) < now.getHours() * 60 + now.getMinutes();
+    if (r.status !== 'pending') return false;
+    // Takvim ve Seanslar başka günleri de sorar: yarın 10:00, bugün 15:00'te "geçmiş" değildir
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    if (r.date !== today) return r.date < today;
+    return toMin(r.endTime) < now.getHours() * 60 + now.getMinutes();
 }
 
 /** Sıradaki randevuya kalan süre. Saati geçtiyse "birazdan" değil, gecikme yazılır. */
