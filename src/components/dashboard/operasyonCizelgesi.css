@@ -1,0 +1,331 @@
+/* ── Operasyon kontrolü · Çizelge (2026-12-31) ─────────────────────────────────
+   Tasarım: docs/operasyon-kontrolu/mark-1-calisma (kullanıcı parça parça onayladı).
+   Krem ve onun koyu hâli. Ölçüler Apple HIG: 13/15/18/22 yazı, 36 düğme, asıl
+   işlem 48. Turuncu yalnız dikkat isteyende, şimdi çizgisinde ve seçili olanda.
+   Yaylar: WWDC23 10158 formülünün linear() karşılığı (s sekmesiz, h sekme .15,
+   b sekme .20). Tamamı .oc altında; öteki sektör yüzleri etkilenmez. */
+
+.oc {
+    --cd: #FFFDFB; --sf: #FBF7F1; --s2: #F0E8DC; --ik: #15110D; --mu: #6B6055;
+    --ln: rgba(70, 45, 20, .12); --li: rgba(70, 45, 20, .075);
+    --k1: #F1E7D8; --k1c: #A58F74; --kb: #FFFFFF; --dn: #F6F1EA;
+    --or: #FF5A1F; --od: #B4320A; --or-ink: #1A0A02;
+    --ko: #1A1410; --kot: #FBF5EC; --kom: rgba(251, 245, 236, .72);
+    --cam: rgba(255, 252, 247, .80); --camk: rgba(90, 58, 24, .14);
+    --gec: rgba(90, 60, 25, .035); --gl: 60, 35, 10; --thm: #fff;
+    --ov: color-mix(in srgb, var(--od) 84%, #000);
+    --ys: linear(0, .022, .076, .149, .23, .313, .395, .472, .543, .608, .665, .716, .76, .799, .832, .861, .885, .906, .924, .939, .951, .962, .971, .978, .984, .989, .994, .997, 1);
+    --yh: linear(0, .039, .13, .247, .37, .489, .596, .689, .766, .829, .879, .917, .946, .967, .982, .992, .999, 1.003, 1.005, 1.006, 1.006, 1.006, 1.005, 1.004, 1.004, 1.003, 1.002, 1.002, 1);
+    --yb: linear(0, .039, .132, .253, .38, .504, .616, .712, .793, .857, .907, .945, .972, .99, 1.003, 1.01, 1.014, 1.015, 1.015, 1.014, 1.012, 1.01, 1.008, 1.006, 1.005, 1.003, 1.002, 1.002, 1);
+
+    position: relative; isolation: isolate; box-sizing: border-box; width: 100%;
+    display: flex; flex-direction: column; gap: 14px; padding: 18px; border-radius: 22px; outline: 0;
+    background: var(--cd); color: var(--ik);
+    box-shadow: 0 0 0 1px var(--ln), 0 1px 2px rgba(var(--gl), .05);
+    font: 500 13px/17px 'Hanken Grotesk', system-ui, sans-serif;
+    font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+}
+.dash-theme.dark .oc {
+    --cd: #221C15; --sf: #1C1711; --s2: rgba(255, 240, 220, .09); --ik: #F5EEE3; --mu: #B5A998;
+    --ln: rgba(255, 240, 220, .12); --li: rgba(255, 240, 220, .07);
+    --k1: #393026; --k1c: #A8957B; --kb: #4A3F32; --dn: #1A1510;
+    --od: #FF9466; --ko: #F5EEE3; --kot: #17120D; --kom: rgba(23, 18, 13, .74);
+    --cam: rgba(58, 48, 37, .82); --camk: rgba(255, 240, 220, .16);
+    --gec: rgba(0, 0, 0, .14); --gl: 0, 0, 0; --thm: rgba(255, 240, 220, .18);
+    --ov: color-mix(in srgb, var(--od) 62%, #fff);
+}
+.oc button { text-align: left; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.oc svg { flex: none; }
+.oc :focus-visible { outline: 2px solid var(--or); outline-offset: 2px; }
+
+/* Düğme kuralları .oc önekli: panelin ".gz-ops button { font: inherit }" kuralı
+   öneksiz olanın yazı ölçüsünü eziyor. */
+
+/* ── Üst çubuk ──────────────────────────────────────────────────────────────── */
+.oc-top { display: flex; align-items: center; gap: 10px; }
+.oc-ttl { flex: 1; min-width: 0; padding-left: 4px; }
+.oc-ttl h2 { font-size: 22px; line-height: 26px; font-weight: 700; letter-spacing: -.024em; white-space: nowrap; }
+.oc-ttl p { margin-top: 1px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.oc-find { position: relative; width: 184px; }
+.oc-find > svg { position: absolute; left: 11px; top: 9px; color: var(--mu); pointer-events: none; }
+.oc-find input {
+    width: 100%; height: 36px; border: 0; border-radius: 18px; background: var(--s2); color: inherit;
+    padding: 0 12px 0 35px; font: inherit; font-size: 14px;
+}
+.oc-find input::placeholder { color: var(--mu); opacity: 1; }
+
+.oc-seg { position: relative; display: flex; padding: 3px; border-radius: 18px; background: var(--s2); }
+.oc-seg i {
+    position: absolute; top: 3px; bottom: 3px; left: 0; border-radius: 15px; background: var(--thm);
+    box-shadow: 0 0 0 .5px rgba(var(--gl), .10), 0 1px 2px rgba(var(--gl), .12), 0 3px 7px -2px rgba(var(--gl), .18);
+    transition: transform .47s var(--yh), width .47s var(--yh);
+}
+.oc .oc-seg button {
+    position: relative; height: 30px; padding: 0 14px; border-radius: 15px; font-weight: 600; color: var(--mu);
+    white-space: nowrap; transition: color .2s;
+}
+.oc-seg button[aria-checked='true'] { color: var(--ik); }
+
+.oc .oc-round {
+    width: 36px; height: 36px; border-radius: 18px; flex: none; display: grid; place-items: center;
+    background: var(--s2); color: var(--ik); transition: transform .3s var(--yh);
+}
+.oc .oc-round[aria-pressed='true'] { background: var(--ik); color: var(--cd); }
+.oc .oc-btn {
+    height: 36px; padding: 0 15px; border-radius: 18px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--s2);
+    transition: transform .3s var(--yh), background .2s, opacity .2s;
+}
+.oc .oc-btn.main { background: var(--ko); color: var(--kot); }
+.oc .oc-btn.small { height: 32px; border-radius: 16px; padding: 0 13px; font-size: 13px; }
+.oc-btn:disabled { opacity: .5; cursor: default; }
+.oc-round:active, .oc-btn:active:not(:disabled), .oc-go:active { transform: scale(.94); }
+
+/* ── Çizelge ────────────────────────────────────────────────────────────────── */
+.oc-body[hidden] { display: none; }
+.oc-body {
+    position: relative; flex: none; min-height: 0; border-radius: 14px; background: var(--sf);
+    box-shadow: inset 0 0 0 1px var(--li); overflow: hidden;
+}
+/* Dikeyde "auto": fare tekerleği çizelgenin üstündeyken sayfa kaymaya devam eder */
+.oc-scroll {
+    position: absolute; inset: 0; overflow: auto; overscroll-behavior-x: contain;
+    scrollbar-width: thin; scrollbar-color: var(--ln) transparent;
+}
+.oc-canvas { position: relative; }
+
+.oc-hours { position: sticky; top: 0; z-index: 6; height: 28px; background: var(--sf); box-shadow: 0 1px 0 var(--ln); }
+.oc-hours .corner { position: sticky; left: 0; z-index: 2; display: block; width: var(--ax); height: 28px; background: var(--sf); }
+.oc-hours .h {
+    position: absolute; top: 7px; font-size: 12px; line-height: 14px; font-weight: 500; color: var(--mu); transition: opacity .2s;
+}
+.oc-floor { position: absolute; left: 0; right: 0; top: 28px; bottom: 0; pointer-events: none; }
+.oc-floor i { position: absolute; background: var(--li); }
+.oc-floor .past { background: var(--gec); transition: width .5s var(--ys); }
+.oc-floor .hatch, .oc-floor .fold { background: repeating-linear-gradient(135deg, var(--li) 0 1px, transparent 1px 7px); }
+
+.oc-names { position: sticky; left: 0; z-index: 4; width: var(--ax); height: 0; }
+.oc-names > div { position: absolute; left: 0; top: 0; width: var(--ax); background: var(--sf); box-shadow: 1px 0 0 var(--ln); }
+.oc-lane {
+    position: absolute; left: 0; width: var(--ax); display: flex; flex-direction: column; justify-content: center; padding: 0 8px 0 14px;
+}
+.oc-lane b { font-size: 14px; line-height: 18px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-lane span { font-size: 12px; line-height: 15px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc .oc-lane span.alert { color: var(--od); font-weight: 600; }
+
+.oc-now { position: absolute; left: 0; top: 28px; bottom: 0; width: 1.5px; margin-left: -.75px; z-index: 1; background: var(--or); pointer-events: none; transition: transform .5s var(--ys); }
+.oc-clock {
+    position: absolute; left: -20px; top: 5px; z-index: 1; height: 18px; padding: 0 6px; border-radius: 9px; pointer-events: none;
+    background: var(--or); color: var(--or-ink); font-size: 12px; line-height: 18px; font-weight: 700; transition: transform .5s var(--ys);
+}
+
+/* ── Seans kartı: ad · işlem · süre kapsülü ─────────────────────────────────── */
+.oc-card {
+    position: absolute; left: 0; top: 0; z-index: 2; overflow: hidden; border-radius: 11px; color: var(--ik);
+    padding: calc(var(--py) - 2px) 8px 0 13px; background: var(--k1); box-shadow: inset 0 0 0 1px var(--li);
+    cursor: default; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation;
+    /* Seçilen kart ekrana gelirken üst şeridin, alt çubuğun ve isimlerin altında kalmasın */
+    scroll-margin: 96px 24px 148px calc(var(--ax) + 12px);
+    transition: opacity .25s, background-color .35s, color .35s, box-shadow .25s;
+}
+.oc-canvas[data-ready] .oc-card {
+    transition: transform .5s var(--ys), width .5s var(--ys), height .5s var(--ys), opacity .25s, background-color .35s, color .35s, box-shadow .25s;
+}
+.oc-card::before { content: ''; position: absolute; left: 4px; top: 7px; bottom: 7px; width: 3px; border-radius: 2px; background: var(--k1c); }
+.oc-card .n { display: block; font-size: var(--fs); line-height: 18px; font-weight: 700; letter-spacing: -.012em; white-space: nowrap; }
+.oc-card .t { display: block; font-size: 12.5px; line-height: 15px; opacity: .78; white-space: nowrap; }
+.oc-card .ft { display: flex; align-items: center; height: 20px; margin-top: 3px; white-space: nowrap; font-size: 12.5px; line-height: 16px; }
+.oc-card .d { display: flex; align-items: center; gap: 3px; opacity: .8; }
+.oc-card .ok { margin-left: auto; padding-left: 3px; opacity: .85; }
+.oc-card .ok.up { position: absolute; right: 8px; top: calc(var(--py) + 17px); }
+.oc-pill {
+    display: flex; align-items: center; gap: 3px; height: 20px; padding: 0 7px; margin-left: -1px; border-radius: 10px;
+    font-size: 12px; line-height: 20px; font-weight: 650; background: var(--s2); color: var(--ik);
+}
+.oc-pill.tight { padding: 0 5px; }
+.oc-pill.alert { background: color-mix(in srgb, var(--or) 15%, transparent); color: var(--ov); }
+
+.oc-card.next, .oc-card.wait { cursor: grab; }
+.oc-card.wait { background: var(--kb); box-shadow: 0 0 0 1px var(--ln), 0 1px 2px rgba(var(--gl), .08), 0 8px 16px -8px rgba(var(--gl), .30); }
+.oc-card.wait::before { background: var(--ik); }
+.oc-card.act {
+    color: var(--kot); background: var(--ko) linear-gradient(180deg, color-mix(in srgb, var(--ko) 93%, var(--kot)), var(--ko));
+    box-shadow: inset 0 .5px 0 rgba(255, 255, 255, .24), 0 1px 2px rgba(var(--gl), .16), 0 9px 18px -9px rgba(var(--gl), .55);
+}
+.oc-card.act::before { background: var(--kom); }
+.oc-card.act .t { opacity: .80; }
+.oc-card.act .oc-pill { background: color-mix(in srgb, var(--kot) 17%, transparent); color: var(--kot); }
+.oc-card.act .oc-pill.alert { background: var(--or); color: var(--or-ink); }
+.oc-card.till { background: var(--kb); box-shadow: inset 0 0 0 1px var(--ln); }
+.oc-card.done, .oc-card.no { background: var(--dn); color: var(--mu); }
+.oc-card.done .n, .oc-card.no .n { font-weight: 600; }
+.oc-card.done :is(.t, .d), .oc-card.no :is(.t, .d) { opacity: 1; }
+.oc-card.done::before, .oc-card.no::before { background: var(--ln); }
+.oc-card.no .n { text-decoration: line-through; text-decoration-thickness: 1px; }
+.oc-card.alert::before { background: var(--or); }
+.oc-card.dim { opacity: .22; }
+.oc .oc-card.picked { z-index: 4; box-shadow: 0 0 0 2px var(--or), 0 8px 16px -10px rgba(var(--gl), .4); }
+.oc-card:focus-visible { outline-offset: 3px; }
+/* Kısa seans (15–20 dk): yalnız baş harf */
+.oc-card.thin { padding-left: 10px; padding-right: 0; }
+.oc-card.thin .n { font-size: 12px; letter-spacing: 0; }
+
+.oc .oc-card[data-drag] { z-index: 9; cursor: grabbing; scale: 1.025; transition: box-shadow .2s, scale .3s var(--yh); box-shadow: 0 0 0 1px var(--ln), 0 18px 30px -12px rgba(var(--gl), .42), 0 4px 10px rgba(var(--gl), .14); }
+.oc .oc-card[data-drag='bad'] { box-shadow: 0 0 0 2px var(--or), 0 18px 30px -12px rgba(var(--gl), .42); }
+.oc-canvas[data-ready] .oc-card[data-settle] { z-index: 9; transition: transform .61s var(--yb), width .5s var(--ys), height .5s var(--ys), box-shadow .25s, scale .3s var(--yh); }
+
+/* Kalan paket hakkı */
+.oc-left { position: relative; width: 26px; height: 26px; flex: none; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+.oc-left svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.oc-left circle { fill: none; stroke: var(--ln); stroke-width: 2.6; }
+.oc-left circle + circle { stroke: currentColor; stroke-linecap: round; transition: stroke-dasharray .5s var(--ys); }
+.oc-card .oc-left { position: absolute; right: 6px; top: calc(var(--py) - 4px); width: 22px; height: 22px; }
+.oc-card.act .oc-left circle:first-child { stroke: color-mix(in srgb, currentColor 26%, transparent); }
+
+/* Karttaki düğme: bekleyende başlat, ötekilerde üstüne gelince */
+.oc .oc-go {
+    position: absolute; right: 5px; bottom: 4px; height: 26px; padding: 0 10px; border-radius: 14px;
+    font-size: 12.5px; font-weight: 600; white-space: nowrap; transition: transform .3s var(--yh), opacity .18s;
+}
+.oc .oc-go { background: var(--ko); color: var(--kot); }
+.oc .oc-card.act .oc-go { background: var(--kot); color: var(--ko); }
+.oc-go.hover { opacity: 0; pointer-events: none; box-shadow: 0 0 0 4px var(--k1); }
+.oc-card.act .oc-go.hover { box-shadow: 0 0 0 4px var(--ko); }
+.oc-card.till .oc-go.hover { box-shadow: 0 0 0 4px var(--kb); }
+.oc .oc-go.start { width: 26px; padding: 0; border-radius: 13px; display: grid; place-items: center; }
+.oc-go.start::after { content: ''; position: absolute; inset: -9px -7px -6px -9px; }
+.oc .oc-card.wait.alert .oc-go { background: var(--or); color: var(--or-ink); }
+
+/* Boş yer ipucu ve sürüklerken oturacağı yer */
+.oc-ghost {
+    position: absolute; left: 0; top: 0; z-index: 1; padding: 3px 8px; border-radius: 11px; border: 1.5px dashed var(--k1c);
+    color: var(--mu); font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; pointer-events: none;
+}
+.oc-canvas[data-ready] .oc-ghost { transition: transform .5s var(--ys), width .5s var(--ys), height .5s var(--ys), opacity .2s; }
+.oc-hint {
+    position: absolute; left: 0; top: 0; z-index: 10; height: 24px; padding: 0 10px; border-radius: 12px; pointer-events: none;
+    background: var(--ko); color: var(--kot); font-size: 12.5px; line-height: 24px; font-weight: 600; white-space: nowrap;
+}
+.oc-hint.bad { background: var(--or); color: var(--or-ink); }
+.oc-empty { padding: 40px 16px; text-align: center; color: var(--mu); font-size: 14px; line-height: 20px; }
+
+/* ── Alt çubuk: üç satırlık bloklar, düğmeler hep aynı yerde ─────────────────── */
+.oc-dock {
+    position: relative; z-index: 10; width: 100%; height: 88px; padding: 0 16px 0 8px; border-radius: 24px;
+    display: flex; align-items: center; gap: 4px; background: var(--cam);
+    -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%);
+    box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .3), 0 0 0 .5px var(--camk), 0 2px 5px rgba(var(--gl), .07), 0 18px 32px -14px rgba(var(--gl), .34);
+}
+/* Karta basınca çubuk ekranın dışında kalmasın */
+.oc.picked .oc-dock { position: sticky; bottom: 12px; }
+.oc-step { display: flex; flex-direction: column; gap: 2px; }
+.oc .oc-step button { width: 36px; height: 34px; border-radius: 11px; display: grid; place-items: center; }
+.oc .oc-step button { color: var(--mu); }
+.oc-job {
+    flex: 1; min-width: 0; height: 88px; overflow: hidden; display: grid; align-items: center; gap: 0 14px;
+    grid-template-columns: minmax(150px, 1.35fr) minmax(118px, .95fr) minmax(92px, .8fr) minmax(92px, .62fr) minmax(144px, 1fr) auto;
+}
+.oc-job.wide {
+    grid-template-columns: minmax(170px, 1.25fr) minmax(130px, 1fr) minmax(110px, .8fr) minmax(90px, .6fr) minmax(160px, 1fr) minmax(150px, 1fr) auto;
+    gap: 0 18px;
+}
+.oc-job.narrow { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr) auto; }
+.oc-cell { min-width: 0; }
+.oc-cell + .oc-cell { border-left: 1px solid var(--ln); padding-left: 14px; }
+.oc-cell > small { display: block; font-size: 12px; line-height: 15px; color: var(--mu); }
+.oc-cell > b, .oc .oc-cell > button {
+    display: block; max-width: 100%; font-size: 15px; line-height: 21px; font-weight: 700; letter-spacing: -.012em;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.oc .oc-cell > button { display: flex; align-items: center; gap: 3px; border-radius: 7px; }
+.oc-cell > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.oc-cell > button svg { color: var(--mu); }
+.oc-cell > span, .oc-cell > p { display: block; font-size: 12.5px; line-height: 17px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc .oc-cell .alert { color: var(--od); font-weight: 600; }
+.oc .oc-cell > b.alert { font-weight: 700; }
+.oc-cell.who > b { font-size: 18px; line-height: 23px; letter-spacing: -.02em; }
+.oc-cell > p { white-space: normal; color: var(--ik); min-height: 38px; max-height: 38px; text-wrap: pretty; }
+.oc-cell > p.none { color: var(--mu); }
+.oc-cell > .rights { display: flex; align-items: center; gap: 5px; overflow: visible; }
+.oc-cell > .rights > span { min-width: 0; overflow: hidden; }
+.oc-cell .oc-left { width: 20px; height: 20px; margin: -2px 0; color: var(--ik); }
+.oc-cell .oc-left circle { stroke-width: 3; }
+.oc-acts { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.oc .oc-acts .oc-round { width: 40px; height: 40px; border-radius: 20px; }
+.oc .oc-acts .oc-btn { height: 48px; min-width: 128px; padding: 0 20px; border-radius: 24px; font-size: 15px; }
+.oc-idle { flex: 1; text-align: center; color: var(--mu); }
+
+/* ── Yüzen cam: menü, arama sonucu, haber ───────────────────────────────────── */
+.oc-pop {
+    position: absolute; z-index: 40; border-radius: 14px; background: color-mix(in srgb, var(--cd) 95%, transparent);
+    -webkit-backdrop-filter: blur(26px) saturate(180%); backdrop-filter: blur(26px) saturate(180%);
+    box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .30), 0 0 0 .5px var(--camk), 0 2px 6px rgba(var(--gl), .08), 0 24px 48px -14px rgba(var(--gl), .34);
+}
+.oc-menu { min-width: 200px; max-width: 300px; max-height: min(420px, calc(100% - 16px)); overflow: auto; padding: 5px; }
+.oc .oc-menu button {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 5px 10px; border-radius: 9px;
+    font-size: 14px; font-weight: 500;
+}
+.oc-menu button small { margin-left: auto; padding-left: 14px; font-size: 12.5px; color: var(--mu); white-space: nowrap; }
+.oc .oc-menu button:focus { outline: 0; background: var(--ko); color: var(--kot); }
+.oc-menu button:focus small { color: inherit; opacity: .8; }
+.oc-menu button:disabled { opacity: .45; cursor: default; }
+.oc-menu p { padding: 6px 10px 4px; font-size: 12px; font-weight: 600; color: var(--mu); }
+.oc-menu .oc-note { padding: 2px 10px 9px; font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.oc-menu hr { border: 0; height: 1px; margin: 4px 10px; background: var(--ln); }
+
+.oc-found { width: 320px; max-height: 300px; overflow: auto; padding: 6px; border-radius: 16px; }
+.oc-found .row { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 5px 6px 5px 8px; border-radius: 10px; transition: background .15s; }
+.oc .oc-found .row > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.oc-found time { flex: none; width: 40px; font-size: 13px; font-weight: 600; }
+.oc-found .who { flex: 1; min-width: 0; }
+.oc-found .who b { display: block; font-size: 14px; line-height: 18px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-found .who span { display: block; font-size: 12.5px; line-height: 16px; color: var(--mu); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-found .who span.alert { color: var(--od); font-weight: 600; }
+.oc-found > p { padding: 18px; text-align: center; font-size: 15px; line-height: 20px; font-weight: 700; }
+
+.oc-toast {
+    position: absolute; left: 50%; translate: -50% 0; z-index: 50; height: 44px; max-width: calc(100% - 24px); padding: 0 18px; border-radius: 22px;
+    display: flex; align-items: center; gap: 14px; background: rgba(26, 20, 16, .92); color: #FBF5EC;
+    font-size: 14px; font-weight: 600; white-space: nowrap;
+    box-shadow: 0 16px 34px -12px rgba(0, 0, 0, .5), inset 0 0 0 .5px rgba(255, 255, 255, .2);
+}
+.dash-theme.dark .oc-toast { background: rgba(70, 60, 48, .96); }
+.oc-toast > span { overflow: hidden; text-overflow: ellipsis; }
+.oc-toast.undo { padding-right: 7px; }
+.oc .oc-toast button { height: 32px; padding: 0 13px; border-radius: 16px; background: rgba(255, 255, 255, .17); color: #fff; }
+
+@media (hover: hover) {
+    .oc-card:hover .oc-go.hover, .oc-card:focus-within .oc-go.hover { opacity: 1; pointer-events: auto; }
+    .oc-round:hover, .oc-btn:hover:not(:disabled) { filter: brightness(.97); }
+    .oc-found .row:hover { background: var(--li); }
+}
+
+/* ── Tam ekran ve dar ───────────────────────────────────────────────────────── */
+/* 90: yan menünün (50) üstünde, seans penceresinin (100) altında */
+.oc.full { position: fixed; inset: 0; z-index: 90; width: auto; margin: 0 !important; border-radius: 0; }
+.oc.full .oc-body { flex: 1; }
+.oc.full .oc-scroll { overscroll-behavior: contain; }
+.oc.tightTop .oc-top { flex-wrap: wrap; }
+.oc.tightTop .oc-ttl { flex: 1 0 100%; }
+.oc.tightTop .oc-find { flex: 1; width: auto; }
+
+/* Telefon: arama ile + yan yana; çubukta düğmeler ikinci satıra iner */
+.oc.tiny .oc-ttl p { white-space: normal; text-wrap: pretty; }
+.oc.tiny .oc-find { order: 1; flex: 1 0 calc(100% - 46px); }
+.oc.tiny .new { order: 2; width: 36px; padding: 0; justify-content: center; }
+.oc.tiny .new span { display: none; }
+.oc.tiny .oc-seg { order: 3; flex: 1; }
+.oc.tiny .oc-seg button { flex: 1; text-align: center; }
+.oc.tiny .oc-top > .oc-round { order: 4; }
+.oc.tiny .oc-dock { height: auto; padding: 10px 12px 12px 2px; }
+.oc.tiny .oc-job { height: auto; gap: 10px 8px; grid-template-columns: minmax(0, 1fr) 124px; }
+.oc.tiny .oc-cell + .oc-cell { padding-left: 10px; }
+.oc.tiny .oc-acts { grid-column: 1 / -1; gap: 6px; }
+.oc.tiny .oc-acts .oc-btn { flex: 1; min-width: 0; padding: 0 6px; }
+.oc.tiny .oc-card { scroll-margin-bottom: 200px; }
+
+@media (prefers-reduced-motion: reduce) {
+    .oc, .oc *, .oc *::before, .oc *::after { transition: none !important; }
+}
