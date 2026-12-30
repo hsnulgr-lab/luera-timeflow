@@ -26,7 +26,7 @@ import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
 import { Bekleyenler, SiradakiKart, UniteHalkalari } from './SalonKartlari';
-import { arriveSoon, salonNote } from '@/lib/uniteHalka';
+import { arriveSoon, dawn, packageFor, salonNote } from '@/lib/uniteHalka';
 import {
     etaLabel, freedSlots, freedSoon, holders, isMissed, lateChain, oldUnpaid, reminderReply, renewalDue, saate, saatte, staffAway, staffOnShift, staffUntil, waitAdvice, type Away, type LateNext,
 } from '@/lib/panelGun';
@@ -1047,12 +1047,14 @@ export function GuzellikDashboard() {
                                     time={nextUp?.startTime}
                                     eta={etaText}
                                     soon={Boolean(nextUp) && arriveSoon(nextUp.startTime, nowMin)}
+                                    rise={nextUp ? dawn(nextUp.startTime, nowMin) : 0}
                                     group={nextGroup.map((r) => {
-                                        const pk = pkgByCustomer.get(r.customerId);
+                                        const pk = packageFor(packages, r.customerId, r.service);
                                         return {
                                             id: r.id,
                                             name: mask(r.customerName),
-                                            detail: [r.service, r.staffName].filter(Boolean).join(' · '),
+                                            service: r.service,
+                                            staff: r.staffName,
                                             reply: replyOf(r),
                                             pkg: pk && { title: pk.title, done: pk.sessionsDone, total: pk.sessionCount },
                                         };

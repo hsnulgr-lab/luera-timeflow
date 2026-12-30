@@ -73,3 +73,50 @@ export function salonNote(units: RingUnit[], nowMin: number): { over: string | n
 
 /** Randevunun saati geldi mi (son 15 dk ya da gecikmiş)? Düğme o zaman turuncu olur. */
 export const arriveSoon = (startTime: string, nowMin: number): boolean => toMin(startTime) - nowMin <= ARRIVE_SOON;
+
+/** Güneş bu kadar dakika kala buzlu camın arkasından görünmeye başlar. */
+export const DAWN_FROM = 45;
+
+/**
+ * Sıradaki kartındaki güneşin yüksekliği: 45 dk ve öncesinde 0 (camın arkasında),
+ * saati gelince ve gecikince 1 (tam doğmuş).
+ */
+export const dawn = (startTime: string, nowMin: number): number =>
+    Math.min(1, Math.max(0, (DAWN_FROM - (toMin(startTime) - nowMin)) / DAWN_FROM));
+
+export interface PackagePlan {
+    customerId: string;
+    title: string;
+    status: string;
+    sessionCount: number;
+    sessionsDone: number;
+}
+
+/**
+ * Kartta hakları gösterilecek paket. Müşterinin birden çok paketi varsa bugünkü
+ * işlemin paketi öne geçer, yoksa bitmeye en yakın olan. Ad karşılaştırması yalnız
+ * sıralama içindir: kart paketin adını her zaman yazar.
+ */
+export function packageFor<T extends PackagePlan>(plans: T[], customerId: string | undefined, service: string | undefined): T | undefined {
+    const low = (v: string) => v.toLocaleLowerCase('tr').trim();
+    const wanted = (service ?? '').split(',').map(low).filter(Boolean);
+    const match = (p: T) => wanted.some((w) => low(p.title).includes(w));
+    return plans
+        .filter((p) => p.status === 'active' && p.customerId === customerId && p.sessionCount > 0)
+        .sort((a, b) => Number(match(b)) - Number(match(a)) || b.sessionsDone / b.sessionCount - a.sessionsDone / a.sessionCount)[0];
+}
+
+/** Paketin kalan hakkı: halkanın içindeki sayı, dolu payı ve yanındaki söz. */
+export function rightsRing(done: number, total: number): { left: number; ratio: number; word: string } {
+    const left = Math.min(total, Math.max(0, total - done));
+    return { left, ratio: total > 0 ? left / total : 0, word: left === 0 ? 'hak bitti' : left === 1 ? 'son hak' : 'hak kaldı' };
+}
+
+/** Aynı kalan, tek satır yazı hâli: "3 hak kaldı", "Son hak", "Hak bitti". */
+export function rightsLeft(done: number, total: number): string {
+    const { left, word } = rightsRing(done, total);
+    return left > 1 ? `${left} ${word}` : word.charAt(0).toLocaleUpperCase('tr-TR') + word.slice(1);
+}
+
+/** Paket adının sonundaki "· 8 seans" düşer: kartta kalan hak yazıyor, iki sayı yan yana karışır. */
+export const packageName = (title: string): string => title.replace(/\s*[·–-]\s*\d+\s*seans(lık)?\s*$/iu, '').trim() || title;

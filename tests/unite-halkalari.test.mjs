@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { arriveSoon, salonNote, unitRing } from '../src/lib/uniteHalka.ts';
+import { readFileSync } from 'node:fs';
+import { arriveSoon, dawn, packageFor, packageName, rightsLeft, rightsRing, salonNote, unitRing } from '../src/lib/uniteHalka.ts';
 
 // "Şu an salonda" halkaları (2026-12-30): kullanıcı üç taslak arasından seçti.
 const at = (hm) => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
@@ -58,4 +59,48 @@ test('"Geldi" düğmesi son 15 dakikada ve gecikince turuncu', () => {
     assert.equal(arriveSoon('15:30', at('15:14')), false);
     assert.equal(arriveSoon('15:30', at('15:15')), true);
     assert.equal(arriveSoon('15:30', at('15:42')), true);
+});
+
+// Buzlu camlı Sıradaki kartı (2026-12-30)
+test('güneş 45 dakika kala doğmaya başlar, saatinde tam doğar, gecikince batmaz', () => {
+    assert.equal(dawn('15:00', at('12:00')), 0);
+    assert.equal(dawn('15:00', at('14:15')), 0);
+    assert.equal(dawn('15:00', at('14:30')), 1 / 3);
+    assert.equal(dawn('15:00', at('15:00')), 1);
+    assert.equal(dawn('15:00', at('15:40')), 1);
+});
+
+test('kartta bugünkü işlemin paketi öne geçer, yoksa bitmeye en yakın olan', () => {
+    const plan = (title, sessionsDone, sessionCount, more) => ({ customerId: 'z', title, status: 'active', sessionsDone, sessionCount, ...more });
+    const agda = plan('Ağda paketi', 1, 6);
+    const lazer = plan('Lazer epilasyon · 8 seans', 7, 8);
+    assert.equal(packageFor([lazer, agda], 'z', 'Ağda'), agda);
+    assert.equal(packageFor([lazer, agda], 'z', 'Manikür, Ağda'), agda);
+    assert.equal(packageFor([agda, lazer], 'z', 'Manikür'), lazer);
+    assert.equal(packageFor([agda, lazer], 'z', undefined), lazer);
+    assert.equal(packageFor([agda], 'baskasi', 'Ağda'), undefined);
+    assert.equal(packageFor([plan('Ağda paketi', 6, 6, { status: 'completed' })], 'z', 'Ağda'), undefined);
+});
+
+test('paketin kalanı sade yazılır', () => {
+    assert.equal(rightsLeft(3, 6), '3 hak kaldı');
+    assert.equal(rightsLeft(5, 6), 'Son hak');
+    assert.equal(rightsLeft(6, 6), 'Hak bitti');
+    assert.equal(rightsLeft(7, 6), 'Hak bitti');
+    assert.deepEqual(rightsRing(3, 6), { left: 3, ratio: 0.5, word: 'hak kaldı' });
+    assert.deepEqual(rightsRing(7, 8), { left: 1, ratio: 0.125, word: 'son hak' });
+    assert.deepEqual(rightsRing(9, 8), { left: 0, ratio: 0, word: 'hak bitti' });
+    assert.deepEqual(rightsRing(0, 0), { left: 0, ratio: 0, word: 'hak bitti' });
+    assert.equal(packageName('Lazer epilasyon · 8 seans'), 'Lazer epilasyon');
+    assert.equal(packageName('Ağda paketi'), 'Ağda paketi');
+    assert.equal(packageName('8 seans'), '8 seans');
+});
+
+test('"Geldi": kayıt hemen gider, çift basış ve yarım kaydırma işlenmez', () => {
+    const kart = readFileSync(new URL('../src/components/dashboard/SalonKartlari.tsx', import.meta.url), 'utf8');
+    assert.match(kart, /if \(busyId \|\| leaving\) return;\s*setLeaving\([^;]*;\s*onArrived\(c\.id\);/);
+    assert.match(kart, /if \(!slid\.current \|\| e\.detail === 0\) onFire\(\)/);
+    // Işık kartın dışına taşar; hidden olsaydı odak kartın içini kaydırırdı
+    const css = readFileSync(new URL('../src/components/dashboard/salonKartlari.css', import.meta.url), 'utf8');
+    assert.match(css, /\.gz-ops \.sn-card \{[^}]*overflow: clip/);
 });
