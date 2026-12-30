@@ -59,8 +59,10 @@
 .bsm .eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--dc-muted); }
 
 .bsm-scrim { position: absolute; inset: 0; background: var(--bsm-scrim); backdrop-filter: blur(2px); }
+/* Ortalama translate(-50%, -50%) ile DEĞİL: pencere yarım piksele oturunca uzman
+   başlığının üstünden alttaki seansın yazısı sızıyordu. */
 .bsm-modal {
-    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    position: absolute; inset: 0; margin: auto; height: fit-content;
     width: 1040px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px);
     display: flex; flex-direction: column; overflow: hidden;
     background: var(--dc-card); border: 1px solid var(--dc-border); border-radius: 22px;
@@ -218,8 +220,8 @@
 /* Dolu formda dışarı tıklama kapatmaz; pencere hafifçe "burada" der */
 .bsm-modal.nudge { animation: bsm-nudge .32s ease-out; }
 @keyframes bsm-nudge {
-    0%, 100% { transform: translate(-50%, -50%) scale(1); }
-    40% { transform: translate(-50%, -50%) scale(1.012); }
+    0%, 100% { transform: scale(1); }
+    40% { transform: scale(1.012); }
 }
 @media (prefers-reduced-motion: reduce) { .bsm-modal.nudge { animation: none; } }
 @media (prefers-reduced-motion: reduce) { .bsm-cal-body .sel { animation: none; } }

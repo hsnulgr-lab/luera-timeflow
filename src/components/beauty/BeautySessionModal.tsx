@@ -364,6 +364,9 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
     );
 
     const slotLane = lanes.find((l) => l.key === selectedLane);
+    // Uzman listesi pencere açıldıktan sonra gelirse imlecin altındaki geçici
+    // şerit ("Seans") kaybolur; o an için seçili saat yazılır, "undefined" değil.
+    const hoverLane = hover ? lanes.find((l) => l.key === hover.lane) : undefined;
     const slotBad = Boolean(slot && slotLane && (laneBusy(slotLane, slot) || isPast(slot)));
 
     const searchResults = useMemo(() => {
@@ -653,9 +656,9 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
                             <div className="bsm-sec-h">
                                 <span className="eyebrow">Saat</span>
                                 {/* İmlecin altındaki yer yazılır — tıklamadan nereye konacağı görünsün */}
-                                <span className={cn('note', hover && 'live')}>
-                                    {hover
-                                        ? `${lanes.find((l) => l.key === hover.lane)?.label} · ${hover.t}–${addMinutes(hover.t, duration)}`
+                                <span className={cn('note', hoverLane && 'live')}>
+                                    {hover && hoverLane
+                                        ? `${hoverLane.label} · ${hover.t}–${addMinutes(hover.t, duration)}`
                                         : slot ? `${duration} dk · ${slot}–${addMinutes(slot, duration)}` : `Boş yere tıkla · ${duration} dk`}
                                 </span>
                             </div>
