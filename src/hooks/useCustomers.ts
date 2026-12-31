@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { loadFailed, useOnReconnect } from '@/lib/baglantiUyarisi';
 import { useAuth } from '@/contexts/AuthContext';
 import { readCache, writeCache } from '@/lib/swrCache';
+import { readCustomerRows, readVisitRows } from '@/lib/musteriOkuma';
 import { todayISO, toISODate } from '@/utils/date';
 import type { Customer, NeredenKey } from '@/types';
 import { isNeredenKey } from '@/lib/nereden';
@@ -114,17 +115,13 @@ export function useCustomers() {
     // durur. Bunlar olmadan Paketler/Dashboard'da satır adı "Müşteri" görünüp
     // butonlar sessizce ölüyordu; kök sebep buydu.
     const fetchArchived = useCallback(async (resolvedOrgId: string) => {
-        const { data, error } = await supabase
-            .from('customers')
-            .select('*')
-            .eq('organization_id', resolvedOrgId)
-            .eq('is_active', false);
+        const { rows, error } = await readCustomerRows<CustomerDbRow>(supabase, resolvedOrgId, false);
         if (error) { console.error('Pasif müşteriler yüklenemedi:', error); return; }
         if (!isMountedRef.current || activeOrgRef.current !== resolvedOrgId) return;
-        setArchived((data || []).map((row) => mapDbCustomer(row as CustomerDbRow)));
+        setArchived(rows.map(mapDbCustomer));
     }, []);
 
-    // ─── Müşterileri getir (N+1 fix: 3 sorgu → 1 sorgu) ─────────────────────
+    // ─── Müşterileri getir ──────────────────────────────────────────────────
     const fetchCustomers = useCallback(async (resolvedOrgId: string) => {
         setError(null);
         const requestGeneration = ++requestGenerationRef.current;
@@ -148,13 +145,15 @@ export function useCustomers() {
             setIsLoading(true);
         }
 
-        // Müşterileri getir
-        const { data, error } = await supabase
-            .from('customers')
-            .select('*')
-            .eq('organization_id', resolvedOrgId)
-            .eq('is_active', true)
-            .order('created_at', { ascending: false });
+        // Müşteriler ve randevuları aynı anda okunur; ikisi de işletmeye göre
+        // sorulur, müşteri sayısı arttıkça bozulmaz (bkz. lib/musteriOkuma).
+        const [
+            { rows: customerList, error },
+            { rows: reservations, error: reservationsError },
+        ] = await Promise.all([
+            readCustomerRows<CustomerDbRow>(supabase, resolvedOrgId, true),
+            readVisitRows<ReservationMetricRow>(supabase, resolvedOrgId),
+        ]);
 
         if (!isCurrentRequest()) return;
 
@@ -166,7 +165,6 @@ export function useCustomers() {
             return;
         }
 
-        const customerList = (data || []) as CustomerDbRow[];
         if (customerList.length === 0) {
             setCustomers([]);
             writeCache(cacheKey, []);
@@ -174,19 +172,9 @@ export function useCustomers() {
             return;
         }
 
-        // Tüm müşteri ID'leri için rezervasyonları tek sorguda getir (N+1 fix)
-        const customerIds = customerList.map(customer => customer.id);
-        const { data: reservations, error: reservationsError } = await supabase
-            .from('reservations')
-            .select('customer_id, date, start_time, status, service_ended_at')
-            .in('customer_id', customerIds)
-            .order('date', { ascending: false });
-
-        if (!isCurrentRequest()) return;
-
         if (reservationsError) {
-            // Rezervasyon zenginleştirmesi başarısız olduğunda `reservations || []`
-            // ile devam etmek tüm geçmişi sıfırlayıp sağlam cache'i bozuyordu. Temel
+            // Rezervasyon zenginleştirmesi başarısız olduğunda eksik listeyle
+            // devam etmek tüm geçmişi sıfırlayıp sağlam cache'i bozuyordu. Temel
             // hasta kaydını tazele, ancak son bilinen metrikleri koru ve bu kısmi
             // sonucu cache'e yazma; sonraki refetch gerçek geçmişi yeniden hesaplar.
             const cachedById = new Map((cached || []).map(customer => [customer.id, customer]));
@@ -220,7 +208,7 @@ export function useCustomers() {
         const now = new Date();
         const nowTime = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
 
-        for (const res of (reservations || []) as ReservationMetricRow[]) {
+        for (const res of reservations) {
             if (!res.customer_id) continue;
             countMap.set(res.customer_id, (countMap.get(res.customer_id) || 0) + 1);
 

@@ -300,6 +300,8 @@
 .tfv2-glance-item span { margin-top: 1px; overflow: hidden; color: var(--tfv2-muted); font-size: 13px; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
 .tfv2-glance-item.is-alert strong::before, .tfv2-glance-item.is-safe strong::before { content: ""; display: inline-block; width: 7px; height: 7px; margin: 0 7px 2px 0; border-radius: 50%; background: currentColor; }
 .tfv2-glance-item.is-alert strong { color: var(--tfv2-amber); }
+/* Sağlık uyarısı kesilmez: uzun alerji yazısı alt satıra iner */
+.tfv2-glance-item.is-alert span { overflow: visible; white-space: normal; }
 .tfv2-glance-item.is-safe strong { color: var(--tfv2-green); }
 
 .tfv2-guidance { display: flex; align-items: center; gap: 12px; margin: 18px 24px 0; padding: 13px 15px; border: 1px solid var(--tfv2-guidance-line); border-radius: 15px; background: var(--tfv2-guidance-bg); }
@@ -368,6 +370,7 @@
 .tfv2-note-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
 .tfv2-note-head strong { font-size: 14px; }
 .tfv2-note p { margin: 0; color: var(--tfv2-muted); font-size: 13px; }
+.tfv2-note p + p { margin-top: 8px; }
 .tfv2-note.is-alert { border-color: var(--tfv2-note-alert-line); background: var(--tfv2-note-alert-bg); }
 .tfv2-note.is-alert .tfv2-note-head { color: var(--tfv2-amber); }
 .tfv2-note.is-safe .tfv2-note-head { color: var(--tfv2-green); }

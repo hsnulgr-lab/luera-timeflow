@@ -11,6 +11,7 @@ import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/utils/cn';
 import { computePatientFinance, planRemaining, type PatientFinance } from '@/lib/patientBalance';
 import { evaluateEligibility } from '@/lib/serviceEligibility';
+import { filledText, healthNotes } from '@/lib/saglikNotu';
 import { normalizePhone, waLink } from '@/lib/phone';
 import { profileForSector, type FieldDef } from '@/lib/sectorProfiles';
 import { reservationPrice } from '@/utils/reservationServices';
@@ -281,8 +282,12 @@ export function BeautyCustomersPage() {
         const openPkgs = pkgs.filter((p) => p.status === 'active' && p.sessionsDone < p.sessionCount);
         const donePkgs = pkgs.filter((p) => p.sessionsDone >= p.sessionCount);
         const loyaltyReady = Boolean(settings.loyaltyEnabled) && (selected.loyaltyStamps ?? 0) >= (settings.loyaltyThreshold ?? 10);
-        const allergy = String(selected.customFields?.alerji || '').trim();
-        const skin = String(selected.customFields?.cilt_tipi || '').trim();
+        const health = healthNotes(selected);
+        // İşlemden önce bilinmesi gereken her şey. "Uygunluk" ve "Sabit not" yalnız
+        // hamileliğe bakıyordu; alerjisi yazılı müşteride yeşille "Hazır, bilinen
+        // kısıt yok" diyordu (2027-01-01).
+        const warnings = [...risks.map((r) => r.label), ...health];
+        const skin = filledText(selected, 'cilt_tipi');
 
         // Tercih edilen uzman: geçmişte en çok çalıştığı kişi
         const staffCount = new Map<string, number>();
@@ -291,7 +296,7 @@ export function BeautyCustomersPage() {
 
         const flags: Flag[] = [];
         for (const r of risks) flags.push({ label: r.label, tone: 'amber' });
-        if (allergy) flags.push({ label: `Alerji: ${allergy}`, tone: 'amber' });
+        for (const label of health) flags.push({ label, tone: 'amber' });
         if (skin) flags.push({ label: `Cilt: ${skin}`, tone: 'blue' });
         if ((selected.loyaltyStamps ?? 0) > 0) {
             flags.push({ label: `Sadakat ${selected.loyaltyStamps}/${settings.loyaltyThreshold ?? 10}`, tone: 'violet' });
@@ -355,7 +360,7 @@ export function BeautyCustomersPage() {
         }
 
         return {
-            history, pkgs, activePkgs, next, risks, bal, rights, gone, events, priorities, flags, focus, guidance,
+            history, pkgs, activePkgs, next, warnings, bal, rights, gone, events, priorities, flags, focus, guidance,
             fin, openPkgs, donePkgs, lastPay: pays[0] as Payment | undefined,
             favStaff: favStaff ? staffName.get(favStaff[0]) : undefined,
         };
@@ -549,10 +554,10 @@ export function BeautyCustomersPage() {
                                     <strong>{dossier.bal > 0 ? `${fmtTL(dossier.bal)} borç` : 'Borç yok'}</strong>
                                     <span>{selected.lastVisit ? `Son ziyaret ${fmtShort(selected.lastVisit)}` : 'Ziyaret yok'}</span>
                                 </div>
-                                <div className={`tfv2-glance-item ${dossier.risks.length > 0 ? 'is-alert' : 'is-safe'}`}>
+                                <div className={`tfv2-glance-item ${dossier.warnings.length > 0 ? 'is-alert' : 'is-safe'}`}>
                                     <small>Uygunluk</small>
-                                    <strong>{dossier.risks.length > 0 ? 'Dikkat' : 'Hazır'}</strong>
-                                    <span>{dossier.risks.length > 0 ? dossier.risks.map((r) => r.label).join(', ') : 'Bilinen kısıt yok'}</span>
+                                    <strong>{dossier.warnings.length > 0 ? 'Dikkat' : 'Hazır'}</strong>
+                                    <span>{dossier.warnings.length > 0 ? dossier.warnings.join(' · ') : 'Bilinen kısıt yok'}</span>
                                 </div>
                             </div>
 
@@ -616,14 +621,18 @@ export function BeautyCustomersPage() {
                                             </section>
                                             <section className="tfv2-section">
                                                 <div className="tfv2-section-head"><h3>Sabit not</h3><small>Personel görünümü</small></div>
-                                                <div className={`tfv2-note ${dossier.risks.length > 0 ? 'is-alert' : 'is-safe'}`}>
+                                                <div className={`tfv2-note ${dossier.warnings.length > 0 ? 'is-alert' : 'is-safe'}`}>
                                                     <div className="tfv2-note-head">
-                                                        <TfIcon name={dossier.risks.length > 0 ? 'alert' : 'shield'} className="tfv2-icon-sm" />
-                                                        <strong>{dossier.risks.length > 0 ? 'Kontrol gerekli' : 'Bilinen kısıt yok'}</strong>
+                                                        <TfIcon name={dossier.warnings.length > 0 ? 'alert' : 'shield'} className="tfv2-icon-sm" />
+                                                        <strong>{dossier.warnings.length > 0 ? 'Kontrol gerekli' : 'Bilinen kısıt yok'}</strong>
                                                     </div>
-                                                    <p>{dossier.risks.length > 0
-                                                        ? `${dossier.risks.map((r) => r.label).join(', ')}. İşlem öncesi müşteri kaydıyla birlikte doğrulayın.`
-                                                        : selected.notes || 'Kayıtlı özel not bulunmuyor.'}</p>
+                                                    {dossier.warnings.length > 0 && (
+                                                        <p>{dossier.warnings.join(' · ')}. İşlem öncesi müşteri kaydıyla birlikte doğrulayın.</p>
+                                                    )}
+                                                    {/* Uyarı, salonun yazdığı notun yerine geçmez; ikisi de görünür */}
+                                                    {(selected.notes || dossier.warnings.length === 0) && (
+                                                        <p>{selected.notes || 'Kayıtlı özel not bulunmuyor.'}</p>
+                                                    )}
                                                 </div>
                                             </section>
                                         </aside>

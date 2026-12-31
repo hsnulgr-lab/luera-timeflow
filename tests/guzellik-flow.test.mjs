@@ -205,6 +205,7 @@ test('karttan taşınan işlevler Müşteriler profilinde', () => {
     assert.match(customerPage, /label: 'Hesap özeti'/);               // ekstre
     assert.match(customerPage, /label: 'Paket yenileme'/);            // yenileme teklifi
     assert.match(customerPage, /Toplam paket tutarı/);                // finans dökümü
-    assert.match(customerPage, /customFields\?\.alerji/);              // alerji etiketi
-    assert.match(customerPage, /customFields\?\.cilt_tipi/);           // cilt tipi etiketi
+    assert.match(customerPage, /const health = healthNotes\(selected\);/); // alerji etiketi (kural: lib/saglikNotu)
+    assert.match(customerPage, /for \(const label of health\) flags\.push\(/);
+    assert.match(customerPage, /filledText\(selected, 'cilt_tipi'\)/);  // cilt tipi etiketi
 });

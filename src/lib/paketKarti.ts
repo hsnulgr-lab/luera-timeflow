@@ -3,6 +3,7 @@ import type { Customer, Reservation, TreatmentPlanStatus } from '@/types';
 import { opsItem, planOfSession, toHM, toMin } from './cizelge.ts';
 import { installmentDueDate } from './installmentSchedule.ts';
 import { packageRights } from './packageRights.ts';
+import { filledText } from './saglikNotu.ts';
 import { packageName } from './uniteHalka.ts';
 
 // ── Paketler sayfası: seans kartı ───────────────────────────────────────────
@@ -167,16 +168,11 @@ const firstName = (name?: string) => (name ?? '').trim().split(/\s+/)[0] ?? '';
 
 // Randevuyu açan sistemin kendi yazdığı notlar; seans notu değildir
 export const SYSTEM_NOTE = /^(WhatsApp AI randevu|WhatsApp asistanı|Bekleme listesinden|Randevusuz — kapıda eklendi)/;
-const NOTHING = /^(yok|hayır|hayir|bilmiyor|bilinmiyor|-+|\.+)$/iu;
 
 /** Müşterinin seansta bilinmesi gereken bilgileri, tek satır. */
 export function customerInfo(c?: Customer): string {
     if (!c) return '';
-    const text = (key: string) => {
-        const v = c.customFields?.[key];
-        const s = typeof v === 'string' ? v.trim() : '';
-        return s && !NOTHING.test(s) ? s : '';
-    };
+    const text = (key: string) => filledText(c, key);
     const out: string[] = [];
     const skin = text('cilt_tipi');
     if (skin) out.push(`${skin} cilt`);
