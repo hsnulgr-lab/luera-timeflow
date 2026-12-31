@@ -932,6 +932,8 @@ function useReservationsState() {
                         .eq('id', id);
                     result = { counted: true, done, total, completed: done >= total };
                 }
+                // Seans bu arada geri alınmış (156): hak düşmedi, işaret de basılmaz.
+                if (result.reason === 'not_completed') return;
                 setReservations(prev => prev.map(r => r.id === id
                     ? { ...r, customFields: { ...r.customFields, paket_sayildi: true } } : r));
                 if (!result.counted) {

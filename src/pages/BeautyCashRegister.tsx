@@ -26,6 +26,7 @@ import type { PaymentMethod, Reservation } from '@/types';
 import { buildSalonCashTickets, ticketContaining } from '@/lib/salonCashTickets';
 import { todayISO, toISODate } from '@/utils/date';
 import { packageRights } from '@/lib/packageRights';
+import { readPlanPayments } from '@/lib/paketOdemeleri';
 import { KasaGunSonu, KasaHareketleri } from '@/components/kasa/KasaDefteri';
 import './beautyCash.css';
 import { adisyonExtras, reservationServiceLines, reservationPrice } from '@/utils/reservationServices';
@@ -189,13 +190,8 @@ export function BeautyCashRegister({
     const [paidByPlan, setPaidByPlan] = useState<Map<string, number>>(new Map());
     const loadPaidByPlan = useCallback(async () => {
         if (!orgId || !profile.packagesEnabled) return;
-        const { data, error } = await supabase.from('payments')
-            .select('treatment_plan_id, amount')
-            .eq('organization_id', orgId).not('treatment_plan_id', 'is', null);
-        if (error) { console.error(error); return; }
-        const m = new Map<string, number>();
-        for (const p of data || []) m.set(p.treatment_plan_id, (m.get(p.treatment_plan_id) || 0) + Number(p.amount));
-        setPaidByPlan(m);
+        const paid = await readPlanPayments(orgId);
+        if (paid) setPaidByPlan(new Map([...paid].map(([planId, p]) => [planId, p.total])));
     }, [orgId, profile.packagesEnabled]);
     useEffect(() => {
         if (!profile.packagesEnabled) return;

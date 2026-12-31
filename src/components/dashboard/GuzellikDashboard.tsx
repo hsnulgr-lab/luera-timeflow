@@ -324,7 +324,7 @@ export function GuzellikDashboard() {
                 brief: `${plan.sessionCount - plan.sessionsDone} seans hakkı`,
                 actionLabel: 'Seans planla',
                 actionKind: 'ink',
-                run: () => setModalCustomer(customer),
+                run: () => { setModalPreset({ planId: plan.id }); setModalCustomer(customer); },
             })),
             // 60+ gündür uğramamış
             ...lost.map((c): Opportunity => ({

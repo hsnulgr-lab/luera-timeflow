@@ -26,6 +26,7 @@ import { useInstallmentSchedules } from '@/hooks/useInstallmentSchedules';
 import { useCashEnabled } from '@/hooks/useModules';
 import { todayISO } from '@/utils/date';
 import { packageRights } from '@/lib/packageRights';
+import { readPlanPayments } from '@/lib/paketOdemeleri';
 import type { Customer, PaymentMethod, Reservation, Service } from '@/types';
 import './beautyPackages.css';
 
@@ -125,6 +126,7 @@ export function BeautyPackages() {
     const [saleOpen, setSaleOpen] = useState(false);
     const [saleCustomerId, setSaleCustomerId] = useState<string | null>(null);
     const [modalCustomer, setModalCustomer] = useState<Customer | null | undefined>(undefined);
+    const [modalPlanId, setModalPlanId] = useState<string | undefined>(undefined);
 
     // Müşteri kartından "Paket Sat" ile gelindiğinde (?sat=<id>) satış drawer'ını
     // o müşteri seçili olarak aç; param'ı temizle ki geri/yenilemede tekrar açılmasın.
@@ -151,22 +153,11 @@ export function BeautyPackages() {
     const [history, setHistory] = useState<{ kind: 'sale' | 'payment' | 'session'; label: string; sub: string; when: string; tone: string }[]>([]);
     const [editRes, setEditRes] = useState<Reservation | null>(null);
 
-    // Plan bazlı ödemeler (bakiye + son ödeme) — tek sorgu
+    // Plan bazlı ödemeler (bakiye + son ödeme)
     const loadPaid = useCallback(async () => {
         if (!orgId) return;
-        const { data, error } = await supabase.from('payments')
-            .select('treatment_plan_id, amount, paid_at')
-            .eq('organization_id', orgId).not('treatment_plan_id', 'is', null);
-        if (error) { console.error(error); return; }
-        const map = new Map<string, { total: number; lastAt: string | null }>();
-        for (const p of data || []) {
-            const prev = map.get(p.treatment_plan_id) || { total: 0, lastAt: null };
-            map.set(p.treatment_plan_id, {
-                total: prev.total + Number(p.amount),
-                lastAt: !prev.lastAt || p.paid_at > prev.lastAt ? p.paid_at : prev.lastAt,
-            });
-        }
-        setPaidByPlan(map);
+        const map = await readPlanPayments(orgId);
+        if (map) setPaidByPlan(map);
     }, [orgId]);
     useEffect(() => { void loadPaid(); }, [loadPaid, packages]);
 
@@ -383,13 +374,20 @@ export function BeautyPackages() {
         await refresh();
     };
 
+    // Yeni seans penceresi, basılan paket seçili olarak.
+    const planSession = (p: Pkg) => {
+        if (!p.customer) return;
+        setModalPlanId(p.raw.id);
+        setModalCustomer(p.customer);
+    };
+
     // Satır sonundaki tek buton — paketin o anki durumuna göre asıl işi yapar.
     const rowAction = (p: Pkg): { label: string; run: () => void } => {
         if (p.state === 'paused') return { label: 'Detay', run: () => openDetail(p.raw.id) };
         if (p.needsRenewal) return { label: 'Yenile', run: () => void sendRenewalOffer(p) };
         if (cashOn && p.balance > 0) return { label: 'Kasaya', run: () => sendToKasa(p) };
         if (p.available > 0 && !p.next && p.customer && !isArchivedCustomer(p.raw.customerId)) {
-            return { label: 'Planla', run: () => setModalCustomer(p.customer!) };
+            return { label: 'Planla', run: () => planSession(p) };
         }
         return { label: 'Detay', run: () => openDetail(p.raw.id) };
     };
@@ -811,7 +809,7 @@ export function BeautyPackages() {
                                 ) : (
                                     <button className="button primary" disabled={!selected.customer || isArchivedCustomer(selected.raw.customerId) || selected.state === 'completed'}
                                         title={!selected.customer ? 'Müşteri kaydı yok' : isArchivedCustomer(selected.raw.customerId) ? 'Müşteri pasif' : selected.state === 'completed' ? 'Paket bitti' : undefined}
-                                        onClick={() => selected.customer && setModalCustomer(selected.customer)}>
+                                        onClick={() => planSession(selected)}>
                                         <CalendarPlus size={14} />Seans planla
                                     </button>
                                 )}
@@ -844,7 +842,7 @@ export function BeautyPackages() {
             )}
 
             {modalCustomer !== undefined && (
-                <BeautySessionModal customer={modalCustomer} onClose={() => setModalCustomer(undefined)} onCreated={() => { setModalCustomer(undefined); void refresh(); }} />
+                <BeautySessionModal customer={modalCustomer} preset={{ planId: modalPlanId }} onClose={() => setModalCustomer(undefined)} onCreated={() => { setModalCustomer(undefined); void refresh(); }} />
             )}
             
             {editRes && (

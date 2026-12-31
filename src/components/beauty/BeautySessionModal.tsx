@@ -39,6 +39,8 @@ export interface SessionPreset {
     slot?: string;          // HH:mm
     staffId?: string;
     resourceId?: string;
+    /** "Planla" basılan paket: müşterinin ilk paketi değil, bu seçili gelir. */
+    planId?: string;
 }
 
 interface Props {
@@ -184,15 +186,21 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
             : [...prev, s]);
     };
 
-    // Müşteri seçilince aktif paketi otomatik öner (async yüklenen plandan tek sefer
-    // başlangıç seçimi — meşru effect kullanımı).
+    // Müşteri seçilince aktif paketi otomatik öner (async yüklenen plandan
+    // başlangıç seçimi — meşru effect kullanımı). Seçilmiş paket korunur: liste
+    // başka cihazdaki bir randevuyla da yenileniyor, o an seçim ilk pakete
+    // dönüyordu ve seans yanlış paketten düşüyordu. Belli bir paket istendiyse
+    // (planId) ya da seçilenin hakkı dolduysa yerine başka paket KONMAZ.
+    const wantedPlan = preset?.planId;
     useEffect(() => {
         if (activePlans.length > 0 && !hasServices) {
             const allowed = activePlans.filter((p) => !blockedFor({ name: p.title }).blocked);
-            // eslint-disable-next-line react-hooks/set-state-in-effect
-            setSelectedPlan(allowed[0] || null);
+            setSelectedPlan((prev) => {
+                const id = prev?.id ?? wantedPlan;
+                return (id ? allowed.find((p) => p.id === id) : allowed[0]) ?? null;
+            });
         }
-    }, [activePlans, blockedFor, hasServices]);
+    }, [activePlans, blockedFor, hasServices, wantedPlan]);
 
     const services: Service[] = settings.services || [];
     const activeResources = useMemo(() => resources.filter((r) => r.isActive).sort((a, b) => a.sort - b.sort), [resources]);

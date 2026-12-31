@@ -7,6 +7,7 @@ import { useCustomers } from '@/hooks/useCustomers';
 import { useOrgPackages, type OrgPackage } from '@/hooks/useOrgPackages';
 import { useReservations } from '@/hooks/useReservations';
 import { supabase } from '@/lib/supabase';
+import { readPlanPayments } from '@/lib/paketOdemeleri';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
 import { cn } from '@/utils/cn';
@@ -93,29 +94,15 @@ function PackagesPageDefault() {
     const setFilter = (k: FilterKey) => setParams(k === 'all' ? {} : { f: k }, { replace: true });
     const [query, setQuery] = useState('');
     const [modalCustomer, setModalCustomer] = useState<Customer | null | undefined>(undefined);
+    const [modalPlanId, setModalPlanId] = useState<string | undefined>(undefined);
     const [offering, setOffering] = useState<string | null>(null);
     const today = todayISO();
 
-    // Plan bazlı ödemeler — tek sorgu, kalan bakiye + son ödeme tarihi
+    // Plan bazlı ödemeler — kalan bakiye + son ödeme tarihi
     useEffect(() => {
         if (!orgId) return;
         let alive = true;
-        void supabase.from('payments')
-            .select('treatment_plan_id, amount, paid_at')
-            .eq('organization_id', orgId)
-            .not('treatment_plan_id', 'is', null)
-            .then(({ data, error }) => {
-                if (!alive || error) { if (error) console.error(error); return; }
-                const map = new Map<string, { total: number; lastAt: string | null }>();
-                for (const p of data || []) {
-                    const prev = map.get(p.treatment_plan_id) || { total: 0, lastAt: null };
-                    map.set(p.treatment_plan_id, {
-                        total: prev.total + Number(p.amount),
-                        lastAt: !prev.lastAt || p.paid_at > prev.lastAt ? p.paid_at : prev.lastAt,
-                    });
-                }
-                setPaidByPlan(map);
-            });
+        void readPlanPayments(orgId).then((map) => { if (alive && map) setPaidByPlan(map); });
         return () => { alive = false; };
     }, [orgId, packages]);
 
@@ -270,7 +257,7 @@ function PackagesPageDefault() {
                             <h1 className="text-[20px] font-extrabold text-[var(--dc-ink)] tracking-[-0.03em]">Paketler</h1>
                             <p className="text-[12px] text-[var(--dc-muted)] mt-0.5">{counts.all} paket · {counts.active} aktif</p>
                         </div>
-                        <button onClick={() => setModalCustomer(null)} className="ml-auto flex items-center gap-1.5 bg-[var(--dc-inkbox)] text-[var(--dc-inkbox-fg)] px-5 min-h-[42px] rounded-full text-[13px] font-bold transition-all hover:-translate-y-px"><Plus className="w-3.5 h-3.5" />Yeni Seans</button>
+                        <button onClick={() => { setModalPlanId(undefined); setModalCustomer(null); }} className="ml-auto flex items-center gap-1.5 bg-[var(--dc-inkbox)] text-[var(--dc-inkbox-fg)] px-5 min-h-[42px] rounded-full text-[13px] font-bold transition-all hover:-translate-y-px"><Plus className="w-3.5 h-3.5" />Yeni Seans</button>
                     </div>
 
                     {/* KPI şeridi */}
@@ -382,7 +369,7 @@ function PackagesPageDefault() {
                                             ) : (
                                                 <button disabled={!r.customer || isArchivedCustomer(r.pkg.customerId)}
                                                     title={!r.customer ? 'Müşteri kaydı silinmiş' : isArchivedCustomer(r.pkg.customerId) ? 'Müşteri pasif — önce Müşteriler sayfasından aktifleştirin' : undefined}
-                                                    onClick={() => r.customer && setModalCustomer(r.customer)}
+                                                    onClick={() => { if (r.customer) { setModalPlanId(r.pkg.id); setModalCustomer(r.customer); } }}
                                                     className="bg-[var(--dc-inkbox)] text-[var(--dc-inkbox-fg)] text-[12.5px] font-bold px-4 min-h-[40px] rounded-full hover:bg-[var(--dc-orange)] transition-colors whitespace-nowrap disabled:opacity-40 disabled:hover:bg-[var(--dc-inkbox)] disabled:cursor-not-allowed">Seansı Planla</button>
                                             )}
                                         </div>
@@ -442,7 +429,7 @@ function PackagesPageDefault() {
             </div>
 
             {modalCustomer !== undefined && (
-                <BeautySessionModal customer={modalCustomer} onClose={() => setModalCustomer(undefined)} onCreated={() => { setModalCustomer(undefined); void refresh(); }} />
+                <BeautySessionModal customer={modalCustomer} preset={{ planId: modalPlanId }} onClose={() => setModalCustomer(undefined)} onCreated={() => { setModalCustomer(undefined); void refresh(); }} />
             )}
         </div>
     );

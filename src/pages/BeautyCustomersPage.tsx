@@ -113,6 +113,7 @@ export function BeautyCustomersPage() {
     const [privacy, setPrivacy] = useState(false);
     const [dialog, setDialog] = useState<DialogKind>(null);
     const [sessionFor, setSessionFor] = useState<Customer | null | undefined>(undefined);
+    const [sessionPlanId, setSessionPlanId] = useState<string | undefined>(undefined);
     // WhatsApp penceresi hangi şablonla açılsın (Ekstre, yenileme teklifi…)
     const [waPreset, setWaPreset] = useState<string | undefined>(undefined);
     const searchRef = useRef<HTMLInputElement>(null);
@@ -651,7 +652,7 @@ export function BeautyCustomersPage() {
                                                 open={dossier.openPkgs}
                                                 done={dossier.donePkgs}
                                                 paidByPlan={dossier.fin.paidByPlan}
-                                                onPlan={() => setSessionFor(selected)}
+                                                onPlan={(planId) => { setSessionPlanId(planId); setSessionFor(selected); }}
                                                 onSell={sellPackage}
                                                 onOffer={() => openWa('Paket yenileme')}
                                             />
@@ -801,8 +802,9 @@ export function BeautyCustomersPage() {
             {sessionFor !== undefined && (
                 <BeautySessionModal
                     customer={sessionFor}
-                    onClose={() => setSessionFor(undefined)}
-                    onCreated={() => { setSessionFor(undefined); void refreshPackages(); }}
+                    preset={{ planId: sessionPlanId }}
+                    onClose={() => { setSessionFor(undefined); setSessionPlanId(undefined); }}
+                    onCreated={() => { setSessionFor(undefined); setSessionPlanId(undefined); void refreshPackages(); }}
                 />
             )}
         </div>
@@ -866,7 +868,7 @@ const METHOD_TR: Record<string, string> = { cash: 'nakit', card: 'kart', transfe
 function PackageLedger({ customer, sector, open, done, paidByPlan, onPlan, onSell, onOffer }: {
     customer: Customer; sector?: string;
     open: TreatmentPlan[]; done: TreatmentPlan[]; paidByPlan: Map<string, number>;
-    onPlan: () => void; onSell: () => void; onOffer: () => void;
+    onPlan: (planId: string) => void; onSell: () => void; onOffer: () => void;
 }) {
     if (open.length === 0 && done.length === 0) {
         return (
@@ -898,7 +900,7 @@ function PackageLedger({ customer, sector, open, done, paidByPlan, onPlan, onSel
                         <div className="tfv2-package-foot">
                             <span>{owed > 0 ? <>Kalan <b>{fmtTL(owed)}</b> · seans başı {fmtTL(p.totalAmount / Math.max(1, p.sessionCount))}</> : 'Tamamı ödendi'}</span>
                             {/* Uygunluk kilidi tek kaynaktan: hamilelikte lazer paketi planlanmaz */}
-                            <button className="tfv2-button is-small" disabled={verdict.blocked} title={verdict.message} onClick={onPlan}>
+                            <button className="tfv2-button is-small" disabled={verdict.blocked} title={verdict.message} onClick={() => onPlan(p.id)}>
                                 {verdict.blocked ? 'Beklemede' : 'Seansı planla'}
                             </button>
                         </div>

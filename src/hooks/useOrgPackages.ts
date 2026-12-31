@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { readAllPages } from '@/lib/sayfaliOku';
 import { readCache, writeCache } from '@/lib/swrCache';
 import { useAuth } from '@/contexts/AuthContext';
 import type { TreatmentPlan, TreatmentPlanStatus } from '@/types';
@@ -21,6 +22,13 @@ export interface OrgPackage extends TreatmentPlan {
     renewalOfferedAt?: string;
     /** Son geçerlilik günü (134). Yalnız uyarı içindir, hakları kapatmaz. */
     validUntil?: string;
+}
+
+interface PackageRow {
+    id: string; customer_id: string; title: string; total_amount: number | string; status: string;
+    staff_id: string | null; reservation_id: string | null; notes: string | null; created_at: string;
+    session_count: number | null; sessions_done: number | null;
+    renewal_offered_at?: string | null; valid_until?: string | null;
 }
 
 // Güzellik "paket" motoru = treatment_plans'ın org-geneli görünümü.
@@ -46,20 +54,27 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
         // klinik tedavi planları hasta kartındaki useTreatmentPlans'tan okunur.
         // Filtre yokken güzellik fırsat kuyruğunda implant/kanal satırları
         // görünüyordu (bkz. supabase/077_plan_kind.sql).
-        const query = () => supabase
-            .from('treatment_plans')
-            .select('*')
-            .eq('organization_id', orgId)
-            .order('created_at', { ascending: false })
-            .limit(500);
+        // Sayfa sayfa: tek istekte en yeni 500 paket geliyordu, eskiler (hakkı
+        // duranlar dahil) listeden sessizce düşüyordu.
+        const query = (onlyPackages: boolean) => readAllPages<PackageRow>((from, to) => {
+            const base = supabase
+                .from('treatment_plans')
+                .select('*')
+                .eq('organization_id', orgId);
+            return (onlyPackages ? base.eq('plan_kind', 'paket') : base)
+                .order('created_at', { ascending: false })
+                .order('id')
+                .range(from, to);
+        });
 
-        let { data, error } = await query().eq('plan_kind', 'paket');
+        let { rows: data, error } = await query(true);
         // 077 uygulanmamışsa kolon yok — filtresiz devam et (eski davranış).
-        if (error && `${error.message || ''} ${error.details || ''}`.includes('plan_kind')) {
-            ({ data, error } = await query());
+        const reason = error as { message?: string; details?: string } | null;
+        if (reason && `${reason.message || ''} ${reason.details || ''}`.includes('plan_kind')) {
+            ({ rows: data, error } = await query(false));
         }
         if (error) { console.error('Paketler yüklenemedi:', error); setIsLoading(false); return; }
-        const rows: OrgPackage[] = (data || []).map((row) => ({
+        const rows: OrgPackage[] = data.map((row) => ({
             id: row.id,
             customerId: row.customer_id,
             title: row.title,
@@ -183,11 +198,22 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
         }
         correctingRef.current = true;
         try {
-            const patch = field === 'total'
-                ? { session_count: next, ...(plan.sessionsDone >= next ? { status: 'completed' } : { status: 'active' }) }
-                : { sessions_done: next, ...(next >= plan.sessionCount ? { status: 'completed' } : { status: 'active' }) };
-            const { error: upErr } = await supabase.from('treatment_plans').update(patch).eq('id', planId);
+            const finished = field === 'total' ? plan.sessionsDone >= next : next >= plan.sessionCount;
+            const column = field === 'total' ? 'session_count' : 'sessions_done';
+            const patch = {
+                [column]: next,
+                // İptal edilmiş paket düzeltmeyle yeniden açılmaz.
+                ...(plan.status === 'cancelled' ? {} : { status: finished ? 'completed' : 'active' }),
+            };
+            // Yalnız ekranda görülen sayı hâlâ doğruysa yaz: o arada başka
+            // cihazda biten seansın düşümü eski sayının üstüne yazılıp silinmesin.
+            const { data: written, error: upErr } = await supabase.from('treatment_plans')
+                .update(patch).eq('id', planId).eq(column, prev).select('id');
             if (upErr) { console.error(upErr); return { ok: false, error: 'Paket güncellenemedi' }; }
+            if (!written?.length) {
+                await refresh();
+                return { ok: false, error: 'Paket az önce değişti; sayılar yenilendi, yeniden deneyin' };
+            }
             const { error: logErr } = await supabase.from('package_rights_ledger').insert({
                 organization_id: orgId, plan_id: planId, customer_id: plan.customerId,
                 field, kind: 'correction', prev_value: prev, new_value: next, delta, reason: reason.trim(),
