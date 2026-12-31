@@ -24,7 +24,7 @@ export function ReservationSheet({ reservation, services, onClose, onUpdate, onD
     services: Service[];
     onClose: () => void;
     onUpdate: (id: string, updates: Partial<Reservation>) => Promise<Reservation | null> | Reservation | null;
-    onDelete: (id: string) => Promise<void> | void;
+    onDelete: (id: string) => Promise<unknown> | void;
     onCollect?: (r: Reservation) => void;   // "Tamamla & Tahsilat" → parent Tahsilat Sheet'i açar
     onOpenVisit?: (r: Reservation) => void;
     checkConflict?: (date: string, startTime: string, endTime: string, excludeId?: string, staffId?: string) => Reservation | null;

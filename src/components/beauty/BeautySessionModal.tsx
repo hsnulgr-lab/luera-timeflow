@@ -13,6 +13,7 @@ import { useTreatmentPlans } from '@/hooks/useTreatmentPlans';
 import { cn } from '@/utils/cn';
 import { toISODate } from '@/utils/date';
 import { packageRights } from '@/lib/packageRights';
+import { lower, wordsFor } from '@/lib/seansBileti';
 import type { Customer, Resource, Service, TreatmentPlan, WorkingHours } from '@/types';
 import { NeredenSecici } from '@/components/nereden/NeredenSecici';
 import type { NeredenKey } from '@/lib/nereden';
@@ -120,6 +121,7 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
     const { resources } = useResources();
     const { staff } = useStaff();
     const { dark } = useTheme();
+    const words = wordsFor(settings.sector);
 
     const [customer, setCustomer] = useState<Customer | null>(initialCustomer);
     const [query, setQuery] = useState('');
@@ -424,7 +426,7 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
         // kapalı gösteriyor; burası aradaki boşluk için (başka cihazda az önce
         // dolmuş olabilir) — sessizce kabinsiz kaydetmektense reddetmek doğru.
         if (activeResources.length > 0 && !autoResource(slot)) {
-            toast.error('Bu saatte boş kabin yok', { description: 'Başka saat ya da kabin seçin.' });
+            toast.error(`Bu saatte boş ${lower(words.unit)} yok`, { description: `Başka saat ya da ${lower(words.unit)} seçin.` });
             return;
         }
         setSaving(true);
@@ -497,7 +499,7 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
     // etiket şeritten değil doğrudan tarihten üretilir.
     const dayLabel = new Date(`${date}T12:00:00`).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
     const summary: React.ReactNode[] = [
-        customer ? <b key="c">{customer.name}</b> : <span key="c" className="ask">Müşteri seçin</span>,
+        customer ? <b key="c">{customer.name}</b> : <span key="c" className="ask">{words.customer} seçin</span>,
         selectedPlan ? <span key="s">{selectedPlan.title} · paketten</span>
             : hasServices ? <span key="s">{serviceNames}</span>
                 : <span key="s" className="ask">hizmet seçin</span>,
@@ -536,7 +538,7 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
                     {/* Sol: müşteri + hizmet/paket */}
                     <div className="bsm-col bsm-left">
                         <section>
-                            <div className="bsm-sec-h"><span className="eyebrow">Müşteri</span></div>
+                            <div className="bsm-sec-h"><span className="eyebrow">{words.customer}</span></div>
                             {!customer ? (
                                 <>
                                     <label className="bsm-search">
@@ -744,14 +746,14 @@ export function BeautySessionModal({ customer: initialCustomer, preset, onClose,
                             )}
                             <div className="bsm-legend">
                                 <span><i className="l-busy" />Dolu</span>
-                                {activeResources.length > 0 && <span><i className="l-cab" />Kabinler dolu</span>}
+                                {activeResources.length > 0 && <span><i className="l-cab" />{words.units} dolu</span>}
                                 <span><i className="l-sel" />Yeni seans</span>
                             </div>
                         </section>
 
                         {activeResources.length > 0 && (
                             <section>
-                                <div className="bsm-sec-h"><span className="eyebrow">Kabin</span></div>
+                                <div className="bsm-sec-h"><span className="eyebrow">{words.unit}</span></div>
                                 <div className="bsm-chips">
                                     <button type="button" className={cn(!resourceId && 'on')} onClick={() => setResourceId('')}>Fark etmez</button>
                                     {activeResources.map((r) => (

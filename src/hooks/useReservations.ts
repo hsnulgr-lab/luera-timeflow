@@ -853,6 +853,8 @@ function useReservationsState() {
         if (updates.endDate !== undefined) dbUpdates.end_date = updates.endDate ?? null;
         // 098: masaüstü de "Gelmedi" damgasını yazar/temizler (eskiden yalnız telefon)
         if (updates.noShowAt !== undefined) dbUpdates.no_show_at = updates.noShowAt ?? null;
+        // Başka güne alınan randevuda eski günün "Gelirim" cevabı geçmez (null = temizle)
+        if (updates.customerConfirm !== undefined) dbUpdates.customer_confirm = updates.customerConfirm ?? null;
 
         const { data: serverRow, error } = await supabase
             .from('reservations')
@@ -1064,7 +1066,7 @@ function useReservationsState() {
     }, [orgId, fetchReservations]);
 
     // ─── Rezervasyon sil ─────────────────────────────────────────────────────
-    const deleteReservation = useCallback(async (id: string) => {
+    const deleteReservation = useCallback(async (id: string): Promise<boolean> => {
         const { error } = await supabase
             .from('reservations')
             .delete()
@@ -1073,11 +1075,12 @@ function useReservationsState() {
         if (error) {
             toast.error('Rezervasyon silinemedi');
             console.error('Error deleting reservation:', error);
-            return;
+            return false;
         }
 
         setReservations(prev => prev.filter(r => r.id !== id));
         fireWebhook('reservation.deleted', { id });
+        return true;
     }, [fireWebhook]);
 
     // ─── Yardımcı sorgular ───────────────────────────────────────────────────

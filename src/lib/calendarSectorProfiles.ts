@@ -73,6 +73,8 @@ export const CALENDAR_PROFILES: Record<string, CalendarProfile> = {
     // kalıyor — kabin şeridi ve paket rozetiyle zaten sektöre bürünüyor
     // (bkz. 2.5 kararı).
     guzellik: { ...DEFAULT_PROFILE, customers: 'guzellik', reservations: 'guzellik', manualStatus: 'confirmed' },
+    // Estetikte seansın yolu güzellikle aynı; sözleri ayrı (seansBileti · wordsFor).
+    estetik: { ...DEFAULT_PROFILE, reservations: 'guzellik' },
     dis: {
         ...DEFAULT_PROFILE,
         visitRoute: (reservationId) => `/dental-visit/${encodeURIComponent(reservationId)}`,

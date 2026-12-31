@@ -166,7 +166,7 @@ const byTime = (a: Reservation, b: Reservation) => (a.date + a.startTime).locale
 const firstName = (name?: string) => (name ?? '').trim().split(/\s+/)[0] ?? '';
 
 // Randevuyu açan sistemin kendi yazdığı notlar; seans notu değildir
-const SYSTEM_NOTE = /^(WhatsApp AI randevu|WhatsApp asistanı|Bekleme listesinden|Randevusuz — kapıda eklendi)/;
+export const SYSTEM_NOTE = /^(WhatsApp AI randevu|WhatsApp asistanı|Bekleme listesinden|Randevusuz — kapıda eklendi)/;
 const NOTHING = /^(yok|hayır|hayir|bilmiyor|bilinmiyor|-+|\.+)$/iu;
 
 /** Müşterinin seansta bilinmesi gereken bilgileri, tek satır. */

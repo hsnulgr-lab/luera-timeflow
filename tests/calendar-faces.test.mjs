@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { CALENDAR_PROFILES, calendarProfileFor } from '../src/lib/calendarSectorProfiles.ts';
+import { labelsForSector } from '../src/lib/sectorProfiles.ts';
 
 // Sektör yüz registry'sinin davranış testi + App.tsx'e sektör dallanmasının
 // geri sızmasını engelleyen kilit.
@@ -20,6 +21,14 @@ test('kuaför salon yüzünü, diğer sektörler genel yüzü alır', () => {
         const profile = calendarProfileFor(sector);
         assert.equal(profile.calendar, 'genel', `${sector} genel takvimi almalı`);
     }
+});
+
+test('Seanslar sayfası güzellik ve estetikte aynı yüz; estetiğin takvimi ve danışan sayfası genel kalır', () => {
+    assert.equal(calendarProfileFor('guzellik').reservations, 'guzellik');
+    assert.deepEqual(PAGES.map((page) => calendarProfileFor('estetik')[page]), ['genel', 'guzellik', 'genel']);
+    for (const sector of ['berber', 'dis', 'saglik', 'fizyoterapi', 'genel']) assert.equal(calendarProfileFor(sector).reservations, 'genel', sector);
+    // Menüdeki ad sayfanın başlığıyla aynı
+    for (const sector of ['guzellik', 'estetik']) assert.equal(labelsForSector(sector).reservations, 'Seanslar');
 });
 
 test('bilinmeyen ve boş sektör fallback profile düşer', () => {

@@ -205,7 +205,7 @@ export const SECTOR_PROFILES: Record<string, SectorProfile> = {
     estetik: {
         label: 'Estetik Kliniği',
         modules: RANDEVU,
-        labels: { customer: 'Danışan', customers: 'Danışanlar', reservation: 'Seans', newReservation: 'Yeni seans' },
+        labels: { customer: 'Danışan', customers: 'Danışanlar', reservation: 'Seans', reservations: 'Seanslar', newReservation: 'Yeni seans' },
         staffRoles: { doctor: { label: 'Uzman', description: 'Seans uygular, danışan dosyasını ve tahsilatı yönetir' } },
         dashboardKpis: ['estetikFace'],
         customFieldTemplates: [

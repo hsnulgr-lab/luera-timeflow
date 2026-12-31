@@ -41,8 +41,9 @@ test('başka günler: yarının sabahı bugün öğleden sonra "geçmiş" sayıl
     assert.equal(isMissed(R({ status: 'pending', date: '2026-12-29' }), at('09:00')), true);
 });
 
-test('takvim ve Seanslar aynı işareti kullanır', () => {
-    for (const f of ['components/reservations/DayAgendaGrid.tsx', 'components/reservations/ResourceLaneGrid.tsx', 'pages/CalendarPage.tsx', 'pages/BeautyReservationsPage.tsx']) {
+test('takvim aynı işareti kullanır, Seanslar biletinde sözle yazar', () => {
+    for (const f of ['components/reservations/DayAgendaGrid.tsx', 'components/reservations/ResourceLaneGrid.tsx', 'pages/CalendarPage.tsx']) {
         assert.match(readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8'), /<GelirimIsareti r=/, f);
     }
+    assert.match(readFileSync(new URL('../src/lib/seansBileti.ts', import.meta.url), 'utf8'), /customerConfirm === 'yes'\) return \{ text: 'Gelirim dedi' \}/);
 });
