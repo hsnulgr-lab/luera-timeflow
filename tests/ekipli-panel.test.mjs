@@ -80,7 +80,6 @@ test('mesaj atılan müşteri 30 gün dinlenir, geri alınabilir, süresi dolan 
 });
 
 const src = readFileSync(new URL('../src/components/dashboard/GuzellikDashboard.tsx', import.meta.url), 'utf8');
-const css = readFileSync(new URL('../src/components/dashboard/beautyOps.css', import.meta.url), 'utf8');
 
 test('Gizlilik ipucu satırını ve kart ipucunu da maskeler', () => {
     assert.match(src, /strong\(mask\(late\.r\.customerName\)\)/);
@@ -92,9 +91,4 @@ test('ünite halkası: dolu → içerideki müşteri, boş → o üniteyle yeni 
     assert.match(kart, /c\.personId \? onPerson\(c\.personId\) : onFree\(c\.id\)/);
     assert.match(src, /onPerson=\{setSelectedId\}/);
     assert.match(src, /onFree=\{\(resourceId\) => \{ setModalPreset\(\{ date: today, resourceId \}\)/);
-});
-
-test('seçim çubuğu yapışkan ve görünmüyorsa oraya kayılır', () => {
-    assert.match(css, /\.gz-selbar \{[^}]*position: sticky/);
-    assert.match(src, /selbarRef\.current\?\.scrollIntoView/);
 });

@@ -1,6 +1,6 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, Clock, DoorOpen, Gift, Layers, Lock, MapPin, Plus, Sparkles, User, X, Zap } from 'lucide-react';
+import { ArrowRight, Check, Gift, Plus, Sparkles, User, X, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { useReservations } from '@/hooks/useReservations';
 import { useResources } from '@/hooks/useResources';
@@ -24,11 +24,11 @@ import { cn } from '@/utils/cn';
 import { todayISO, toISODate, formatDateEU } from '@/utils/date';
 import { BeautySessionModal, type SessionPreset } from '@/components/beauty/BeautySessionModal';
 import { advancePatch, phaseOf, minsSince } from '@/lib/sessionPhase';
-import type { SessionPhase } from '@/lib/sessionPhase';
 import { siraEtiketi } from '@/lib/siradakiSecici';
 import { SiradakiSecici } from './SiradakiSecici';
 import { Bekleyenler, SiradakiKart, UniteHalkalari } from './SalonKartlari';
 import { OperasyonCizelgesi } from './OperasyonCizelgesi';
+import { TekOperasyon } from './TekOperasyon';
 import { arriveSoon, dawn, packageFor, salonNote } from '@/lib/uniteHalka';
 import {
     etaLabel, freedSlots, freedSoon, holders, isMissed, lateChain, oldUnpaid, reminderReply, renewalDue, saatte, staffAway, staffOnShift, waitAdvice, type Away, type LateNext,
@@ -47,20 +47,6 @@ import { adisyonExtras, reservationPrice } from '@/utils/reservationServices';
 const DAY_OPEN = 9;
 const DAY_CLOSE = 19;
 
-// Gün planı ızgarası — saat başına 72 px (Gün planı tasarımı, 2026-11-17):
-// 45 dk'lık seans iki satırı (ad + saat · hizmet) taşır. Boş günde 32 px;
-// ızgara kaybolmaz ("+" ile seans buradan eklenir) ama yarım ekran tutmaz.
-const PPH = 72;
-const PPH_EMPTY = 32;
-
-// Faz → ızgara/nokta rengi sınıfı ve ekranda görünen etiket
-const PHASE_UI: Record<SessionPhase, string> = {
-    wait: 'upcoming', arrived: 'waiting', active: 'active', done: 'checkout', completed: 'completed',
-};
-const PHASE_TR: Record<SessionPhase, string> = {
-    wait: 'Bekleniyor', arrived: 'Geldi · bekliyor', active: 'İşlemde', done: 'Ödeme bekliyor', completed: 'Tamamlandı',
-};
-
 
 const timeToH = (t: string) => {
     const [h, m] = t.split(':').map(Number);
@@ -73,18 +59,6 @@ const wa = (phone: string, text: string) =>
 const fmtTL = (n: number) => `₺${Math.round(n).toLocaleString('tr-TR')}`;
 /** Bugüne kadar geçen tam gün — "113 gündür yok" sayacı için. */
 const daysSince = (iso: string) => Math.max(0, Math.round((Date.now() - new Date(`${iso}T12:00:00`).getTime()) / 86_400_000));
-/** Ondalık saat → "HH:MM" (5 dakikaya yukarı yuvarlı). */
-const hToHM = (h: number) => {
-    const m = Math.ceil((h * 60) / 5) * 5;
-    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-};
-/** Dakika → "45 dk" · "1 saat" · "1 sa 10 dk". */
-const durTR = (mins: number) => {
-    const h = Math.floor(mins / 60), m = Math.round(mins % 60);
-    if (h === 0) return `${m} dk`;
-    return m === 0 ? `${h} saat` : `${h} sa ${m} dk`;
-};
-
 type CabinStatus = 'busy' | 'prep' | 'free';
 
 
@@ -207,125 +181,6 @@ export function GuzellikDashboard() {
         if (parts.length < 2) return parts[0] || name;
         return `${parts[0]} ${parts[parts.length - 1][0].toLocaleUpperCase('tr')}.`;
     }, [privacy]);
-
-    // ── Gün planı: eksen + boş-saat katlama ───────────────────────────────────
-    // Tek aykırı seans (örn. gece 00:14) tüm günü esnetmesin: mesai dışı kalan
-    // 2+ saatlik tam boş bloklar ince banda katlanır. Eksen gerçek işi gösterir.
-    const GAP_MIN = 2;
-    const GAP_BAND = 34;
-    const grid = useMemo(() => {
-        const pph = todayList.length > 0 ? PPH : PPH_EMPTY;
-        const wh = settings.workingHours?.find((w) => w.day === new Date().getDay());
-        const open = wh?.start ? timeToH(wh.start) : DAY_OPEN;
-        const close = wh?.end ? timeToH(wh.end) : DAY_CLOSE;
-        let lo = open, hi = close;
-        for (const r of todayList) { lo = Math.min(lo, timeToH(r.startTime)); hi = Math.max(hi, timeToH(r.endTime)); }
-        const nowH = now.getHours() + now.getMinutes() / 60;
-        if (nowH >= lo - 1 && nowH <= hi + 1) { lo = Math.min(lo, nowH); hi = Math.max(hi, nowH); }
-        const from = Math.max(0, Math.floor(lo));
-        const to = Math.min(24, Math.max(from + 4, Math.ceil(hi)));
-
-        const busy = (h: number) => {
-            if (h >= Math.floor(open) && h < Math.ceil(close)) return true;
-            return todayList.some((r) => timeToH(r.startTime) < h + 1 && timeToH(r.endTime) > h);
-        };
-        const raw: { type: 'hours' | 'gap'; from: number; to: number }[] = [];
-        let k = from;
-        while (k < to) {
-            if (busy(k)) { let j = k; while (j < to && busy(j)) j++; raw.push({ type: 'hours', from: k, to: j }); k = j; }
-            else { let j = k; while (j < to && !busy(j)) j++; raw.push({ type: j - k >= GAP_MIN ? 'gap' : 'hours', from: k, to: j }); k = j; }
-        }
-        const merged: typeof raw = [];
-        for (const s of raw) {
-            const last = merged[merged.length - 1];
-            if (s.type === 'hours' && last?.type === 'hours' && last.to === s.from) last.to = s.to;
-            else merged.push({ ...s });
-        }
-        let y = 0;
-        const segs = merged.map((s) => {
-            const h = s.type === 'gap' ? GAP_BAND : (s.to - s.from) * pph;
-            const seg = { ...s, y, h };
-            y += h;
-            return seg;
-        });
-        const topPx = (hf: number): number => {
-            for (const s of segs) if (hf >= s.from && hf <= s.to) return s.type === 'gap' ? s.y + s.h / 2 : s.y + (hf - s.from) * pph;
-            return hf <= from ? 0 : y;
-        };
-        const ticks: number[] = [];
-        for (const s of segs) if (s.type === 'hours') for (let h = s.from; h <= s.to; h++) ticks.push(h);
-        // Eksen etiketi her saat satırının başında; günün bitiş saati etiketlenmez
-        const labels: number[] = [];
-        for (const s of segs) if (s.type === 'hours') for (let h = s.from; h < s.to; h++) labels.push(h);
-        return { from, to, segs, height: y, topPx, ticks: [...new Set(ticks)], labels, gaps: segs.filter((s) => s.type === 'gap'), nowH, pph };
-    }, [todayList, now, settings.workingHours]);
-
-    // Kapanış saatinin etiketi son çizginin ALTINA düşer; pay bırakılmazsa kart
-    // onu kesiyordu ve gün 17:00'de bitiyor gibi görünüyordu.
-    const endsInHours = grid.segs[grid.segs.length - 1]?.type === 'hours';
-    const canvasH = grid.height + (endsInHours ? 26 : 0);
-    const nowTop = grid.topPx(grid.nowH);
-    const nowVisible = grid.nowH >= grid.from && grid.nowH <= grid.to
-        && !grid.gaps.some((s) => grid.nowH > s.from && grid.nowH < s.to);
-
-    // Gün planındaki boş saate tıklayınca seans modalı o saatle açılır —
-    // seans takvimindeki "+" yakalayıcısının aynısı (bkz. DayAgendaGrid).
-    const openSlot = (hour: number) => {
-        // Geçmiş bir saate tıklandıysa saati önden doldurmuyoruz — geçmişe randevu
-        // kaydedilemediği için seçili ama tıklanamaz bir slot göstermek olurdu.
-        const now = new Date();
-        const past = hour + 1 <= now.getHours() + now.getMinutes() / 60;
-        setModalPreset({ date: today, ...(past ? {} : { slot: `${String(hour).padStart(2, '0')}:00` }) });
-        setModalCustomer(null);
-    };
-
-    // "+" gösterilecek saatler: ızgaradaki saat satırları, katlanmış bantlar ve
-    // GEÇMİŞ saatler hariç (Panel rötuşu: "geçmişte yok"). Dolu saatler sütun
-    // başına ayrıca elenir — ipucu artık kartın altında değil, boş satırda.
-    const addableHours = useMemo(
-        () => grid.labels.filter((h) => h + 1 > grid.nowH),
-        [grid],
-    );
-
-    // Çakışan seanslar birbirini örtmesin: küme içinde sütunlara paylaştırılır
-    const placed = useMemo(() => {
-        const items = todayList
-            .map((r) => ({ r, s: timeToH(r.startTime), e: Math.max(timeToH(r.endTime), timeToH(r.startTime) + 0.25) }))
-            .sort((a, b) => a.s - b.s);
-        const out: { r: Reservation; top: number; height: number; col: number; cols: number }[] = [];
-        let cluster: typeof items = [];
-        let clusterEnd = -1;
-        const flush = () => {
-            if (cluster.length === 0) return;
-            const colEnds: number[] = [];
-            const assigned = cluster.map((it) => {
-                let c = colEnds.findIndex((e) => e <= it.s + 1e-9);
-                if (c === -1) c = colEnds.length;
-                colEnds[c] = it.e;
-                return { it, col: c };
-            });
-            // Kart satırın içinde 2 px nefes payıyla durur; kısa seans 22 px'in
-            // altına inmez (yalnız ad görünür)
-            for (const { it, col } of assigned) {
-                const top = grid.topPx(it.s);
-                out.push({
-                    r: it.r,
-                    top: top + 2,
-                    height: Math.max(22, grid.topPx(it.e) - top - 4),
-                    col, cols: colEnds.length,
-                });
-            }
-            cluster = [];
-            clusterEnd = -1;
-        };
-        for (const it of items) {
-            if (cluster.length > 0 && it.s >= clusterEnd - 1e-9) flush();
-            cluster.push(it);
-            clusterEnd = Math.max(clusterEnd, it.e);
-        }
-        flush();
-        return out;
-    }, [todayList, grid]);
 
     // ── KPI hesapları ─────────────────────────────────────────────────────────
     // Klinik/ticari ayrımı artık kaynakta yapılıyor (useOrgPackages yalnız
@@ -508,38 +363,8 @@ export function GuzellikDashboard() {
         return m;
     }, [packages]);
 
-    const serviceColor = (name: string) => services.find((s) => s.name === name)?.color || 'var(--dc-orange)';
     // Tek müşteri ekranı Müşteriler — ayrı kart sayfası kalktı (2026-10-23)
     const openCustomer = (id?: string) => id && navigate(`/customers?open=${encodeURIComponent(id)}`);
-    const cabinName = (id?: string) => cabins.find((c) => c.id === id)?.name;
-
-    // Müşterinin salondaki fiziksel konumu — fazdan türetilir, yeni kolon yok
-    const locationOf = (r: Reservation): string => {
-        const ph = phaseOf(r);
-        if (ph === 'arrived') return 'Bekleme alanı';
-        if (ph === 'active') return cabinName(r.resourceId) || 'İşlemde';
-        if (ph === 'done') return 'Kasa';
-        if (ph === 'completed') return 'Ayrıldı';
-        return 'Salon dışında';
-    };
-
-    // Akış satırı ile ızgara aynı seçimi paylaşır. Seçim yoksa çubuk HİÇ
-    // görünmez (Panel rötuşu): eskiden sıradaki kişiyi kendiliğinden seçip
-    // koyu Sıradaki kartının kişisini ve "Geldi" eylemini ikinci kez gösteriyordu.
-    const selected = useMemo(
-        () => todayList.find((r) => r.id === selectedId) ?? null,
-        [todayList, selectedId],
-    );
-    // Çubuk planın üstünde açılır; aşağıdaki karta ya da yukarıdaki ünite halkasına
-    // basınca ekran dışında kalıyordu. Yapışkan (CSS) + görünmüyorsa oraya kay.
-    const selbarRef = useRef<HTMLDivElement>(null);
-    const selectedShown = selected?.id;
-    useEffect(() => {
-        if (!selectedShown) return;
-        const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-        selbarRef.current?.scrollIntoView({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
-    }, [selectedShown]);
-
     // ── Faz aksiyonları ───────────────────────────────────────────────────────
     const advance = async (r: Reservation, to: 'arrived' | 'active' | 'completed') => {
         if (busyId) return;
@@ -556,11 +381,15 @@ export function GuzellikDashboard() {
     // basıyordu. Kasa bunların üçünü de doğru yapan tek yüzey.
     const openCashFor = (r: Reservation) => navigate(`/kasa?reservation=${encodeURIComponent(r.id)}`);
 
-    // ── Çizelge (ekip) ────────────────────────────────────────────────────────
+    // ── Operasyon kontrolü ───────────────────────────────────────────────────
     const awayOf = useCallback(
         (id: string) => { const s = activeStaff.find((m) => m.id === id); return s ? staffAway(s, timeOff, today) : null; },
         [activeStaff, timeOff, today],
     );
+    // Tek kişilik ayrıntıdaki "Son gelişleri": bugünden önceki biten seanslar
+    const pastOf = (customerId: string) => reservations
+        .filter((r) => r.customerId === customerId && r.status === 'completed' && r.date < today)
+        .sort((a, b) => (b.date + b.startTime).localeCompare(a.date + a.startTime));
     const dayHours = settings.workingHours?.find((w) => w.day === now.getDay());
     const { isConnected: waOn } = useWhatsApp();
     // Randevu penceresiyle aynı kural: hat bağlıysa ve telefon varsa haber gider
@@ -694,63 +523,6 @@ export function GuzellikDashboard() {
     const closedEmpty = dayRing.off && todayList.length === 0;
     const weekday = now.toLocaleDateString('tr-TR', { weekday: 'long' });
     const monthShort = now.toLocaleDateString('tr-TR', { month: 'short', year: 'numeric' });
-    const pad2 = (h: number) => String(h).padStart(2, '0');
-
-    // ── Sadakat damgası göstergesi ────────────────────────────────────────────
-    const StampRow = ({ customerId, color }: { customerId: string; color: string }) => {
-        if (!loyaltyOn) return null;
-        const stamps = customerById.get(customerId)?.loyaltyStamps ?? 0;
-        if (stamps === 0) return null;
-        const earned = stamps >= loyaltyThreshold;
-        return (
-            <span className="gz-stamps" title={earned ? 'Hediye hak edildi' : `${loyaltyThreshold - stamps} seans sonra hediye`}>
-                <span>
-                    {Array.from({ length: Math.min(loyaltyThreshold, 10) }, (_, i) => (
-                        <i key={i} style={i < stamps ? { background: earned ? 'var(--dc-green)' : color } : undefined} />
-                    ))}
-                </span>
-                <small className={cn(earned && 'earned')}>{stamps}/{loyaltyThreshold}</small>
-            </span>
-        );
-    };
-
-    // Mobil liste ve seçim çubuğu için faz → nokta rengi
-    const DOT: Record<string, string> = { upcoming: 'hollow', waiting: 'amber', active: 'orange', checkout: 'green', completed: 'hollow', noshow: 'red' };
-    const isNoShow = (r: Reservation) => isMissed(r, now);
-
-    // Kartta en fazla TEK durum işareti (Gün planı tasarımı): gelmedi · kalan
-    // süre · bekliyor · ödenmedi · paket. Biten kart soluk, yazı gerekmez.
-    // Eksi değer = planlanan bitiş aşıldı
-    const minsLeft = (r: Reservation) => Math.round((timeToH(r.endTime) - grid.nowH) * 60);
-    const cardStatus = (r: Reservation): { text: string; tone: 'red' | 'amber' | 'live' | 'muted' } | null => {
-        const ph = phaseOf(r);
-        if (isNoShow(r)) return { text: 'Gelmedi', tone: 'red' };
-        if (ph === 'active') { const left = minsLeft(r); return { text: left > 0 ? `${left} dk kaldı` : left < 0 ? `${-left} dk aştı` : 'Süre doldu', tone: 'live' }; }
-        if (ph === 'arrived') return { text: `Bekliyor · ${r.customerArrivedAt ? minsSince(r.customerArrivedAt, now) : 0} dk`, tone: 'amber' };
-        if (ph === 'done') { const a = sessionAmount(r); return { text: a > 0 ? `${fmtTL(a)} ödenmedi` : 'Ödeme bekliyor', tone: 'amber' }; }
-        if (ph === 'wait') { const p = pkgByCustomer.get(r.customerId); if (p) return { text: `Paket ${p.sessionsDone}/${p.sessionCount}`, tone: 'muted' }; }
-        return null;
-    };
-
-    // Tek kişilik yan panel · mesainin kalanındaki boş aralıklar (≥ 30 dk)
-    const freeGaps = (() => {
-        const wh = settings.workingHours?.find((w) => w.day === now.getDay());
-        if (wh?.isOff) return [];
-        const open = wh?.start ? timeToH(wh.start) : DAY_OPEN;
-        const close = wh?.end ? timeToH(wh.end) : DAY_CLOSE;
-        let cur = Math.max(open, Math.ceil(grid.nowH * 12) / 12);
-        const out: { from: number; to: number }[] = [];
-        for (const r of todayList) {
-            const s = timeToH(r.startTime), e = timeToH(r.endTime);
-            if (e <= cur) continue;
-            if (s - cur >= 0.5) out.push({ from: cur, to: Math.min(s, close) });
-            cur = Math.max(cur, e);
-        }
-        if (close - cur >= 0.5) out.push({ from: cur, to: close });
-        return out.filter((g) => g.to - g.from >= 0.5);
-    })();
-    const freeTotal = freeGaps.reduce((n, g) => n + (g.to - g.from) * 60, 0);
-    const openAt = (h: number) => { setModalPreset({ date: today, slot: hToHM(h) }); setModalCustomer(null); };
     const bookingUrl = org.slug ? `${window.location.origin}/book/${org.slug}` : '';
     const shareBooking = () => {
         if (!bookingUrl) { navigate('/settings/online-randevu'); return; }
@@ -759,14 +531,10 @@ export function GuzellikDashboard() {
             () => toast.error('Kopyalanamadı'),
         );
     };
-    // Şimdi kutusu: işlemde > bekleyen > kasada; ilgilenilecekler bu kişiyi tekrar etmez
-    const current = inService[0] ?? waiting[0] ?? atTill[0] ?? null;
-    const attention = [...atTill.filter((r) => r.id !== current?.id), ...noShow];
     // Hatırlatmaya "gelemem" diyen: randevu iptal olur, plandan sessizce düşer.
     const freed = freedSlots(reservations.filter((r) => r.date === today), now);
     // Seçicide öndeki randevu — kimlikle tutulur; o randevu gelince ilk karta döner
     const pickIndex = Math.max(0, upcoming.findIndex((r) => r.id === pickedId));
-    const pickedShown = solo && cabins.length === 1 && upcoming.length > 1 ? upcoming[pickIndex].id : null;
     // Hatırlatmaya verilen cevap: kimi aramak gerektiği takvimi açmadan görülsün.
     // Tek kişilik panelde yok (kullanıcı yalnız ekipli paneli seçti, 2026-12-30).
     const replyOf = (r: Reservation) => (solo ? null : reminderReply(r, now));
@@ -1054,9 +822,10 @@ export function GuzellikDashboard() {
                         />
                     )}
 
-                    {/* C · Operasyon kontrolü. Ekipte Çizelge (kullanıcının seçtiği tasarım,
-                        2026-12-31); tek kişilikte eski gün planı kalır. Ekip yüklenene
-                        kadar hangisi olduğu bilinmez, yanlış düzen parlamasın. */}
+                    {/* C · Operasyon kontrolü (kullanıcının seçtiği tasarımlar, 2026-12-31).
+                        Ekipte Çizelge: uzmanlar satır, saatler yatay. Tek kişide gün
+                        listesi + ayrıntı. Ekip yüklenene kadar hangisi olduğu bilinmez,
+                        yanlış düzen parlamasın. */}
                     {staffLoading && staff.length === 0 && org.solo === null ? (
                         <section className="gz-card gz-ops-card" aria-label="Operasyon kontrolü" aria-busy="true" style={{ minHeight: 420 }} />
                     ) : !solo ? (
@@ -1075,253 +844,22 @@ export function GuzellikDashboard() {
                             cancelNotice={cancelNotice}
                         />
                     ) : (
-                    <section className="gz-card gz-ops-card" aria-label="Operasyon kontrolü">
-                        <div className="gz-ops-top">
-                            <div>
-                                <span className="eyebrow">Operasyon kontrolü</span>
-                                <h2>Bugünün planı</h2>
-                            </div>
-                            <div className="gz-ops-ctl">
-                                <label className="gz-switch" title="Ortak ekranda müşteri soyadını gizler">
-                                    <Lock />
-                                    <span>Gizlilik</span>
-                                    <input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
-                                    <i />
-                                </label>
-                            </div>
-                        </div>
-
-                        {/* Seçili seans + bağlamsal tek eylem — yalnız seçim varken.
-                            Izgarada bir karta tıklayınca açılır,
-                            çarpıyla kapanır. */}
-                        {selected && (() => {
-                            const ph = phaseOf(selected);
-                            const noshow = isNoShow(selected);
-                            const amount = sessionAmount(selected);
-                            const pkg = pkgByCustomer.get(selected.customerId);
-                            const cab = cabins.find((c) => c.id === selected.resourceId);
-                            const cabBusy = ph === 'arrived' && cab?.status === 'busy';
-                            return (
-                                <div className="gz-selbar" aria-live="polite" ref={selbarRef}>
-                                    <span className="rail" style={{ background: serviceColor(selected.service) }} />
-                                    <div className="gz-selbar-copy">
-                                        <div className="l1">
-                                            <strong onClick={() => openCustomer(selected.customerId)}>{mask(selected.customerName)}</strong>
-                                            <span className={cn('gz-chip', noshow ? 'noshow' : PHASE_UI[ph])}>{noshow ? 'Gelmedi' : PHASE_TR[ph]}</span>
-                                            <StampRow customerId={selected.customerId} color={serviceColor(selected.service)} />
-                                        </div>
-                                        <div className="l2">
-                                            <span><Clock />{selected.startTime}–{selected.endTime}</span>
-                                            <span>{selected.service}</span>
-                                            {selected.staffName && <span><User />{selected.staffName}</span>}
-                                            {cabinName(selected.resourceId) && <span><DoorOpen />Plan: {cabinName(selected.resourceId)}</span>}
-                                            {ph !== 'completed' && !noshow && <span><MapPin />Şu an: {locationOf(selected)}</span>}
-                                            {pkg && <span><Layers />Paket: {pkg.sessionsDone}/{pkg.sessionCount}</span>}
-                                        </div>
-                                    </div>
-                                    <div className="gz-selbar-acts">
-                                        <button type="button" className="gz-btn line raised" onClick={() => openCustomer(selected.customerId)}>Müşteri kartı</button>
-                                        {ph === 'wait' && (
-                                            <button type="button" className="gz-btn ink" disabled={busyId === selected.id}
-                                                onClick={() => void advance(selected, 'arrived')}>Geldi<ArrowRight /></button>
-                                        )}
-                                        {ph === 'arrived' && (cabBusy ? (
-                                            <span className="note">{cab?.name}<br /><b>~{cab?.freeAt}</b> boşalıyor</span>
-                                        ) : (
-                                            <button type="button" className="gz-btn ink" disabled={busyId === selected.id}
-                                                onClick={() => void advance(selected, 'active')}>Kabine al<ArrowRight /></button>
-                                        ))}
-                                        {ph === 'active' && (
-                                            <button type="button" className="gz-btn ink" disabled={busyId === selected.id}
-                                                onClick={() => void advance(selected, 'completed')}>İşlemi bitir<ArrowRight /></button>
-                                        )}
-                                        {ph === 'done' && cashOn && (
-                                            <button type="button" className="gz-btn ink"
-                                                onClick={() => openCashFor(selected)}>Kasayı aç{amount > 0 ? ` · ${fmtTL(amount)}` : ''}<ArrowRight /></button>
-                                        )}
-                                        <button type="button" className="gz-x" aria-label="Seçimi kaldır" onClick={() => setSelectedId(null)}><X /></button>
-                                    </div>
-                                </div>
-                            );
-                        })()}
-
-                        {/* D · Gün planı — dikey saat ekseni, tek sütun */}
-                        <div className="gz-plan-title">
-                            <b>Gün planı</b>
-                            <span>{pad2(grid.from)}:00–{pad2(grid.to)}:00</span>
-                            {/* Boş günde sayı yazılmaz; yeri durur ki saat aralığı kaymasın */}
-                            <span>{todayList.length > 0 && <>{todayList.length} {resWord}{atTill.length > 0 ? ` · ${atTill.length} ödeme bekliyor` : ''}</>}</span>
-                        </div>
-
-                        <div className="gz-solo">
-                            <div className="gz-grid" style={{ '--lanes': 1 } as React.CSSProperties}>
-                                <div className="gz-grid-body" style={{ height: canvasH }}>
-                                    {nowVisible && <span className="gz-past" style={{ height: nowTop }} />}
-                                    {grid.ticks.filter((h) => h > grid.from && (h < grid.to || endsInHours)).map((h) => (
-                                        <span key={`line-${h}`} className="gz-hline" style={{ top: grid.topPx(h) }} />
-                                    ))}
-                                    <div className="gz-axis" style={{ gridColumn: 1, gridRow: 1 }}>
-                                        {/* Şimdi etiketiyle çakışan saat etiketi gizlenir */}
-                                        {/* Her saat yazılı, kapanış saati dahil */}
-                                        {[...grid.labels, ...(endsInHours ? [grid.to] : [])]
-                                            .filter((h) => !nowVisible || Math.abs(grid.topPx(h) + 12 - nowTop) > 22)
-                                            .map((h) => <span key={h} style={{ top: grid.topPx(h) }}>{pad2(h)}:00</span>)}
-                                    </div>
-                                    <div className="gz-lane" style={{ gridColumn: 2, gridRow: 1 }}>
-                                        {/* "+" ipucu yalnız boş ve geçmemiş saat satırında */}
-                                        {addableHours
-                                            .filter((h) => !placed.some(({ r }) => timeToH(r.startTime) < h + 1 && timeToH(r.endTime) > h))
-                                            .map((h) => (
-                                                <button key={`add-${h}`} type="button" className="gz-slot"
-                                                    style={{ top: grid.topPx(h), height: grid.pph }}
-                                                    aria-label={`${pad2(h)}:00 için yeni ${resWord}`}
-                                                    onClick={() => openSlot(h)}>
-                                                    + {pad2(h)}:00
-                                                </button>
-                                            ))}
-                                        {placed.map(({ r, top, height, col, cols }) => {
-                                            const ph = phaseOf(r);
-                                            const noshow = isNoShow(r);
-                                            const isSel = selected?.id === r.id;
-                                            // Çakışma sütunu ikiye böldüyse yalnız ad; kısa seans tek satır
-                                            const split = cols > 1;
-                                            const compact = height < 44 || split;
-                                            const st = cardStatus(r);
-                                            return (
-                                                <button key={r.id} type="button" aria-pressed={isSel}
-                                                    title={st ? `${mask(r.customerName)} · ${st.text}` : undefined}
-                                                    className={cn('gz-appt', noshow ? 'noshow' : PHASE_UI[ph], isSel && 'selected', compact && 'compact', r.id === pickedShown && 'picked')}
-                                                    style={{
-                                                        top, height,
-                                                        left: `calc(${(col / cols) * 100}% + 4px)`,
-                                                        width: `calc(${100 / cols}% - 8px)`,
-                                                        // Hizmet rengi sol şeritte — durum rengi kart tonunda
-                                                        '--svc': serviceColor(r.service),
-                                                    } as React.CSSProperties}
-                                                    onClick={() => setSelectedId(isSel ? null : r.id)}>
-                                                    <i className="rail" />
-                                                    <span className="tx">
-                                                        <span className="gz-nm"><strong>{mask(r.customerName)}</strong></span>
-                                                        {!split && <small>{r.startTime}–{r.endTime} · {r.service}</small>}
-                                                    </span>
-                                                    {/* İkiye bölünmüş sütunda durum yazı yerine nokta; kalan süre yazı kalır */}
-                                                    {st && (split && st.tone !== 'live'
-                                                        ? <i className={cn('st-dot', st.tone)} aria-label={st.text} />
-                                                        : <em className={cn('st', st.tone)}>{split ? st.text.replace(' kaldı', '') : st.text}</em>)}
-                                                </button>
-                                            );
-                                        })}
-                                    </div>
-                                    {grid.gaps.map((s) => (
-                                        <div key={`gap-${s.from}`} className="gz-fold" style={{ top: s.y, height: s.h }}>
-                                            <span>{pad2(s.from)}:00</span>
-                                            <span>{pad2(s.from)}:00–{pad2(s.to)}:00 · boş</span>
-                                        </div>
-                                    ))}
-                                    {nowVisible && <div className="gz-now" style={{ top: nowTop }}><b>{nowTime}</b></div>}
-                                </div>
-                            </div>
-
-                            {/* Tek kişilik yan panel — ızgaranın yanındaki boş alan:
-                                Şimdi · Boş aralıklar · İlgilenilecek (Gün planı tasarımı) */}
-                            {(current || freeGaps.length + attention.length + freed.length > 0) && (
-                                <aside className="gz-side" aria-label="Günün özeti">
-                                    {/* Yalnız içeride biri varken. "Boştasınız" ve "Sıradaki" satırları
-                                        kalktı: ikisini de üstteki salon paneli söylüyor (2026-12-29). */}
-                                    {current && <div className="gz-side-now">
-                                        {(() => {
-                                            const ph = phaseOf(current);
-                                            const amount = sessionAmount(current);
-                                            const left = minsLeft(current);
-                                            const big = ph === 'active' ? { n: String(Math.abs(left)), u: left < 0 ? 'dk aştı' : 'dk' }
-                                                : ph === 'arrived' ? { n: String(current.customerArrivedAt ? minsSince(current.customerArrivedAt, now) : 0), u: 'dk bekliyor' }
-                                                    : { n: amount > 0 ? fmtTL(amount) : '', u: '' };
-                                            return (
-                                                <>
-                                                    <span className="k"><i />{ph === 'active' ? 'ŞİMDİ' : ph === 'arrived' ? 'BEKLİYOR' : 'KASADA'}</span>
-                                                    <div className="main">
-                                                        <button type="button" className="who" onClick={() => setSelectedId(current.id)}>
-                                                            <b>{mask(current.customerName)}</b>
-                                                            <small>{current.service}{ph === 'active' ? ` · ${saatte(current.endTime)} ${left < 0 ? 'bitecekti' : 'biter'}` : ''}</small>
-                                                        </button>
-                                                        {big.n && <span className="big">{big.n}{big.u && <small> {big.u}</small>}</span>}
-                                                    </div>
-                                                    {ph === 'active' && <button type="button" className="gz-btn sm" disabled={busyId === current.id} onClick={() => void advance(current, 'completed')}>Bitir</button>}
-                                                    {ph === 'arrived' && <button type="button" className="gz-btn sm" disabled={busyId === current.id} onClick={() => void advance(current, 'active')}>İşleme al</button>}
-                                                    {ph === 'done' && cashOn && <button type="button" className="gz-btn sm" onClick={() => openCashFor(current)}>Kasayı aç</button>}
-                                                </>
-                                            );
-                                        })()}
-                                    </div>}
-
-                                    {freeGaps.length > 0 && (
-                                        <div className="gz-side-box">
-                                            <span className="bt">Boş aralıklar · {durTR(freeTotal)}</span>
-                                            <ul>
-                                                {freeGaps.map((g) => (
-                                                    <li key={g.from}>
-                                                        <b>{hToHM(g.from)}–{hToHM(g.to)}</b>
-                                                        <span>{durTR((g.to - g.from) * 60)}</span>
-                                                        <button type="button" onClick={() => openAt(g.from)}>Ekle</button>
-                                                    </li>
-                                                ))}
-                                            </ul>
-                                            <button type="button" className="share" onClick={shareBooking}>
-                                                {bookingUrl ? 'Randevu bağlantısını kopyala' : 'Randevu adresi oluştur'}
-                                            </button>
-                                        </div>
-                                    )}
-
-                                    {attention.length + freed.length > 0 && (
-                                        <div className="gz-side-box">
-                                            <span className="bt">İlgilenilecek</span>
-                                            <ul>
-                                                {freed.map((r) => (
-                                                    <li key={r.id}>
-                                                        <i className="st-dot red" />
-                                                        <span className="nm" title={`${mask(r.customerName)} gelemiyor, ${r.startTime} boşaldı`}><b>{r.startTime} boşaldı</b> · {mask(r.customerName)}</span>
-                                                        <button type="button" onClick={() => openAt(timeToH(r.startTime))}>Doldur</button>
-                                                    </li>
-                                                ))}
-                                                {attention.map((r) => {
-                                                    const pay = phaseOf(r) === 'done';
-                                                    const amount = sessionAmount(r);
-                                                    return (
-                                                        <li key={r.id}>
-                                                            <i className={cn('st-dot', pay ? 'amber' : 'red')} />
-                                                            <span className="nm"><b>{mask(r.customerName)}</b> · {pay ? (amount > 0 ? `${fmtTL(amount)} ödenmedi` : 'ödeme bekliyor') : `${r.startTime} gelmedi`}</span>
-                                                            {pay && cashOn
-                                                                ? <button type="button" onClick={() => openCashFor(r)}>Tahsil et</button>
-                                                                : <button type="button" onClick={() => openCustomer(r.customerId)}>Kart</button>}
-                                                        </li>
-                                                    );
-                                                })}
-                                            </ul>
-                                        </div>
-                                    )}
-                                </aside>
-                            )}
-                        </div>
-
-                        {/* Dar ekran: ızgara yerine doğal liste */}
-                        <div className="gz-mlist">
-                            {todayList.map((r) => {
-                                const ph = phaseOf(r);
-                                const noshow = isNoShow(r);
-                                return (
-                                    <button key={r.id} type="button" className={cn(selected?.id === r.id && 'selected')}
-                                        onClick={() => setSelectedId(selected?.id === r.id ? null : r.id)}>
-                                        <time>{r.startTime}</time>
-                                        <span>
-                                            <span className="gz-nm"><strong>{mask(r.customerName)}</strong></span>
-                                            <small>{noshow ? 'Gelmedi' : PHASE_TR[ph]} · {locationOf(r)}</small>
-                                        </span>
-                                        <i className={cn('gz-dot', DOT[noshow ? 'noshow' : PHASE_UI[ph]])} />
-                                    </button>
-                                );
-                            })}
-                        </div>
-                    </section>
+                        <TekOperasyon
+                            list={todayList} date={today} now={now}
+                            staff={activeStaff} units={activeResources} awayOf={awayOf} hours={dayHours}
+                            plans={packages} customerOf={(id) => customerById.get(id)} amountOf={sessionAmount}
+                            resWord={resWord} cashOn={cashOn}
+                            selectedId={selectedId} onSelect={setSelectedId}
+                            privacy={privacy} onPrivacy={setPrivacy}
+                            rowOf={(id) => reservations.find((r) => r.id === id)}
+                            onUpdate={updateReservation}
+                            onNew={(preset) => { setModalPreset(preset); setModalCustomer(null); }}
+                            onCash={openCashFor} onCustomer={openCustomer}
+                            onCompleted={() => void refreshPackages()}
+                            cancelNotice={cancelNotice}
+                            freed={freed} pastOf={pastOf}
+                            hasLink={Boolean(bookingUrl)} onShare={shareBooking}
+                        />
                     )}
 
                 </div>

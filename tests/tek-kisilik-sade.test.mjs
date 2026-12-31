@@ -20,14 +20,6 @@ test('kimse beklemiyorken bekleme odası hiç yazılmaz ama Randevusuz müşteri
     assert.match(head, /<Bekleyenler [^>]*\/>\}?\s*<button type="button" className=\{cn\('sr-walk'/);
 });
 
-test('sıradaki müşteri yan kutuda tekrar etmez, kutu yalnız içeride biri varken çıkar', () => {
-    const from = panel.indexOf('<aside className="gz-side"');
-    const side = panel.slice(from, panel.indexOf('Boş aralıklar ·', from));
-    assert.ok(from > 0 && side.length > 200);
-    assert.match(side, /\{current && <div className="gz-side-now">/);
-    assert.doesNotMatch(side, /<span>Sıradaki<\/span>|<b>.*Boştasınız/);
-});
-
 test('kurulum balonu kalan işi söyler, "3 / 3" demez', () => {
     const s = read('components/layout/SetupBanner.tsx');
     assert.match(s, /Kurulumda \{left\} adım kaldı/);
