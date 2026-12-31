@@ -15,6 +15,8 @@ export interface NewPackageInput {
     notes?: string;
     /** Son geçerlilik günü (134). Boş = süresiz. */
     validUntil?: string;
+    /** Defterden aktarılan pakette zaten kullanılmış seans; toplamdan az olmalı. */
+    sessionsDone?: number;
 }
 
 // Paketler sayfası satırı: plan + yenileme teklifi damgası (067)
@@ -43,7 +45,9 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
     const [packages, setPackages] = useState<OrgPackage[]>([]);
     const [isLoading, setIsLoading] = useState(true);
 
+    const started = useRef(0), shown = useRef(0);
     const refresh = useCallback(async () => {
+        const mine = ++started.current;
         if (!orgId || !enabled) {
             setPackages([]);
             setIsLoading(false);
@@ -74,6 +78,9 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
             ({ rows: data, error } = await query(false));
         }
         if (error) { console.error('Paketler yüklenemedi:', error); setIsLoading(false); return; }
+        // Daha sonra başlayan okuma önce geldiyse bu yanıt eskidir, üstüne yazmaz
+        if (mine < shown.current) return;
+        shown.current = mine;
         const rows: OrgPackage[] = data.map((row) => ({
             id: row.id,
             customerId: row.customer_id,
@@ -118,13 +125,14 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
         try {
             const count = Math.min(50, Math.max(1, Math.round(input.sessionCount)));
             const amount = Math.max(0, Math.round(input.totalAmount));
+            const done = Math.min(count - 1, Math.max(0, Math.round(input.sessionsDone ?? 0)));
             const payload: Record<string, unknown> = {
                 organization_id: orgId,
                 customer_id: input.customerId,
                 title: input.title.trim(),
                 total_amount: amount,
                 session_count: count,
-                sessions_done: 0,
+                sessions_done: done,
                 status: 'active',
                 staff_id: input.staffId || null,
                 notes: input.notes || null,
@@ -151,7 +159,7 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
                 totalAmount: Number(data.total_amount), status: data.status as TreatmentPlanStatus,
                 staffId: data.staff_id || undefined, reservationId: data.reservation_id || undefined,
                 notes: data.notes || undefined, createdAt: data.created_at,
-                sessionCount: count, sessionsDone: 0,
+                sessionCount: count, sessionsDone: done,
                 renewalOfferedAt: data.renewal_offered_at || undefined,
                 validUntil: data.valid_until ? String(data.valid_until).slice(0, 10) : undefined,
             };
@@ -174,6 +182,20 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
         await refresh();
         return true;
     }, [enabled, orgId, refresh]);
+
+    // İptal ve geri açma. Geri açılan paket, hakkı kaldıysa süren, kalmadıysa biten olur.
+    const setCancelled = useCallback(async (planId: string, cancelled: boolean): Promise<boolean> => {
+        if (!orgId || !enabled) return false;
+        const plan = packages.find((p) => p.id === planId);
+        if (!plan) return false;
+        const { error } = await supabase.from('treatment_plans')
+            .update({ status: cancelled ? 'cancelled' : plan.sessionsDone >= plan.sessionCount ? 'completed' : 'active' })
+            .eq('id', planId)
+            .eq('organization_id', orgId);
+        if (error) { console.error('Paket durumu yazılamadı:', error); return false; }
+        await refresh();
+        return true;
+    }, [enabled, orgId, packages, refresh]);
 
     // Kayıtlı hak düzeltme — plan sayacını güncelle + append-only deftere yaz.
     // Denklem korunur (used ≤ total). Tek düzeltmede |delta| ≤ 3 (DB kısıtı da var).
@@ -239,5 +261,5 @@ export function useOrgPackages(options?: { enabled?: boolean }) {
         return () => { supabase.removeChannel(ch); };
     }, [enabled, orgId, refresh]);
 
-    return { packages, isLoading, refresh, addPackage, correctRights, markRenewalOffered };
+    return { packages, isLoading, refresh, addPackage, correctRights, markRenewalOffered, setCancelled };
 }

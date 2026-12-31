@@ -87,7 +87,7 @@ test('bedel önerisi, seans başı, başlık — masaüstüyle aynı', () => {
     // eklenmez. Aynılığı `mobile-akis-kart-1-0-1` iki fonksiyonu aynı
     // girdilerle koşturarak kolluyor.
     const desk = read('../src/pages/BeautyPackages.tsx');
-    assert.match(desk, /title: planTitle\(service\.name, count\)/,
+    assert.match(desk, /title: planTitle\(s\.title, s\.count\)/,
         'masaüstünün başlık kalıbı değiştiyse telefon da değişmeli');
     assert.match(desk, /import \{ planTitle \} from '@\/lib\/packageTitle';/);
 });

@@ -156,7 +156,7 @@ function normalizeCustomerPhone(phone?: string): string {
 
 type ReservationCustomerInput = Pick<Reservation, 'customerId' | 'customerName' | 'customerPhone' | 'customerEmail' | 'origin'>;
 
-function mapDbReservation(row: any): Reservation {
+export function mapDbReservation(row: any): Reservation {
     return {
         id: row.id,
         customerId: row.customer_id || '',
@@ -232,6 +232,11 @@ async function syncSectorRules(orgId: string | null | undefined, sector: string,
     const { error } = await supabase.from('settings').update({ risk_rules: next.length > 0 ? next : null }).eq('organization_id', orgId);
     // 076 uygulanmadıysa kolon yok — UI kontrolü çalışmaya devam eder.
     if (error && error.code !== '42703' && error.code !== 'PGRST204') console.error('risk_rules sync:', error);
+}
+
+export interface UpdateOptions {
+    /** Paketten hak düşünce varsayılan bildirimin yerine çağrılır. */
+    onCounted?: (done: number, total: number) => void;
 }
 
 function useReservationsState() {
@@ -819,7 +824,7 @@ function useReservationsState() {
     }, [user, orgId, fireWebhook, resolveCustomerId, fetchReservations, settings]);
 
     // ─── Rezervasyon güncelle ────────────────────────────────────────────────
-    const updateReservation = useCallback(async (id: string, updates: Partial<Reservation>): Promise<Reservation | null> => {
+    const updateReservation = useCallback(async (id: string, updates: Partial<Reservation>, opts?: UpdateOptions): Promise<Reservation | null> => {
         // Kapanış geçişi için güncelleme ÖNCESİ durum — DB yanıtı beklenmeden,
         // henüz hiçbir yazma olmadan alınır (bkz. didBecomeClosed).
         const prevRow = reservationsRef.current.find((r) => r.id === id);
@@ -948,7 +953,8 @@ function useReservationsState() {
                     }
                     return;
                 }
-                toast.success(`Paket seansı işlendi · ${result.done}/${result.total}${result.completed ? ' · paket tamamlandı' : ''}`);
+                if (opts?.onCounted) opts.onCounted(result.done ?? 0, result.total ?? 0);
+                else toast.success(`Paket seansı işlendi · ${result.done}/${result.total}${result.completed ? ' · paket tamamlandı' : ''}`);
             })().catch(console.error);
         }
 

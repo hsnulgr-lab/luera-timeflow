@@ -10,7 +10,6 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 const dashboard = read('../src/components/dashboard/GuzellikDashboard.tsx');
 const sessionModal = read('../src/components/beauty/BeautySessionModal.tsx');
 const cash = read('../src/pages/BeautyCashRegister.tsx');
-const packages = read('../src/pages/BeautyPackages.tsx');
 // Tek müşteri ekranı (2026-10-23): ayrı kart sayfası kalktı, işlevleri Müşteriler'e taşındı
 const customerPage = read('../src/pages/BeautyCustomersPage.tsx');
 const reservationsHook = read('../src/hooks/useReservations.ts');
@@ -46,7 +45,7 @@ test('paket kuyruğu klinik planları almaz', () => {
 test('rezerve hak sayımı, sayılmış randevuları dışarıda bırakır', () => {
     // "0 kullanıldı + 1 rezerve + 3 kullanılabilir = 4" denklemi buna dayanır:
     // tamamlanıp sayılmış randevu hâlâ rezerve görünürse toplam şişer.
-    assert.match(packages, /r\.customFields\?\.paket_sayildi\) continue/);
+    assert.match(read('../src/lib/packageRights.ts'), /r\.status !== 'cancelled' && !r\.customFields\?\.paket_sayildi && r\.date >= today/);
 });
 
 test('fırsat destesi boşken gizlenmez, sakin bir hâle geçer', () => {
@@ -85,7 +84,7 @@ test('randevu oluşturan her yüzey uygunluk kaynağını okur', () => {
         '../src/components/beauty/BeautySessionModal.tsx',
         '../src/pages/CalendarPage.tsx',
         '../src/mobile/pages/MobileNewReservation.tsx',
-        '../src/pages/BeautyPackages.tsx',
+        '../src/components/paketler/PaketPencereleri.tsx',
         '../src/pages/BeautyCustomersPage.tsx',
     ]) {
         assert.match(read(path), /from '@\/lib\/serviceEligibility'/, path);

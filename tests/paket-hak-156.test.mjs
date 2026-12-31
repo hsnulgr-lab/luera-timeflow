@@ -35,14 +35,16 @@ test('156: Planla basılan paketi seçili açıyor, yenilenen liste seçimi değ
     const modal = read('src/components/beauty/BeautySessionModal.tsx');
     assert.match(modal, /const id = prev\?\.id \?\? wantedPlan;\s*return \(id \? allowed\.find\(\(p\) => p\.id === id\) : allowed\[0\]\) \?\? null;/);
     assert.doesNotMatch(modal, /setSelectedPlan\(allowed\[0\] \|\| null\)/);
-    assert.match(read('src/pages/BeautyPackages.tsx'), /label: 'Planla', run: \(\) => planSession\(p\)/);
-    assert.match(read('src/pages/BeautyPackages.tsx'), /onClick=\{\(\) => planSession\(selected\)\}/);
+    // Paketler sayfası: basılan kartın paketi pencereye kimliğiyle gider
+    const deck = read('src/pages/BeautyPackages.tsx');
+    assert.match(deck, /const planSession = \(p: PackageCard\) => \{ if \(p\.customer\) setSession\(\{ customer: p\.customer, planId: p\.id \}\); \}/);
+    assert.match(deck, /job === 'planla'\) planSession\(p\)/);
+    assert.match(deck, /label: 'Seans planla', run: \(\) => planSession\(p\)/);
+    assert.match(deck, /<BeautySessionModal customer=\{session\.customer\} preset=\{\{ planId: session\.planId \}\}/);
     assert.match(read('src/pages/PackagesPage.tsx'), /setModalPlanId\(r\.pkg\.id\); setModalCustomer\(r\.customer\)/);
     assert.match(read('src/pages/BeautyCustomersPage.tsx'), /onClick=\{\(\) => onPlan\(p\.id\)\}/);
     assert.match(read('src/components/dashboard/GuzellikDashboard.tsx'), /setModalPreset\(\{ planId: plan\.id \}\); setModalCustomer\(customer\)/);
-    for (const page of ['BeautyPackages', 'PackagesPage']) {
-        assert.match(read(`src/pages/${page}.tsx`), /<BeautySessionModal customer=\{modalCustomer\} preset=\{\{ planId: modalPlanId \}\}/);
-    }
+    assert.match(read('src/pages/PackagesPage.tsx'), /<BeautySessionModal customer=\{modalCustomer\} preset=\{\{ planId: modalPlanId \}\}/);
 });
 
 test('156: hak düzeltmesi eski sayının üstüne yazmıyor, iptal paketi açmıyor', () => {
@@ -55,8 +57,8 @@ test('156: paketler ve ödemeleri sayfa sayfa okunuyor', () => {
     const hook = read('src/hooks/useOrgPackages.ts');
     assert.match(hook, /readAllPages/);
     assert.doesNotMatch(hook, /\.limit\(500\)/);
-    for (const page of ['BeautyPackages', 'PackagesPage', 'BeautyCashRegister']) {
-        const src = read(`src/pages/${page}.tsx`);
+    for (const path of ['src/hooks/usePackageCards.ts', 'src/pages/PackagesPage.tsx', 'src/pages/BeautyCashRegister.tsx']) {
+        const src = read(path);
         assert.match(src, /readPlanPayments\(orgId\)/);
         assert.doesNotMatch(src, /\.not\('treatment_plan_id', 'is', null\)/);
     }

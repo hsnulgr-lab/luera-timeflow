@@ -1456,7 +1456,7 @@ test('paket hakları: bot ve Paketler ekranı aynı formül (packageRights aynas
     assert.equal(readFileSync(new URL('../supabase/functions/_shared/booking/packages.ts', import.meta.url), 'utf8').split('\n').slice(3).join('\n'),
         readFileSync(new URL('../src/lib/packageRights.ts', import.meta.url), 'utf8').split('\n').slice(3).join('\n'), 'iki dosyanın gövdesi birebir');
     assert.match(booking, /packageRights\(\{/);
-    assert.match(readFileSync(new URL('../src/pages/BeautyPackages.tsx', import.meta.url), 'utf8'), /packageRights\(raw, resList, today\)/);
+    assert.match(readFileSync(new URL('../src/lib/paketKarti.ts', import.meta.url), 'utf8'), /packageRights\(plan, live, today\)/);
 });
 
 test('paket cevabı randevulu hakları ayrıca söyler', () => {
