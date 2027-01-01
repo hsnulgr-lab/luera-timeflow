@@ -8,7 +8,8 @@
     padding: calc(clamp(32px, 8.6vh, 72px) + env(safe-area-inset-top)) 24px max(34px, calc(18px + env(safe-area-inset-bottom)));
     color: var(--ik); font: 500 15px/21px 'Hanken Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
 }
-html:has(.sk-page), html:has(.sk-page) body { background: #F3ECE0; }
+/* !important: uygulamanın teması html ve body'ye satır içi zemin yazıyor (mobile/theme.ts) */
+html:has(.sk-page), html:has(.sk-page) body { background: #F3ECE0 !important; }
 .sk-page h1, .sk-page p { margin: 0; }
 .sk-page small { display: block; font-size: 13px; line-height: 18px; }
 
@@ -52,6 +53,6 @@ html:has(.sk-page), html:has(.sk-page) body { background: #F3ECE0; }
         --ko: #F1E8DA; --kot: #17120D; --kom: rgba(23, 18, 13, .68); --kol: rgba(23, 18, 13, .26);
         --dl: inset 0 1.5px 3px rgba(0, 0, 0, .6); --gl: 0, 0, 0;
     }
-    html:has(.sk-page), html:has(.sk-page) body { background: #120E08; }
+    html:has(.sk-page), html:has(.sk-page) body { background: #120E08 !important; }
 }
 @media (prefers-reduced-motion: reduce) { .sk-page *, .sk-page *::before { transition: none !important; } }

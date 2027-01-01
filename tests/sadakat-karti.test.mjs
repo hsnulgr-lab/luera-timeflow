@@ -94,6 +94,18 @@ test('sayfa giriş kapısının dışında, sunucu işlevi girişsiz çağrılab
     assert.match(page, /import type \{ LoyaltyCard \} from '@shared\/sadakatKarti';/);
 });
 
+test('zemin açıkta krem, koyuda siyah: uygulamanın satır içi teması ezemez', () => {
+    // ThemeProvider telefonda da html/body'ye satır içi renk yazar; !important
+    // olmadan koyu görünümde krem yazı krem zeminde kalıyordu (2027-01-01).
+    assert.match(read('src/mobile/theme.ts'), /document\.body\.style\.backgroundColor = bg/);
+    const css = read('src/pages/public/loyaltyCard.css');
+    const [light, dark] = css.split('@media (prefers-color-scheme: dark)');
+    for (const [part, color] of [[light, '#F3ECE0'], [dark, '#120E08']]) {
+        assert.ok(part.includes(`html:has(.sk-page), html:has(.sk-page) body { background: ${color} !important; }`), color);
+        assert.ok(part.includes(`--pg: ${color};`), 'delikler zeminle aynı renk');
+    }
+});
+
 const PGLITE_DIR = process.env.PGLITE_DIR;
 test('göç 160: var olan müşteriler ayrı kod alır, yenisi kendiliğinden; iki kez çalışır', { skip: !PGLITE_DIR && 'PGLITE_DIR yok' }, async () => {
     const { PGlite } = await import(pathToFileURL(join(PGLITE_DIR, 'node_modules/@electric-sql/pglite/dist/index.js')).href);
