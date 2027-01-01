@@ -77,6 +77,13 @@ const REASONS: Record<string, string> = {
     service_not_found: 'Bu hizmet artık yok.',
 };
 
+/**
+ * Son bilinen miktarın tarayıcıdaki adı. 158'den önceki sayfa `stock:` adıyla
+ * hareket LİSTESİ saklıyordu; aynı ad okununca sayfa açılışta çöküyordu
+ * (canlıda, 2027-01-02). Saklananın biçimi değişirse bu ad da değişmeli.
+ */
+const cacheKey = (org: string) => `stock-levels:${org}`;
+
 const NOTHING: { levels: StockLevels; days: DayTotal[] } = { levels: {}, days: [] };
 /** Yazılmış ama toplamı henüz okunmamış değişiklik: ekran beklemeden değişir. */
 interface Hold { n: number; deltas: Record<string, number>; saved: boolean }
@@ -90,7 +97,7 @@ export function useStock() {
     const { user, orgId } = useAuth();
     const [fresh, setFresh] = useState<(Reading & { org: string }) | null>(null);
     // Ağdan gelene kadar son bilinen miktar görünür; başka salonunki asla.
-    const cached = useMemo(() => (orgId ? readCache<typeof NOTHING>(`stock:${orgId}`) : null), [orgId]);
+    const cached = useMemo(() => (orgId ? readCache<typeof NOTHING>(cacheKey(orgId)) : null), [orgId]);
     const mine = fresh?.org === orgId ? fresh : null;
     const known = mine ?? cached ?? NOTHING;
     const [trouble, setTrouble] = useState<'missing' | 'failed' | null>(null);
@@ -124,7 +131,7 @@ export function useStock() {
         keep(held.current.filter((h) => !done.has(h.n)));
         setTrouble(null);
         setVersion((v) => v + 1);
-        writeCache(`stock:${orgId}`, { levels: result.levels, days: result.days });
+        writeCache(cacheKey(orgId), { levels: result.levels, days: result.days });
     }, [user, orgId, keep]);
 
     useEffect(() => {

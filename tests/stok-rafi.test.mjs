@@ -1,6 +1,7 @@
 // Stoklar sayfasının hesabı (src/lib/stokRafi.ts): yetecek mi, ne zaman biter, ne kadar alınmalı.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
     amount, buildShelf, buyPrice, dayShelf, dayTitle, detail, endingOn, expiring, expiryText, findProducts, fmt, groupOf, inPacks, isPiece, lasting,
     looksLikeBarcode, mondayOf, movementDay, movementText, onDay, sectionOf, sentence, shopping, signed, subtitle, summaryParts, toCount, unbound, unitCost, untilDay, urgent, weekday, worth,
@@ -185,4 +186,11 @@ test('giren çıkan: geçmiş günün seansı sonradan bitirildiyse hareket o g�
     assert.equal(movementText({ ...m, reservationId: null, type: 'waste', note: 'Şişe devrildi' }, undefined, TODAY).title, 'Fire, Şişe devrildi');
     assert.equal(movementText({ ...m, reservationId: null, type: 'in', note: null }, undefined, TODAY).title, 'Mal geldi');
     assert.match(movementText({ ...m, reservationId: null, type: 'sale', note: null }, undefined, TODAY).sub, /Kasa$/);
+});
+
+test('158 öncesi sayfanın tarayıcıda bıraktığı hareket listesi okunmaz (canlıda sayfayı çökertti)', () => {
+    const hook = readFileSync(new URL('../src/hooks/useStock.ts', import.meta.url), 'utf8');
+    assert.match(hook, /const cacheKey = \(org: string\) => `stock-levels:\$\{org\}`/);
+    const uses = [...hook.matchAll(/(?:read|write)Cache(?:<[^>]+>)?\(([^,)]+)/g)].map((m) => m[1]);
+    assert.deepEqual(uses, ['cacheKey(orgId', 'cacheKey(orgId']);
 });
