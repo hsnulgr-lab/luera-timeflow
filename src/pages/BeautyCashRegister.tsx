@@ -17,6 +17,7 @@ import { collectAllocated } from '@/lib/allocatePayment';
 import type { NewPayment } from '@/hooks/usePayments';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
+import { giftNews } from '@/lib/hediyeHaberi';
 // Paket tahsilatı bileti: Paketler sayfasından gönderilen bakiye, kuyrukta
 // randevu bileti gibi görünür (mor şeritle ayrılır) ve tahsilat Kasa'nın kendi
 // yöntem/tutar akışından geçer — böylece gün sonu kırılımı doğru olur.
@@ -140,7 +141,7 @@ export function BeautyCashRegister({
     const { products } = useProducts();
     const { reservations, settings, updateReservation } = useReservations();
     const { packages } = useOrgPackages({ enabled: profile.packagesEnabled });
-    const { customerById, updateCustomer } = useCustomers();
+    const { customerById } = useCustomers();
     const customerNameOf = useCallback((id?: string) => (id ? customerById.get(id)?.name : undefined), [customerById]);
     const { orgId } = useAuth();
     const [params] = useSearchParams();
@@ -852,22 +853,12 @@ export function BeautyCashRegister({
         }
         setLastAlloc(allocTally.allocated > 0 ? allocTally : null);
 
-        // Dijital müşteri kartı: kapanan her ziyaret 1 damga. Damga, tahsilatın
-        // GERÇEKTEN bittiği tek yerde basılır — daha önce yalnız güzellik
-        // dashboard'unun kendi kısa yolunda basılıyordu, kasadan tahsil edilen
-        // ziyaretler (ve kuaför tarafı tümüyle) damgasız kalıyordu.
-        // Grup hesabında aynı müşteri iki hizmet almışsa yine tek damga alır.
-        const awardLoyaltyStamps = async () => {
+        // Hediyesi hazır olan müşteriyi haber verir. Grup hesabında bir müşteri bir
+        // kez söylenir; okuma beklenmez, ödeme ekranı onu beklemeden kapanır.
+        const announceGifts = async () => {
             if (settings.loyaltyEnabled === false) return;
-            const threshold = settings.loyaltyThreshold ?? 10;
             const customerIds = [...new Set(recordMembers.map((m) => m.customerId).filter(Boolean))] as string[];
-            for (const customerId of customerIds) {
-                const next = (customerById.get(customerId)?.loyaltyStamps ?? 0) + 1;
-                const ok = await updateCustomer(customerId, { loyaltyStamps: next });
-                // Damga tahsilatın yan etkisidir; başarısızlığı hesabı geri almaz.
-                if (!ok) { console.error('Sadakat damgası yazılamadı:', customerId); continue; }
-                if (next >= threshold) toast.success(`${customerById.get(customerId)?.name || 'Müşteri'} hediye hak etti · ${next}/${threshold} damga`);
-            }
+            for (const text of await giftNews(supabase, customerIds, settings.loyaltyThreshold ?? 10)) toast.success(text);
         };
 
         const discountOwner = recordTicket?.representative || record;
@@ -920,11 +911,11 @@ export function BeautyCashRegister({
             markedPaidIds.push(member.id);
         }
         await redeemAppliedCode();
-        await awardLoyaltyStamps();
         const serial = `TF-${(record.id.replace(/\D/g, '').slice(-4) || '0000').padStart(4, '0')}-${String(Object.keys(done).length + 1).padStart(2, '0')}`;
         setDone((v) => ({ ...v, [record.id]: { amount: paidNow, method: methodLabel, number: serial, change: changeDue, receipt } }));
         setProcessing(false); setStage('complete');
         toast.success(`${record.customerName} — ${tl(paidNow)} tahsil edildi`);
+        void announceGifts();
     };
 
     const nextOpen = unpaid.find((r) => r.id !== record?.id && !done[r.id]);
