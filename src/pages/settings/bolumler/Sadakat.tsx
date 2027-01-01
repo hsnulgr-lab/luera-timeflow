@@ -44,7 +44,7 @@ export function Sadakat() {
         <>
             <div className="ay-col">
                 <Head title="Sadakat kartı" lead="Müşterinin dijital damga kartı; eşiğe ulaşan müşteri ödülü kazanır." />
-                <SwitchRow large title="Dijital müşteri kartı" desc="Her tamamlanan randevu 1 damga." descLarge value={enabled}
+                <SwitchRow large title="Dijital müşteri kartı" desc="Müşterinin geldiği her gün 1 damga." descLarge value={enabled}
                     onSave={(v) => updateSettings({ ...settings, loyaltyEnabled: v })} />
 
                 {enabled && (

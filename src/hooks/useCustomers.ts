@@ -539,7 +539,7 @@ export function useCustomers() {
         return true;
     }, [orgId]);
 
-    /** Damga sayısını yazar (hediye verildi, geri alındı). Ziyaretin damgasını veritabanı basar (029). */
+    /** Damga sayısını yazar (hediye verildi, geri alındı). Ziyaretin damgasını veritabanı basar ve geri alır (159). */
     const setLoyaltyStamps = useCallback(async (id: string, stamps: number): Promise<boolean> => {
         const { error } = await supabase.from('customers').update({ loyalty_stamps: stamps }).eq('id', id);
         if (error) { toast.error('Damga yazılamadı'); console.error(error); return false; }
