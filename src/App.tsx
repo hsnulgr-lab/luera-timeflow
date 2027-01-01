@@ -46,6 +46,7 @@ import { EpostaBaglantiPage } from '@/pages/EpostaBaglantiPage';
 import { SatinAlPage } from '@/pages/SatinAlPage';
 import { HosgeldinPage } from '@/pages/HosgeldinPage';
 import { BookingManagePage } from '@/pages/public/BookingManagePage';
+import { LoyaltyCardPage } from '@/pages/public/LoyaltyCardPage';
 import { useSurumUyarisi } from '@/lib/surumUyarisi';
 import { AppToaster } from '@/components/AppToaster';
 import { LoginNotice } from '@/components/LoginNotice';
@@ -144,6 +145,7 @@ function App() {
           } />
           <Route path="/book/:slug" element={<BookingPage />} />
           <Route path="/booking/:token" element={<BookingManagePage />} />
+          <Route path="/kart/:token" element={<LoyaltyCardPage />} />
           <Route path="/personel" element={
             <ProtectedRoute>
               <StaffModeRoot />

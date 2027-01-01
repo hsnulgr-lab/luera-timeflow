@@ -1,0 +1,57 @@
+/* Müşterinin sadakat kartı (/kart) · "Cüzdan". Renkler Müşteriler sayfasıyla aynı;
+   koyu hâli telefonun kendi görünümünü izler. Ölçüler onaylı taslaktan. */
+.sk-page {
+    --pg: #F3ECE0; --s2: #E9DFD0; --ik: #15110D; --mu: #6B6055;
+    --ko: #1A1410; --kot: #FBF5EC; --kom: rgba(251, 245, 236, .7); --kol: rgba(251, 245, 236, .3);
+    --dl: inset 0 1.5px 3px rgba(40, 22, 6, .34); --gl: 60, 35, 10; --ys: cubic-bezier(.2, .8, .25, 1);
+    box-sizing: border-box; display: flex; flex-direction: column; max-width: 430px; min-height: 100vh; min-height: 100dvh; margin: 0 auto;
+    padding: calc(clamp(32px, 8.6vh, 72px) + env(safe-area-inset-top)) 24px max(34px, calc(18px + env(safe-area-inset-bottom)));
+    color: var(--ik); font: 500 15px/21px 'Hanken Grotesk', system-ui, sans-serif; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+}
+html:has(.sk-page), html:has(.sk-page) body { background: #F3ECE0; }
+.sk-page h1, .sk-page p { margin: 0; }
+.sk-page small { display: block; font-size: 13px; line-height: 18px; }
+
+.sk-card { display: flex; flex-direction: column; gap: 30px; margin: auto 0; padding: 24px; border-radius: 26px; background: var(--ko); color: var(--kot); box-shadow: 0 18px 40px -18px rgba(var(--gl), .5); }
+.sk-card small { color: var(--kom); }
+.sk-card header { display: flex; align-items: center; gap: 12px; }
+.sk-card header div { min-width: 0; }
+.sk-card h1 { font-size: 17px; line-height: 22px; font-weight: 650; text-wrap: balance; overflow-wrap: anywhere; }
+.sk-logo { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; overflow: hidden; background: var(--kot); color: var(--ko); font-size: 18px; font-weight: 650; }
+.sk-logo img { width: 100%; height: 100%; object-fit: cover; }
+
+.sk-holes { display: grid; grid-template-columns: repeat(var(--c), 1fr); gap: 14px; }
+.sk-holes i { position: relative; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--kol); color: var(--kom); }
+.sk-holes i::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--pg); box-shadow: var(--dl); transform: scale(0); transition: transform .38s var(--ys); }
+.sk-holes i[data-on]::before { transform: none; }
+.sk-holes i[data-on] { color: var(--ik); }
+.sk-holes svg { position: relative; width: 42%; height: 42%; }
+
+.sk-card footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 18px; }
+.sk-card footer p { min-width: 0; }
+.sk-card footer b { display: block; margin-top: 2px; font-size: 19px; line-height: 24px; font-weight: 650; text-wrap: balance; overflow-wrap: anywhere; }
+.sk-card footer p:last-child { flex: none; max-width: 50%; text-align: right; overflow-wrap: anywhere; }
+.sk-card footer span { display: block; margin-top: 2px; line-height: 24px; }
+
+.sk-foot { flex: none; margin-top: auto; padding-top: 28px; }
+.sk-button { display: flex; align-items: center; justify-content: center; width: 100%; height: 52px; border: 0; border-radius: 26px; background: var(--s2); color: inherit; font: inherit; font-size: 16px; font-weight: 600; cursor: pointer; transition: transform .3s var(--ys); -webkit-tap-highlight-color: transparent; }
+.sk-button:active { transform: scale(.98); }
+.sk-button:focus-visible { outline: 2px solid var(--ik); outline-offset: 3px; }
+
+.sk-note { margin: auto 0; text-align: center; }
+.sk-note h1 { font-size: 20px; line-height: 26px; font-weight: 650; }
+.sk-note p { margin-top: 8px; color: var(--mu); text-wrap: balance; }
+
+/* Kart gecikirse yeri belli olsun; çabuk gelirse hiç görünmez */
+.sk-wait { height: 336px; margin: auto 0; border-radius: 26px; background: var(--s2); opacity: 0; animation: sk-wait .4s .5s forwards; }
+@keyframes sk-wait { to { opacity: 1; } }
+
+@media (prefers-color-scheme: dark) {
+    .sk-page {
+        --pg: #120E08; --s2: #2A231B; --ik: #F5EEE3; --mu: #B5A998;
+        --ko: #F1E8DA; --kot: #17120D; --kom: rgba(23, 18, 13, .68); --kol: rgba(23, 18, 13, .26);
+        --dl: inset 0 1.5px 3px rgba(0, 0, 0, .6); --gl: 0, 0, 0;
+    }
+    html:has(.sk-page), html:has(.sk-page) body { background: #120E08; }
+}
+@media (prefers-reduced-motion: reduce) { .sk-page *, .sk-page *::before { transition: none !important; } }

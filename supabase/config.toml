@@ -30,6 +30,11 @@ verify_jwt = false
 [functions.booking-manage]
 verify_jwt = false
 
+# loyalty-card'ı müşteri sadakat kartı bağlantısından çağırır — login yok;
+# güvenlik tahmin edilemez customers.loyalty_token ile sağlanır (160).
+[functions.loyalty-card]
+verify_jwt = false
+
 # abonelik-eposta'yı VPS crontab'ı çağırır — Supabase JWT taşımaz; kimlik
 # doğrulama x-cron-secret (app_secrets.CRON_TRIGGER_SECRET) ile fonksiyon içinde.
 [functions.abonelik-eposta]
