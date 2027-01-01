@@ -82,6 +82,7 @@ export interface Customer {
     customFields?: Record<string, string | number | boolean>;   // sektöre özel alanlar — 050
     recallDate?: string;      // bir sonraki kontrol çağrısı (diş sektörü) — 056
     origin?: NeredenKey | null;   // nereden geldi — ilk temas, müşteri açılırken yazılır (135)
+    waOptOut?: boolean;       // WhatsApp'tan "DUR" yazdı: mesaj gitmez (sunucu da göndermez)
     createdAt: string;
 }
 

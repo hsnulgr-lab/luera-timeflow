@@ -12,6 +12,7 @@ const sessionModal = read('../src/components/beauty/BeautySessionModal.tsx');
 const cash = read('../src/pages/BeautyCashRegister.tsx');
 // Tek müşteri ekranı (2026-10-23): ayrı kart sayfası kalktı, işlevleri Müşteriler'e taşındı
 const customerPage = read('../src/pages/BeautyCustomersPage.tsx');
+const customerCard = read('../src/components/musteriler/MusteriKarti.tsx');
 const reservationsHook = read('../src/hooks/useReservations.ts');
 
 // Güzellik satış akışının uçtan uca garantileri. Her biri bu modülde gerçekten
@@ -71,8 +72,10 @@ test('sadakat damgası tahsilatın bittiği tek yerde basılır', () => {
     assert.match(cash, /const awardLoyaltyStamps = async \(\) =>/);
     assert.match(cash, /await awardLoyaltyStamps\(\)/);
     // Damga yalnız birikmemeli, kullanılabilmeli de: müşteri kartında ödül aksiyonu
-    assert.match(customerPage, /redeemLoyalty\(customer\.id, loyaltyThreshold\)/);
-    assert.match(customerPage, /Ödülü kullan/);
+    assert.match(customerCard, /k\.stamps >= b\.stamps\.need && <button type="button" onClick=\{\(\) => ctx\.gift\(k\)\}>Hediyesini verdim/);
+    assert.match(customerPage, /if \(stamps\) gift\(k, stamps\.need\)/);
+    // Eşik kadar düşer, fazlası müşteride kalır
+    assert.match(read('../src/hooks/useCustomerWrites.ts'), /if \(have\(\) >= need && await put\(have\(\) - need\)\)/);
 });
 
 // ── Uygunluk (kontrendikasyon) ──────────────────────────────────────────────
@@ -199,13 +202,12 @@ test('uygulamada eski karta giden bağlantı kalmadı', () => {
     }
 });
 
-test('karttan taşınan işlevler Müşteriler profilinde', () => {
-    assert.match(customerPage, /href=\{`tel:/);                       // telefonla ara
-    assert.match(customerPage, /navigate\(`\/packages\?sat=\$\{selected\.id\}`\)/); // paket sat / yenile
-    assert.match(customerPage, /label: 'Hesap özeti'/);               // ekstre
-    assert.match(customerPage, /label: 'Paket yenileme'/);            // yenileme teklifi
-    assert.match(customerPage, /Toplam paket tutarı/);                // finans dökümü
-    assert.match(customerPage, /const health = healthNotes\(selected\);/); // alerji etiketi (kural: lib/saglikNotu)
-    assert.match(customerPage, /for \(const label of health\) flags\.push\(/);
-    assert.match(customerPage, /filledText\(selected, 'cilt_tipi'\)/);  // cilt tipi etiketi
+test('karttan taşınan işlevler müşterinin açık kartında', () => {
+    assert.match(customerPage, /window\.location\.href = `tel:\$\{k\.c\.phone\}`/);               // telefonla ara
+    assert.match(customerPage, /label: 'Paket sat', run: \(\) => navigate\(`\/packages\?sat=\$\{k\.id\}`\)/); // paket sat
+    assert.match(customerPage, /draft: statementText\(helloLine\(k\.name, ctx\.comms\), k\.account!\)/); // hesap özeti
+    assert.match(customerCard, /ctx\.go\(`\/packages\?paket=\$\{p\.id\}`\)/);                        // paketi, yenilemesi Paketler'de
+    assert.match(customerCard, /\{tl\(d\.amount\)\} ödenmedi/);                                     // borcu, ödemesi Kasa'da
+    assert.match(customerCard, /<Warning k=\{k\} hidden=\{hidden\} \/>/);                           // alerji ve hamilelik
+    assert.match(read('../src/components/musteriler/sozler.ts'), /!hidden && k\.skin && `\$\{k\.skin\} cilt`/); // cilt tipi
 });

@@ -31,3 +31,42 @@ export const readVisitRows = <T>(db: SupabaseClient, orgId: string): Read<T> =>
         .order('date', { ascending: false })
         .order('id', { ascending: true })
         .range(from, to) as unknown as PromiseLike<{ data: T[] | null; error: unknown }>);
+
+/** 90 günden eski, bitmiş bütün seanslar. Ana liste onları taşımaz (useReservations); gelme düzeni bunsuz yanlış çıkar. */
+export const readOldVisitRows = <T>(db: SupabaseClient, orgId: string, until: string): Read<T> =>
+    readAllPages<T>((from, to) => db
+        .from('reservations')
+        .select('id, customer_id, customer_name, customer_phone, date, start_time, end_time, service, status, staff_id, custom_fields, adisyon_items, created_at')
+        .eq('organization_id', orgId)
+        .eq('status', 'completed')
+        .not('customer_id', 'is', null)
+        .lte('date', until)
+        .order('date', { ascending: false })
+        .order('id', { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{ data: T[] | null; error: unknown }>);
+
+/** Müşterilere giden mesajlar. Randevu onayı gibi türler istenmez; gövde yalnız "özledik" ve "indirim"i ayırmak için. */
+export const readSentRows = <T>(db: SupabaseClient, orgId: string, kinds: string[], since: string): Read<T> =>
+    readAllPages<T>((from, to) => db
+        .from('wa_message_log')
+        .select('id, customer_id, phone, kind, body, created_at')
+        .eq('organization_id', orgId)
+        .eq('direction', 'out')
+        .in('kind', kinds)
+        .in('status', ['sent', 'queued'])
+        .gte('created_at', since)
+        .order('created_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{ data: T[] | null; error: unknown }>);
+
+/** Müşterilerin WhatsApp'tan verdiği puanlar. */
+export const readRatingRows = <T>(db: SupabaseClient, orgId: string): Read<T> =>
+    readAllPages<T>((from, to) => db
+        .from('wa_feedback')
+        .select('id, customer_id, rating, comment, answered_at')
+        .eq('organization_id', orgId)
+        .eq('status', 'answered')
+        .not('customer_id', 'is', null)
+        .order('answered_at', { ascending: true })
+        .order('id', { ascending: true })
+        .range(from, to) as unknown as PromiseLike<{ data: T[] | null; error: unknown }>);

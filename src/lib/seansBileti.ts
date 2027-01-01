@@ -294,7 +294,7 @@ export const groupKeyOf = (b: Book, t: Ticket, now: number): GroupKey =>
     (t.day === 0 && (t.st === 'wait' || t.st === 'act') ? 'salon' : needsOf(b, t, now).length ? 'ilgi' : isOpen(t) ? 'sira' : 'biten');
 
 // Türkçe karakter yazılmadan da bulunur: "isil" → Işıl
-const plain = (s: string) => s.toLocaleLowerCase('tr').replace(/[ıçğöşüâîû]/g, (c) => 'icgosuaiu'['ıçğöşüâîû'.indexOf(c)]);
+export const plain = (s: string) => s.toLocaleLowerCase('tr').replace(/[ıçğöşüâîû]/g, (c) => 'icgosuaiu'['ıçğöşüâîû'.indexOf(c)]);
 const digitsOf = (s: string) => s.replace(/\D/g, '').replace(/^(90|0)/, '');
 export const matchesPerson = (name: string, phone: string, q: string): boolean => {
     const k = plain(q.trim()), d = digitsOf(q);

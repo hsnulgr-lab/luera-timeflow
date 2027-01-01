@@ -21,6 +21,7 @@ interface CustomerDbRow {
     custom_fields?: Record<string, string | number | boolean> | null;
     recall_date?: string | null;
     origin?: string | null;
+    wa_opt_out?: boolean | null;
     created_at: string;
 }
 
@@ -79,6 +80,7 @@ function mapDbCustomer(row: CustomerDbRow): Customer {
         customFields: row.custom_fields || {},
         recallDate: row.recall_date || undefined,
         origin: isNeredenKey(row.origin) ? row.origin : null,
+        waOptOut: row.wa_opt_out === true,
         createdAt: row.created_at,
     };
 }
@@ -514,6 +516,37 @@ export function useCustomers() {
         toast.success('Müşteri arşivlendi');
     }, []);
 
+    // ─── Arşive al / geri getir ──────────────────────────────────────────────
+    // deleteCustomer'ın sessiz ve geri dönüşlü hâli: haberi ve "Geri al"ı
+    // çağıran sayfa verir. Kaydın notu, damgası ve bilgileri olduğu gibi kalır.
+    const setCustomerArchived = useCallback(async (id: string, archive: boolean): Promise<boolean> => {
+        const { data, error } = await supabase
+            .from('customers')
+            .update({ is_active: !archive, updated_at: new Date().toISOString() })
+            .eq('id', id)
+            .select()
+            .maybeSingle();
+        if (error || !data) {
+            toast.error(archive ? 'Müşteri arşive alınamadı' : 'Müşteri geri getirilemedi');
+            console.error('Error archiving customer:', error);
+            return false;
+        }
+        const row = mapDbCustomer(data as CustomerDbRow);
+        const metrics = orgId ? metricSnapshotsRef.current.get(orgId)?.get(id) : undefined;
+        const without = (list: Customer[]) => list.filter((c) => c.id !== id);
+        setCustomers((p) => (archive ? without(p) : [{ ...row, ...metrics }, ...without(p)]));
+        setArchived((p) => (archive ? [row, ...without(p)] : without(p)));
+        return true;
+    }, [orgId]);
+
+    /** Damga sayısını yazar (hediye verildi, geri alındı). Ziyaretin damgasını veritabanı basar (029). */
+    const setLoyaltyStamps = useCallback(async (id: string, stamps: number): Promise<boolean> => {
+        const { error } = await supabase.from('customers').update({ loyalty_stamps: stamps }).eq('id', id);
+        if (error) { toast.error('Damga yazılamadı'); console.error(error); return false; }
+        setCustomers((prev) => prev.map((c) => (c.id === id ? { ...c, loyaltyStamps: stamps } : c)));
+        return true;
+    }, []);
+
     // ─── Sadakat ödülü kullan (damgayı eşik kadar düşür) ─────────────────────
     const redeemLoyalty = useCallback(async (id: string, threshold: number) => {
         const cust = customers.find(c => c.id === id);
@@ -555,6 +588,8 @@ export function useCustomers() {
         addCustomer,
         updateCustomer,
         deleteCustomer,
+        setCustomerArchived,
+        setLoyaltyStamps,
         redeemLoyalty,
         isLoading,
         error,

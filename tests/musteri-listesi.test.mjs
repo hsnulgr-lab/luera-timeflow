@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { readCustomerRows, readVisitRows } from '../src/lib/musteriOkuma.ts';
+import { readCustomerRows, readOldVisitRows, readSentRows, readVisitRows } from '../src/lib/musteriOkuma.ts';
 import { filledText, healthNotes } from '../src/lib/saglikNotu.ts';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -18,6 +18,8 @@ function fakeDb(tables) {
             eq: (c, v) => { call.eq[c] = v; tests.push((r) => r[c] === v); return q; },
             in: (c, v) => { if (v.length > 200) call.long = true; tests.push((r) => v.includes(r[c])); return q; },
             not: (c) => { tests.push((r) => r[c] != null); return q; },
+            lte: (c, v) => { tests.push((r) => r[c] <= v); return q; },
+            gte: (c, v) => { tests.push((r) => r[c] >= v); return q; },
             order: (c, o) => { call.order.push([c, o?.ascending !== false]); return q; },
             range: (a, b) => { call.range = [a, b]; return q; },
             then: (ok) => {
@@ -85,12 +87,28 @@ test('alerji uyarısı: yazılan görünür, "yok" görünmez', () => {
     assert.equal(filledText(c({ cilt_tipi: 'Hassas' }), 'cilt_tipi'), 'Hassas');
 });
 
-test('müşteri sayfası: Uygunluk ve Sabit not alerjiye de bakar, salonun notu gizlenmez', () => {
-    const page = read('src/pages/BeautyCustomersPage.tsx');
-    assert.match(page, /const warnings = \[\.\.\.risks\.map\(\(r\) => r\.label\), \.\.\.health\];/);
-    assert.match(page, /dossier\.warnings\.length > 0 \? dossier\.warnings\.join\(' · '\) : 'Bilinen kısıt yok'/);
-    assert.match(page, /dossier\.warnings\.length > 0 \? 'Kontrol gerekli' : 'Bilinen kısıt yok'/);
-    assert.doesNotMatch(page, /dossier\.risks/);
-    assert.match(page, /\(selected\.notes \|\| dossier\.warnings\.length === 0\) && \(/);
-    assert.match(read('src/pages/beautyCustomers.css'), /\.tfv2-glance-item\.is-alert span \{[^}]*white-space: normal;/);
+test('eski ziyaretler: 90 günden öncesi, yalnız bitenler, hepsi sayfalı okunur', async () => {
+    const row = (i, o = {}) => ({ id: `r${no(i)}`, organization_id: 'org1', customer_id: 'm1', status: 'completed', date: '2026-08-01', ...o });
+    const reservations = [...Array.from({ length: 2400 }, (_, i) => row(i)), row(9001, { date: '2026-10-04' }), row(9002, { status: 'cancelled' }), row(9003, { customer_id: null }), row(9004, { organization_id: 'org2' }), row(9005, { date: '2026-10-03' })];
+    const { db, calls } = fakeDb({ reservations });
+    const { rows, error } = await readOldVisitRows(db, 'org1', '2026-10-03');
+    assert.equal(error, null);
+    assert.equal(rows.length, 2401);
+    assert.equal(calls.length, 3);
+});
+
+test('giden mesajlar: gelenler, gitmeyenler ve randevu onayları sayılmaz', async () => {
+    const m = (i, o = {}) => ({ id: `w${no(i)}`, organization_id: 'org1', direction: 'out', kind: 'manual', status: 'sent', created_at: '2026-12-01T10:00:00Z', ...o });
+    const { db } = fakeDb({ wa_message_log: [...Array.from({ length: 1100 }, (_, i) => m(i)), m(9001, { direction: 'in' }), m(9002, { status: 'failed' }), m(9003, { kind: 'confirmation' }), m(9004, { created_at: '2026-01-01T10:00:00Z' }), m(9005, { organization_id: 'org2' })] });
+    assert.equal((await readSentRows(db, 'org1', ['manual', 'winback'], '2026-07-01')).rows.length, 1100);
+});
+
+test('müşteri kartı: alerji kapalı kartta da açık kartta da görünür, salonun notu gizlenmez', () => {
+    const own = read('src/lib/musteriKartligi.ts'), card = read('src/components/musteriler/MusteriKarti.tsx');
+    assert.match(own, /health: healthNotes\(c\), pregnant: f\.hamilelik === true/);
+    for (const list of ['Kartlik', 'Rehber']) assert.match(read(`src/components/musteriler/${list}.tsx`), /tag = warningTag\((k|x), ctx\.hidden\)/, list);
+    assert.match(card, /<Warning k=\{k\} hidden=\{hidden\} \/>/);
+    assert.match(card, /label="Not" value=\{k\.note\} none="Not yok"/);
+    // Ortak ekranda yazının kendisi gizlenir, uyarı olduğu yine görünür
+    assert.match(read('src/components/musteriler/parcalar.tsx'), /hidden \? <b>Sağlık uyarısı var, ortak ekranda gizli<\/b>/);
 });

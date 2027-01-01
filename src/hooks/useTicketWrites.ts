@@ -14,7 +14,9 @@ import type { Reservation } from '@/types';
 export type Patch = Partial<Reservation>;
 type Fields = NonNullable<Reservation['customFields']>;
 export interface Undo { run: () => Promise<boolean>; stop?: () => void }
-export interface Balloon { n: number; text: string; note?: string; undo: boolean }
+export interface Balloon { n: number; text: string; note?: string; undo: boolean; label?: string; ms?: number }
+/** Düğmenin adı ve ne kadar durduğu; verilmezse "Geri al", 7 saniye */
+export interface BalloonLook { label?: string; ms?: number }
 
 export const CLEAR = null as unknown as undefined;   // undefined "dokunma" demek, null "temizle"
 export const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? '';
@@ -67,17 +69,17 @@ export function useTicketWrites(input: Input) {
 
     // ── Haber balonu ve geri alma ────────────────────────────────────────────
     const undos = useRef<Undo[]>([]);
-    const say = useCallback((text: string, opts: { note?: string; undo?: boolean } = {}) =>
-        setBalloon((b) => ({ n: (b?.n ?? 0) + 1, text, note: opts.note, undo: !!opts.undo })), []);
+    const say = useCallback((text: string, opts: { note?: string; undo?: boolean } & BalloonLook = {}) =>
+        setBalloon((b) => ({ n: (b?.n ?? 0) + 1, text, note: opts.note, undo: !!opts.undo, label: opts.label, ms: opts.ms })), []);
     useEffect(() => {
         if (!balloon) return;
-        const timer = setTimeout(() => setBalloon(null), balloon.undo ? 7000 : 3200);
+        const timer = setTimeout(() => setBalloon(null), balloon.ms ?? (balloon.undo ? 7000 : 3200));
         return () => clearTimeout(timer);
     }, [balloon]);
-    const done = (text: string, run: Undo['run'], note?: string): Undo => {
+    const done = (text: string, run: Undo['run'], note?: string, look?: BalloonLook): Undo => {
         const job: Undo = { run };
         undos.current = [...undos.current.slice(-19), job];
-        say(text, { undo: true, note });
+        say(text, { undo: true, note, ...look });
         return job;
     };
     const forget = (job: Undo) => { undos.current = undos.current.filter((x) => x !== job); };

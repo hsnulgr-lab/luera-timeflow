@@ -42,7 +42,8 @@ test('156: Planla basılan paketi seçili açıyor, yenilenen liste seçimi değ
     assert.match(deck, /label: 'Seans planla', run: \(\) => planSession\(p\)/);
     assert.match(deck, /<BeautySessionModal customer=\{session\.customer\} preset=\{\{ planId: session\.planId \}\}/);
     assert.match(read('src/pages/PackagesPage.tsx'), /setModalPlanId\(r\.pkg\.id\); setModalCustomer\(r\.customer\)/);
-    assert.match(read('src/pages/BeautyCustomersPage.tsx'), /onClick=\{\(\) => onPlan\(p\.id\)\}/);
+    // Müşteriler: paketin satırı o paketi Paketler'de açar, seansı oradan planlanır
+    assert.match(read('src/components/musteriler/MusteriKarti.tsx'), /ctx\.go\(`\/packages\?paket=\$\{p\.id\}`\)/);
     assert.match(read('src/components/dashboard/GuzellikDashboard.tsx'), /setModalPreset\(\{ planId: plan\.id \}\); setModalCustomer\(customer\)/);
     assert.match(read('src/pages/PackagesPage.tsx'), /<BeautySessionModal customer=\{modalCustomer\} preset=\{\{ planId: modalPlanId \}\}/);
 });
