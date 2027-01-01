@@ -16,6 +16,7 @@ const PGLITE_DIR = process.env.PGLITE_DIR;
 const skip = !PGLITE_DIR && 'PGLITE_DIR yok';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const m158 = read('supabase/158_stok_otomatik.sql');
+const m161 = read('supabase/161_stok_hesap_silme.sql');
 const regression = read('supabase/tests/158_stok_otomatik_regression.sql');
 
 const STUB = `
@@ -140,3 +141,77 @@ for (const [name, edit, expected] of sabotage) {
         await assert.rejects(db.exec(regression), expected);
     });
 }
+
+// ── 161 · hesap silme ───────────────────────────────────────────────────────
+// Silme zinciri anahtarların KURULUŞ sırasıyla yürür; üretimde seans, işletmeden
+// önce siliniyor. Taslağın kendi sırası bunu gizlemişti. Üretimin sırası 'stok en
+// sonda' (001 seans, 003 işletme, 074 stok). Regresyon yalnız ilk iki sırada koşar:
+// her şeyi tek işlemde yazdığı için ötekilerde, 158 hiç yokken de takılıyor.
+const FK = (t, c, ref, on) => `ALTER TABLE ${t} DROP CONSTRAINT ${t}_${c}_fkey; ALTER TABLE ${t} ADD CONSTRAINT ${t}_${c}_fkey FOREIGN KEY (${c}) REFERENCES ${ref}(id) ON DELETE ${on};`;
+const ORG_LAST = FK('organizations', 'owner_id', 'auth.users', 'CASCADE');
+const ORDERS = {
+    taslak: '',
+    'işletme seanstan sonra': ORG_LAST,
+    'stok en sonda': ORG_LAST + FK('stock_movements', 'organization_id', 'organizations', 'CASCADE') + FK('stock_movements', 'created_by', 'auth.users', 'SET NULL'),
+    'işletme en sonda': FK('stock_movements', 'created_by', 'auth.users', 'SET NULL') + ORG_LAST,
+};
+const OWNER = '16100000-0000-4000-8000-000000000001';
+const WORKER = '16100000-0000-4000-8000-000000000002';
+const USED = '16100000-0000-4000-8000-000000000003';
+const SOLD = '16100000-0000-4000-8000-000000000004';
+
+/** Biten seansı ve ürün satışı olan, KAYDEDİLMİŞ bir işletme. */
+const salon = async (order, writer, migrations = [m158, m161]) => {
+    const db = await fresh();
+    await db.exec(order);
+    for (const m of migrations) await db.exec(m);
+    await db.exec(`INSERT INTO auth.users (id, email) VALUES ('${OWNER}', 'a'), ('${WORKER}', 'b')`);
+    const org = (await db.query(`SELECT id FROM organizations WHERE owner_id = '${OWNER}'`)).rows[0].id;
+    await db.exec(`SELECT set_config('request.jwt.claims', '{"sub":"${writer}"}', false)`);
+    await db.exec(`INSERT INTO products (id, organization_id, name, tracks_stock) VALUES ('${USED}', '${org}', 'Serum', true), ('${SOLD}', '${org}', 'Krem', true);
+        INSERT INTO services (user_id, organization_id, name, price, recipe) VALUES ('${OWNER}', '${org}', 'Cilt', 10, '[{"productId":"${USED}","quantity":2}]');
+        INSERT INTO reservations (user_id, organization_id, date, service, status) VALUES ('${writer}', '${org}', (now() AT TIME ZONE 'Europe/Istanbul')::date, 'Cilt', 'confirmed')`);
+    await db.exec(`UPDATE reservations SET status = 'completed'`);
+    await db.exec(`INSERT INTO payments (organization_id, product_id, type, amount) VALUES ('${org}', '${SOLD}', 'product', 5)`);
+    return { db, org };
+};
+const moves = async (db) => (await db.query('SELECT type, voided_at IS NOT NULL AS back, created_by FROM stock_movements ORDER BY type')).rows;
+
+for (const [name, order] of Object.entries(ORDERS)) {
+    test(`161 PGlite: ${name} · regresyon ve hesap silme geçiyor`, { skip }, async () => {
+        if (name === 'taslak' || name === 'stok en sonda') {
+            const db = await fresh();
+            await db.exec(order);
+            await db.exec(m158);
+            if (order) await assert.rejects(db.exec(regression), /stock_movements_created_by_fkey/, 'canlıda görülen hata');
+            await db.exec('ROLLBACK');
+            await db.exec(m161);
+            await db.exec(m161);
+            assert.match(JSON.stringify((await db.exec(regression)).map((r) => r.rows)), /regression: ok/);
+        }
+
+        for (const sql of [(org) => `DELETE FROM organizations WHERE id = '${org}'; DELETE FROM auth.users WHERE id = '${OWNER}'`, () => `DELETE FROM auth.users WHERE id = '${OWNER}'`]) {
+            const s = await salon(order, OWNER);
+            assert.equal((await moves(s.db)).length, 2);
+            await s.db.exec(sql(s.org));
+            assert.deepEqual(await moves(s.db), []);
+        }
+    });
+
+    test(`161 PGlite: ${name} · yalnız seansı yazan kişi silinince malzeme döner, satış kalır`, { skip }, async () => {
+        const { db } = await salon(order, WORKER);
+        await db.exec(`DELETE FROM auth.users WHERE id = '${WORKER}'`);
+        assert.deepEqual(await moves(db), [{ type: 'sale', back: false, created_by: null }, { type: 'usage', back: true, created_by: null }]);
+    });
+}
+
+test('161 PGlite söküm: düzeltme yokken sahibi doğrudan silmek takılıyor', { skip }, async () => {
+    const { db } = await salon(ORG_LAST, OWNER, [m158]);
+    await assert.rejects(db.exec(`DELETE FROM auth.users WHERE id = '${OWNER}'`), /stock_movements_\w+_fkey/);
+});
+
+test('161 PGlite: silinen satış ve seans stoğa dönmeye devam ediyor', { skip }, async () => {
+    const { db } = await salon(ORG_LAST, OWNER);
+    await db.exec('DELETE FROM payments; DELETE FROM reservations');
+    assert.deepEqual((await moves(db)).map((r) => [r.type, r.back]), [['sale', true], ['usage', true]]);
+});
