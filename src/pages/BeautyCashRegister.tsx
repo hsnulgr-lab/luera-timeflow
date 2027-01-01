@@ -8,7 +8,6 @@ import {
 import { toast } from 'sonner';
 import { usePayments } from '@/hooks/usePayments';
 import { useProducts } from '@/hooks/useProducts';
-import { useStock } from '@/hooks/useStock';
 import { useReservations } from '@/hooks/useReservations';
 import { useOrgPackages } from '@/hooks/useOrgPackages';
 import { useCustomers } from '@/hooks/useCustomers';
@@ -139,7 +138,6 @@ export function BeautyCashRegister({
     const navigate = useNavigate();
     const { addPayment, removePayment, stats, payments } = usePayments();
     const { products } = useProducts();
-    const { addMovements } = useStock();
     const { reservations, settings, updateReservation } = useReservations();
     const { packages } = useOrgPackages({ enabled: profile.packagesEnabled });
     const { customerById, updateCustomer } = useCustomers();
@@ -422,7 +420,7 @@ export function BeautyCashRegister({
                 price: item.price,
                 // ADET (D2, 2026-10-16): telefon ×2'yi artık yazabiliyor. Satır
                 // birim fiyatla, toplam `price × quantity` (`subtotal`); satılan
-                // ürün stoktan adet kadar düşüyor (`deductSoldStock`).
+                // ürün hesap kapanınca stoktan adet kadar düşüyor (158).
                 quantity: Math.max(1, Math.round(item.qty ?? 1)),
                 kind: item.kind === 'product' ? 'Ürün' : 'Hizmet',
                 reservationId: member.id,
@@ -748,24 +746,6 @@ export function BeautyCashRegister({
         setDiscountOpen(false);
     };
 
-    // Satılan ürünler stoktan düşer — miktar tek kaynaktan (stock_movements)
-    // hesaplandığı için satış da bir hareket satırıdır (074). Takibi kapalı
-    // ürünler ve hizmet satırları atlanır; 074 yoksa hook sessizce geçer.
-    const deductSoldStock = async (paymentId?: string) => {
-        const sold = lines
-            .filter((line) => line.kind === 'Ürün' && line.productId && line.quantity > 0)
-            .map((line) => ({ line, product: products.find((p) => p.id === line.productId) }))
-            .filter(({ product }) => product && product.tracksStock !== false);
-        if (sold.length === 0) return;
-        await addMovements(sold.map(({ line }) => ({
-            productId: line.productId as string,
-            type: 'sale' as const,
-            delta: -line.quantity,
-            note: `Kasa · ${record?.customerName || 'Müşteri'}`,
-            paymentId,
-        })));
-    };
-
     const goToPayment = () => {
         if (processing || completed || !record) return;
         if (totalDue <= 0) { void submit(); return; }   // kapora ile tamamen ödenmiş → doğrudan kapat
@@ -941,7 +921,6 @@ export function BeautyCashRegister({
         }
         await redeemAppliedCode();
         await awardLoyaltyStamps();
-        await deductSoldStock(firstPaymentId);
         const serial = `TF-${(record.id.replace(/\D/g, '').slice(-4) || '0000').padStart(4, '0')}-${String(Object.keys(done).length + 1).padStart(2, '0')}`;
         setDone((v) => ({ ...v, [record.id]: { amount: paidNow, method: methodLabel, number: serial, change: changeDue, receipt } }));
         setProcessing(false); setStage('complete');

@@ -133,7 +133,7 @@ test('stok düşümü BİTİRİRKEN, kalem eklenirken değil', () => {
     assert.match(stock, /product\.kind === 'consumable'/);
     assert.match(stock, /line\?\.kind !== 'material' && line\?\.kind !== 'product'/,
         'satış ürünü finish sırasında usage olarak ikinci kez düşülmemeli');
-    assert.match(finish, /const stockRun = reconcileUsageStock\(finalized/);
+    assert.match(finish, /const stockRun = sessionStock\(finalized/);
     assert.match(finish, /await Promise\.all\(\[stockRun, planRun\]\)/);
 });
 
@@ -141,7 +141,7 @@ test('stok hatası adisyonu geri almaz ama yanıtta görünür', () => {
     // Hizmet gerçekten yapıldı; sayım hatası düzeltilebilir, kaybolan adisyon
     // düzeltilemez.
     const finish = api.slice(api.indexOf("action === 'visit.finish'"));
-    assert.ok(finish.indexOf("status: 'completed'") < finish.indexOf('reconcileUsageStock(finalized'),
+    assert.ok(finish.indexOf("status: 'completed'") < finish.indexOf('sessionStock(finalized'),
         'önce gerçek hizmet tamamlanmalı, sonra stok uzlaştırılmalı');
     assert.match(finish, /stockWarning/);
     assert.match(api, /stock_write_failed/);
@@ -172,19 +172,15 @@ test('ziyaret hardening migrationı stok ve audit sözleşmesini kilitler', () =
     }
 });
 
-test('masaüstü stok yazarı tekil usage indeksini idempotent karşılar', () => {
-    const stockHook = readFileSync(
-        new URL('../src/hooks/useStock.ts', import.meta.url), 'utf8');
-    const kuafor = readFileSync(
-        new URL('../src/components/dashboard/KuaforDashboard.tsx', import.meta.url), 'utf8');
-    assert.match(stockHook, /input\.type === 'usage'[\s\S]*error\.code === '23505'/);
-    assert.match(stockHook, /Number\(existing\.delta\) === input\.delta/);
-    assert.match(stockHook, /const idempotentUsage = usable\.filter/);
-    assert.match(stockHook, /const atomic = usable\.filter/);
-    assert.match(stockHook, /insert\(\s*atomic\.map/,
-        'satış ve diğer stok hareketleri atomik toplu insert olarak kalmalı');
-    assert.match(kuafor, /usage\.length > 0 && stockOk/,
-        'başarısız stok yazımı düşüldü bayrağı koymamalı');
+test('158: seans ve satış stoğunu hiçbir ekran yazmaz, veritabanı düşer', () => {
+    // Her ekran kendi düşerse aynı seans iki kez düşer ya da hiç düşmez.
+    const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+    for (const p of ['components/dashboard/KuaforDashboard.tsx', 'pages/BeautyCashRegister.tsx', 'pages/KasaPage.tsx', 'components/reservations/AdisyonModal.tsx']) {
+        assert.doesNotMatch(read(p), /useStock|stock_movements/, p);
+    }
+    assert.match(read('hooks/useStock.ts'), /type: Exclude<StockMovementType, 'sale' \| 'count'>/);
+    // Randevu penceresinde eklenen ürün hesaba yazılır; yoksa düşecek satır olmaz.
+    assert.match(read('components/reservations/AdisyonModal.tsx'), /item\.id === billingReservationId \? \{ adisyonItems: \[\.\.\.\(item\.adisyonItems \|\| \[\]\), \.\.\.sold\] \}/);
 });
 
 test('eski product kalemi kimliksizse finish kilitlenmez, canonical material kilitlenir', () => {

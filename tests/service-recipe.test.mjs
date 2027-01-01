@@ -1,8 +1,8 @@
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-    KF_USAGE_DONE_KEY, KF_USAGE_KEY, encodeUsage, recipeFor,
-    usageAlreadyDeducted, usageFor, usageOverrides,
+    KF_USAGE_KEY, encodeUsage, recipeFor, recipeOf, usageFor, usageOverrides,
 } from '../src/lib/serviceRecipe.ts';
 
 // Hizmet reçetesi → sarf tüketimi. Reçete varsayılan, randevudaki düzeltme ezer.
@@ -84,8 +84,36 @@ test('encodeUsage/usageOverrides gidiş-dönüş', () => {
     assert.deepEqual(usageOverrides(r), { boya: 75 });
 });
 
-test('düşüldü bayrağı çift düşmeyi engeller', () => {
-    assert.equal(usageAlreadyDeducted(res()), false);
-    assert.equal(usageAlreadyDeducted(res({ customFields: { [KF_USAGE_DONE_KEY]: true } })), true);
-    assert.equal(usageAlreadyDeducted(res({ customFields: { [KF_USAGE_DONE_KEY]: 'true' } })), true);
+test('iki hizmetli seansta her hizmetin reçetesi toplanır', () => {
+    const list = [...services,
+        { id: 's3', name: 'Kaş boyama', duration: 15, color: '#000', recipe: [{ productId: 'boya', quantity: 5 }] },
+        { id: 's4', name: 'Kaş + Bıyık', duration: 15, color: '#000', recipe: [{ productId: 'oks', quantity: 1 }] }];
+    const q = (r) => Object.fromEntries(recipeOf(r, list, products).map((l) => [l.productId, l.quantity]));
+    assert.deepEqual(q(res({ service: 'Dip boya + Kaş boyama + Kesim' })), { boya: 65, oks: 60 });
+    // Adı sonradan değişen hizmet kimliğinden bulunur
+    assert.deepEqual(q(res({ service: 'Eski ad', customFields: { hizmetler: JSON.stringify([{ id: 's1', name: 'Eski ad' }, { id: 's3', name: 'Kaş boyama' }]) } })), { boya: 65, oks: 60 });
+    // Adında artı olan tek hizmet bölünmez
+    assert.deepEqual(q(res({ service: 'Kaş + Bıyık' })), { oks: 1 });
+    assert.equal(usageFor(res({ service: 'Dip boya + Kaş boyama', customFields: { [KF_USAGE_KEY]: '{"boya":80}' } }), list, products)[0].quantity, 80);
+});
+
+// Ürün yalnız "Tahsil Et"te hesaba yazılıyordu: indirimle sıfırlanan hesapta
+// verilen ürün raftan düşmüyordu (1 Ocak 2027).
+test('randevu penceresi hesabı tek yoldan kapatır, eklenen ürün her kapanışta hesaba yazılır', () => {
+    const src = readFileSync(new URL('../src/components/reservations/AdisyonModal.tsx', import.meta.url), 'utf8');
+    const close = src.slice(src.indexOf('const closeGroup'), src.indexOf('const collect'));
+    assert.match(close, /kind: 'product' as const, productId: line\.productId/);
+    assert.match(close, /adisyonItems: \[\.\.\.\(item\.adisyonItems \|\| \[\]\), \.\.\.sold\]/);
+    assert.equal(src.match(/isPaid: true/g).length, 1, 'hesabı kapatan tek yer closeGroup');
+    assert.equal(src.match(/await closeGroup\(\)/g).length, 2, 'tahsilat ve ücretsiz tamamlama');
+});
+
+// Tahsil Et'e çift tıklama ödemeyi iki kez yazıyor, telefondan gelen ×2 ürünün
+// parası bir adet isteniyordu (1 Ocak 2027).
+test('randevu penceresi çift tıklamada tek tahsilat yazar, ürünü fiyat × adet ister', () => {
+    const src = readFileSync(new URL('../src/components/reservations/AdisyonModal.tsx', import.meta.url), 'utf8');
+    assert.match(src, /if \(closing\.current\) return;\s+closing\.current = true/);
+    assert.doesNotMatch(src, /onClick: (collect|completeFree)\b/, 'hesabı kapatan düğme kilitsiz bağlanmaz');
+    assert.equal(src.match(/onClick: once\((collect|completeFree)\)/g).length, 3);
+    assert.match(src, /price: \(it\.price \|\| 0\) \* \(it\.qty \?\? 1\)/);
 });

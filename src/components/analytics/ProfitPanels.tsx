@@ -49,7 +49,7 @@ export function ProfitPanels({ isMobile }: { isMobile: boolean }) {
     const { reservations, settings } = useReservations();
     const { payments } = usePayments();
     const { staff } = useStaff();
-    const { products } = useProducts();
+    const { allProducts: products } = useProducts();
     const [days, setDays] = useState(30);
 
     const { byStaff, byService } = useMemo(() => {

@@ -28,13 +28,11 @@ import {
     type KuaforStage as KfStage,
 } from '@/lib/kuaforFlow';
 import {
-    KF_USAGE_DONE_KEY as CF_USAGE_DONE,
     KF_USAGE_KEY as CF_USAGE,
-    encodeUsage, recipeFor, usageAlreadyDeducted, usageFor, usageOverrides,
+    encodeUsage, recipeOf, usageOverrides,
     type UsageLine,
 } from '@/lib/serviceRecipe';
 import { useProducts } from '@/hooks/useProducts';
-import { useStock } from '@/hooks/useStock';
 import { EditReservationModal } from '@/components/reservations/EditReservationModal';
 import type { Customer, Reservation, Service } from '@/types';
 import { findAvailableSlots, staffWorksAt, type AvailableSlot } from '@/lib/slotResolution';
@@ -97,10 +95,9 @@ export function KuaforDashboard() {
     const {
         entries: waitlist, isLoading: waitlistLoading, error: waitlistError,
     } = useWaitlist();
-    // Sarf tüketimi: hizmet reçetesi (Ayarlar → Hizmetler) işlem kasaya
-    // gönderilirken stok defterine 'usage' hareketi olarak düşer.
+    // Renk sayacındaki malzeme miktarları için. Stoktan düşen veritabanıdır
+    // (158): seans tamamlanınca düşer, geri alınınca döner.
     const { products } = useProducts();
-    const { addMovements } = useStock();
     const {
         rules: slotRules, staff, resources, timeOff, isReady: slotRulesReady,
         staffLoading, resourceLoading, timeOffLoading, staffError, resourceError, timeOffError,
@@ -318,43 +315,20 @@ export function KuaforDashboard() {
         item.id !== exceptId && liveResourceId(item) === resourceId
     )), [inSalon, liveResourceId]);
 
-    // Sarf malzemesi işlem KAPANIRKEN düşer — tek yer burası. Reçetesi olan her
-    // hizmet otomatik yazar; renk sayacında girilen düzeltme reçeteyi ezer.
-    // Randevuya konan bayrak, aynı randevu tekrar kapatılırsa çift düşmeyi
-    // engeller (kasaya gönderme geri alınabiliyor).
-    const deductServiceUsage = useCallback(async (r: Reservation) => {
-        if (usageAlreadyDeducted(r)) return true;
-        const lines = usageFor(r, settings.services, products);
-        if (lines.length === 0) return true;
-        return addMovements(lines.map((line) => ({
-            productId: line.productId,
-            type: 'usage' as const,
-            delta: -line.quantity,
-            note: `${r.service} · ${r.customerName}`,
-            reservationId: r.id,
-        })));
-    }, [addMovements, products, settings.services]);
-
     const sendToCheckout = async (r: Reservation, message?: string) => {
         const prevCF = { ...(r.customFields || {}) };
-        const usage = usageAlreadyDeducted(r) ? [] : usageFor(r, settings.services, products);
-        const stockOk = await deductServiceUsage(r);
         await runStep(r, {
             ...advancePatch('completed'),
             customFields: cf(r, {
                 [CF_STAGE]: undefined,
                 [CF_TIMER]: undefined,
                 [CF_LIVE_RESOURCE]: undefined,
-                ...(usage.length > 0 && stockOk ? { [CF_USAGE_DONE]: true } : {}),
             }),
         }, {
             serviceEndedAt: CLEAR,
             status: 'confirmed',
             customFields: prevCF,
         }, message || `${r.customerName.split(' ')[0]} kasaya gönderildi`, false);
-        if (usage.length > 0 && !stockOk) {
-            toast.warning('Kasaya gönderildi, stok yazılamadı', { description: 'Tekrar deneyebilirsiniz.' });
-        }
     };
 
     // Yıkama/bitiriş bir AŞAMA'dır, kaynak şartı değil. Salonların çoğunda ayrı
@@ -1391,7 +1365,7 @@ export function KuaforDashboard() {
                     )}
                     usage={(() => {
                         const overrides = usageOverrides(processingRes);
-                        const base = recipeFor(processingRes.service, settings.services, products);
+                        const base = recipeOf(processingRes, settings.services, products);
                         return base.map((line) => (
                             line.productId in overrides ? { ...line, quantity: overrides[line.productId] } : line
                         ));

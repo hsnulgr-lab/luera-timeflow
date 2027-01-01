@@ -40,6 +40,7 @@ export function defaultWorld() {
     return {
         app_secrets: { STAFF_TOKEN_SECRET: SECRET, ENTITLEMENT_ENFORCE: 'true', MOBILE_WRITES_ENABLED: null },
         device: { revoked_at: null },
+        sessionStock: 1,
         entitlement: { state: 'active', plan: 'tek', cycle: 'monthly', trial_ends_at: null, expires_at: new Date(Date.now() + 864e5 * 30).toISOString(), grace_until: null },
         staff: { id: ME, organization_id: ORG, name: 'Elif Kaya', color: null, role: 'staff', is_active: true, session_epoch: 1 },
         reservation: {
@@ -65,6 +66,10 @@ function answer(world, q) {
     const many = (rows) => ({ data: rows, error: null });
     if (q.rpc) {
         if (q.rpc === 'staff_customer_book') return world.bookError ? { data: null, error: world.bookError } : many(world.book);
+        // Göç 158: seansta düşen ürün sayısı. `null` = göç henüz uygulanmamış.
+        if (q.rpc === 'session_stock') return world.sessionStock == null
+            ? { data: null, error: { code: 'PGRST202', message: 'Could not find the function' } }
+            : one(world.sessionStock);
         return one(null);
     }
     switch (q.table) {

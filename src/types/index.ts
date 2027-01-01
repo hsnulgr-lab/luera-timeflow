@@ -375,6 +375,11 @@ export interface Product {
     threshold?: number;   // kritik eşik (0 = uyarı üretme)
     parLevel?: number;    // hedef (dolu raf) seviyesi
     tracksStock?: boolean;
+    // ── Kap, barkod, son tarih (158)
+    packName?: string;    // şişe, tüp, kutu… boşsa tek tek alınır
+    packSize?: number;    // bir kapta kaç birim var
+    barcode?: string;
+    expiresOn?: string;   // YYYY-MM-DD
 }
 
 export type ProductKind = 'retail' | 'consumable';
@@ -392,6 +397,8 @@ export interface StockMovement {
     reservationId?: string;
     paymentId?: string;
     createdAt: string;
+    /** Geçmiş günün seansı sonradan bitirildiyse o günün sonu (158). */
+    happenedAt?: string;
 }
 
 // ── Modül Switch Sistemi (organizations.modules) ──────────────────────────────

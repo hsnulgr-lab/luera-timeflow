@@ -123,9 +123,10 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     const baseRows = groupRes.flatMap(x => [
         { name: x.service, sub: `${x.startTime}–${x.endTime}${x.staffName ? ` · ${x.staffName}` : ''}`, price: svcPrice(x), tag: undefined as string | undefined },
         ...(x.adisyonItems || []).map(it => ({
-            name: it.name,
+            // Telefon adet yazabiliyor: satır ve toplam Kasa ile aynı, fiyat × adet.
+            name: (it.qty ?? 1) > 1 ? `${it.qty}× ${it.name}` : it.name,
             sub: x.staffName ? `${x.staffName} seans sırasında ekledi` : 'Seans sırasında eklendi',
-            price: it.price,
+            price: (it.price || 0) * (it.qty ?? 1),
             tag: it.kind === 'product' ? 'Ürün' : it.kind === 'material' ? 'Malzeme' : 'Ekstra',
         })),
     ]);
@@ -152,6 +153,26 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
         setPicking(false);
     };
 
+    // Hesabı kapatır. Burada eklenen ürün hesaba yazılır: stoktan düşen ve geri
+    // alınca dönen, adisyondaki satırdır (158). Yazılmazsa satış hiç düşmüyordu.
+    const closeGroup = async () => {
+        const sold = lines.map((line) => ({ id: crypto.randomUUID(), name: line.name, price: line.price, kind: 'product' as const, productId: line.productId }));
+        const updates = await Promise.all(groupRes.map((item) => updateReservation(item.id, {
+            isPaid: true,
+            status: 'completed',
+            ...(sold.length > 0 && item.id === billingReservationId ? { adisyonItems: [...(item.adisyonItems || []), ...sold] } : {}),
+        })));
+        setLines([]);
+        return updates.every(Boolean);
+    };
+    // Çift tıklama ikinci bir tahsilat yazmasın: ilki bitene kadar kilitli.
+    const closing = useRef(false);
+    const [busy, setBusy] = useState(false);
+    const once = (work: () => Promise<void>) => async () => {
+        if (closing.current) return;
+        closing.current = true; setBusy(true);
+        try { await work(); } finally { closing.current = false; setBusy(false); }
+    };
     const collect = async () => {
         if (net <= 0) return;
         const summary = [...groupRes.map(x => x.service), ...lines.map(l => l.name)].join(' + ');
@@ -163,10 +184,7 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
             productId: lines.length === 1 && baseTotal === 0 ? lines[0].productId : undefined,
         });
         // Tahsilat = randevu yaşam döngüsünün sonu; mobil finalize ile aynı şekilde tamamlanmış işaretlenir.
-        if (p) {
-            const updates = await Promise.all(groupRes.map((item) => updateReservation(item.id, { isPaid: true, status: 'completed' })));
-            if (updates.every(Boolean)) toast.success(`${fmt(net)} ₺ tahsil edildi`);
-        }
+        if (p && await closeGroup()) toast.success(`${fmt(net)} ₺ tahsil edildi`);
     };
     const undo = async () => {
         // Önce grubun bütün finans kayıtlarını atomik olarak sil; ancak ondan
@@ -239,8 +257,7 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     // Ücretsiz kapatma: hizmet(ler) var ama toplam 0 → ödeme kaydı oluşturmadan kapat.
     const hasServiceRows = baseRows.length > 0;
     const completeFree = async () => {
-        const updates = await Promise.all(groupRes.map((item) => updateReservation(item.id, { isPaid: true, status: 'completed' })));
-        if (updates.every(Boolean)) toast.success(cashOn ? 'Ücretsiz tamamlandı' : 'Randevu tamamlandı');
+        if (await closeGroup()) toast.success(cashOn ? 'Ücretsiz tamamlandı' : 'Randevu tamamlandı');
     };
 
     // ── Müşteri verileri ──
@@ -311,12 +328,12 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     };
     const payBtn: Btn = !cashOn
         ? (hasServiceRows
-            ? { label: 'Randevuyu Tamamla', icon: <Check size={16} />, tone: 'ink', onClick: completeFree }
+            ? { label: 'Randevuyu Tamamla', icon: <Check size={16} />, tone: 'ink', disabled: busy, onClick: once(completeFree) }
             : { label: 'Hizmet ekleyin', tone: 'ink', disabled: true })
         : net > 0
-            ? { label: `${fmt(net)} ₺ Tahsil Et`, icon: <Wallet size={16} />, tone: 'or', onClick: collect }
+            ? { label: `${fmt(net)} ₺ Tahsil Et`, icon: <Wallet size={16} />, tone: 'or', disabled: busy, onClick: once(collect) }
             : hasServiceRows
-                ? { label: 'Ücretsiz Tamamla', icon: <Check size={16} />, tone: 'ink', onClick: completeFree }
+                ? { label: 'Ücretsiz Tamamla', icon: <Check size={16} />, tone: 'ink', disabled: busy, onClick: once(completeFree) }
                 : { label: 'Tutar yok', tone: 'ink', disabled: true };
 
     // ── C: durum + sıradaki adım ──

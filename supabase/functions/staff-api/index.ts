@@ -1650,6 +1650,7 @@ Deno.serve(async (req: Request) => {
         };
 
         /**
+         * YALNIZ 158 uygulanmadan önceki eski yol (bkz. `sessionStock`).
          * İşlemde tüketilen malzemeleri stok defteriyle uzlaştırır.
          *
          * Adisyon bitmiş olsa bile bu yardımcı tekrar çalışır: durum update'i
@@ -1799,6 +1800,23 @@ Deno.serve(async (req: Request) => {
             }
 
             return { ok: true as const, appliedCount };
+        };
+
+        /**
+         * Bu seansta stoktan kaç ürün düştü? 158'den beri düşümü veritabanı,
+         * seans tamamlanırken AYNI işlemde yapıyor; burada yalnız okunuyor.
+         * Göç henüz uygulanmadıysa eski yol çalışır.
+         */
+        const sessionStock = async (reservation: Record<string, unknown>) => {
+            const { data, error } = await admin.rpc('session_stock', {
+                p_org: me.organization_id, p_reservation: reservation.id,
+            });
+            const count = Number(data) || 0;
+            if (!error && count >= 0) return { ok: true as const, appliedCount: count };
+            if (missingRpc(error)) return await reconcileUsageStock(reservation);
+            // −1: düşülemedi; masaüstündeki Stok sayfası uyarıp yeniden dener.
+            console.error('session_stock', error ?? 'stock_failures');
+            return { ok: false as const, warning: 'stock_write_failed', appliedCount: 0 };
         };
 
         if (action === 'agenda') {
@@ -2223,12 +2241,12 @@ Deno.serve(async (req: Request) => {
                 }
             }
 
-            // Stok düşümü BURADA, kalem eklenirken değil. Hata hizmetin gerçek
-            // tamamlanmasını geri almaz; fakat yanıt uyarıyı açıkça taşır.
+            // Stok kalem eklenirken değil, seans tamamlanınca düşer (158). Hata
+            // hizmetin gerçek tamamlanmasını geri almaz; yanıt uyarıyı taşır.
             //
             // Stok ve paket hakkı birbirine bakmıyor (ayrı tablolar, ikisi de
             // yalnız tamamlanmış satıra bakıyor) — aynı anda (Hız 3).
-            const stockRun = reconcileUsageStock(finalized as Record<string, unknown>);
+            const stockRun = sessionStock(finalized as Record<string, unknown>);
 
             /*
              * PAKET HAKKI — telefondan bitirilende de düşüyor.

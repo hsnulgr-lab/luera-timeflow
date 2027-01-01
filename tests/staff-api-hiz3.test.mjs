@@ -282,21 +282,38 @@ test('4 · visit.start: denetim izi ve kütük asıl yazmadan SONRA, ikisi aynı
     assert.equal(trail.depth, log.depth);
 });
 
-test('4 · visit.finish: stok ve paket hakkı aynı anda; iz bitirişten sonra; cevap biçimi aynı', async () => {
-    const r = await call(handler, world(), 'visit.finish', { reservationId: RES, idempotencyKey: 'bitir' }, await token());
+test('4 · visit.finish: stoğu veritabanı düşer (158), uç yalnız okur; paket hakkı aynı turda; cevap biçimi aynı', async () => {
+    const r = await call(handler, world({ sessionStock: 2 }), 'visit.finish', { reservationId: RES, idempotencyKey: 'bitir' }, await token());
     assert.equal(r.status, 200);
     assert.deepEqual(Object.keys(r.body).sort(), ['endedAt', 'itemCount', 'ok', 'reservation', 'stock', 'total']);
+    assert.deepEqual(r.body.stock, { ok: true, appliedCount: 2 });
     const finish = r.calls.find((c) => c.table === 'reservations' && c.op === 'update');
+    const stock = r.calls.find((c) => c.rpc === 'session_stock');
+    const plan = r.calls.find((c) => c.table === 'reservations' && c.op === 'select' && c.cols === 'custom_fields');
+    assert.deepEqual(stock.args, { p_org: ORG, p_reservation: RES });
+    assert.equal(stock.depth, finish.depth + 1);
+    assert.equal(plan.depth, stock.depth, 'paket hakkı stokla aynı turda değil');
+    // Uç da yazarsa aynı malzeme iki kez düşer.
+    assert.equal(reads(r, 'stock_movements').length, 0);
+    const trail = r.calls.find((c) => c.table === 'staff_auth_log');
+    assert.ok(trail.depth > stock.depth);
+});
+
+test('4 · visit.finish: stoktan düşülemeyen seans yine biter, yanıt uyarır', async () => {
+    const r = await call(handler, world({ sessionStock: -1 }), 'visit.finish', { reservationId: RES, idempotencyKey: 'bitir' }, await token());
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.stock, { ok: false, appliedCount: 0 });
+    assert.deepEqual(r.body.warnings, ['stock_write_failed']);
+});
+
+test('4 · visit.finish: göç 158 yokken eski yol çalışır', async () => {
+    const r = await call(handler, world({ sessionStock: null }), 'visit.finish', { reservationId: RES, idempotencyKey: 'bitir' }, await token());
+    assert.equal(r.status, 200);
+    assert.deepEqual(r.body.stock, { ok: true, appliedCount: 1 });
     const products = r.calls.find((c) => c.table === 'products');
     const movements = r.calls.find((c) => c.table === 'stock_movements' && c.op === 'select');
-    const plan = r.calls.find((c) => c.table === 'reservations' && c.op === 'select' && c.cols === 'custom_fields');
-    assert.equal(products.depth, finish.depth + 1);
     assert.equal(movements.depth, products.depth, 'katalog ve mevcut hareket aynı turda değil');
-    assert.equal(plan.depth, products.depth, 'paket hakkı stokla aynı turda değil');
-    const insert = r.calls.find((c) => c.table === 'stock_movements' && c.op === 'insert');
-    assert.equal(insert.body.delta, -1);
-    const trail = r.calls.find((c) => c.table === 'staff_auth_log');
-    assert.ok(trail.depth > insert.depth);
+    assert.equal(r.calls.find((c) => c.table === 'stock_movements' && c.op === 'insert').body.delta, -1);
 });
 
 test('4 · visit.items: ürün ve hizmet kataloğu aynı turda', async () => {
