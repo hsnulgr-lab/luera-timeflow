@@ -10,6 +10,8 @@ import * as M from '../_shared/booking/messages.ts';
 import { greetingName } from '../_shared/booking/identity.ts';
 import { bookingDateLabel } from '../_shared/booking/tr.ts';
 import { loadServiceNotes, prepByName } from '../_shared/booking/serviceNotes.ts';
+import { CAMPAIGN_OK, refusesCampaigns } from '../_shared/kampanyaIzni.ts';
+import { newCode } from '../_shared/musteriIndirimi.ts';
 
 const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
@@ -330,6 +332,7 @@ Deno.serve(async (req: Request) => {
                     .not('recall_date', 'is', null)
                     .not('phone', 'is', null)
                     .eq('wa_opt_out', false)
+                    .or(CAMPAIGN_OK)
                     .gte('recall_date', recallFloor)
                     .lte('recall_date', plus2Str)
                     .order('recall_date', { ascending: true })
@@ -416,6 +419,7 @@ Deno.serve(async (req: Request) => {
                     .not('phone', 'is', null)
                     .not('last_visit', 'is', null)
                     .eq('wa_opt_out', false)
+                    .or(CAMPAIGN_OK)
                     .or(`winback_sent_at.is.null,winback_sent_at.lt.${resend90}`)
                     .lte('last_visit', cutoff60)
                     .order('last_visit', { ascending: true })
@@ -483,13 +487,15 @@ Deno.serve(async (req: Request) => {
                 for (const p of ready) {
                     if (budget <= 0) break;
                     const { data: cust } = await supabase
-                        .from('customers').select('id, name, phone')
+                        .from('customers').select('id, name, phone, custom_fields')
                         .eq('id', p.customer_id).eq('organization_id', organization_id).maybeSingle();
                     if (!cust?.phone) {
                         // Telefonu olmayan paket her turda taranmasın
                         await supabase.from('treatment_plans').update({ renewal_offered_at: nowUtc.toISOString() }).eq('id', p.id);
                         continue;
                     }
+                    // Damga basılmaz: teklif gitmedi, Paketler sayfası "gitti" demesin
+                    if (refusesCampaigns(cust.custom_fields)) continue;
                     const msg = M.renewalInvite(ctxFor(cust.name), { packageTitle: p.title });
                     const ok = await send(cust.phone, msg, 'renewal', cust.id);
                     if (ok) {
@@ -589,18 +595,6 @@ function datePart(d: Date): string {
 // ── İndirim kodu — 071 ──────────────────────────────────────────────────────
 interface DiscountOffer { code: string; percent: number; expiresAt: string | null }
 
-// Karışması kolay harf/rakamlar (O/0, I/1) dışarıda: kod telefonda sözlü olarak
-// da söyleniyor, "sıfır mı O mu" tartışması yaşanmasın.
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-
-function randomCode(len = 6): string {
-    let out = '';
-    const bytes = new Uint8Array(len);
-    crypto.getRandomValues(bytes);
-    for (const b of bytes) out += CODE_ALPHABET[b % CODE_ALPHABET.length];
-    return out;
-}
-
 /**
  * Müşteriye özel indirim kodu üretir. Kullanılmamış ve süresi geçmemiş bir kodu
  * varsa yenisini üretmez — aynı müşteriye iki tur mesaj giderse elinde iki kod
@@ -630,7 +624,7 @@ async function issueDiscountCode(
         : null;
 
     for (let attempt = 0; attempt < 5; attempt++) {
-        const code = randomCode();
+        const code = newCode();
         const { error } = await supabase.from('discount_codes').insert({
             organization_id: orgId, customer_id: customerId,
             code, percent, source: 'winback', expires_at: expiresAt,

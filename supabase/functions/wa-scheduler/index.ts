@@ -13,6 +13,7 @@ import {
 } from '../_shared/scheduler/timing.ts';
 import { isUnhappy } from '../_shared/scheduler/feedback.ts';
 import { loadServiceNotes, prepByName, type ServiceNote } from '../_shared/booking/serviceNotes.ts';
+import { refusesCampaigns } from '../_shared/kampanyaIzni.ts';
 
 // ============================================================
 // wa-scheduler — WhatsApp Sekreter v2 · P1: zamanlayıcı
@@ -307,6 +308,10 @@ async function runRebook(
 ): Promise<Outcome> {
     if (!org.rebook.enabled) { await setJob(admin, job, 'skipped', 'kapalı'); return 'skipped'; }
     if (r.rebook_sent) { await setJob(admin, job, 'skipped', 'daha önce gönderildi'); return 'skipped'; }
+    if (r.customer_id) {
+        const { data: c } = await admin.from('customers').select('custom_fields').eq('id', r.customer_id).maybeSingle();
+        if (refusesCampaigns(c?.custom_fields)) { await setJob(admin, job, 'skipped', 'kampanya istemiyor'); return 'skipped'; }
+    }
 
     const { data: fb } = await admin.from('wa_feedback').select('rating').eq('reservation_id', r.id).maybeSingle();
     if (typeof fb?.rating === 'number' && isUnhappy(fb.rating)) {

@@ -1,7 +1,7 @@
 import type { Customer, Reservation, Service } from '@/types';
 // Runtime import'lar göreli: tests/*.test.mjs '@/' takma adını çözemiyor.
 import { phoneText, type SessionPlan } from './cizelge.ts';
-import { isFeedback, type SendKind, type SentKind } from './musteriMesaji.ts';
+import { isFeedback, isPromo, type SendKind, type SentKind } from './musteriMesaji.ts';
 import { isNeredenKey, type NeredenKey } from './nereden.ts';
 import { dayMonth, dayOff, isoAt, localDay, longDay, sayDay, shortDay } from './paketKarti.ts';
 import { filledText, healthNotes } from './saglikNotu.ts';
@@ -15,8 +15,8 @@ import { adisyonExtras, reservationTotal } from '../utils/reservationServices.ts
 //
 // Günler bugüne uzaklıkla tutulur: 0 bugün, -3 üç gün önce, 7 haftaya.
 
-/** Müşterinin geldiği gün. Aynı gün yapılan işlemler tek ziyarettir. */
-export interface Visit { day: number; end: number; services: string[]; who: string; amount: number }
+/** Müşterinin geldiği gün. Aynı gün yapılan işlemler tek ziyarettir; `id` o günün son randevusu. */
+export interface Visit { id: string; day: number; end: number; services: string[]; who: string; amount: number }
 export interface Sent { day: number; min: number; kind: SentKind }
 export interface Rating { id: string; n: number; comment: string; day: number }
 /** Ödenmeyen: paketin kalanı ya da tahsil edilmemiş seanslar (Kasa'da sonuncusu açılır). */
@@ -80,7 +80,7 @@ export interface Clients {
 }
 
 /** Müşteri kaydındaki sayfaya özel bilgiler (custom_fields). */
-export const FIELD = { wish: 'yaptirmak_istedigi', permit: 'kampanya_izni', seen: 'puan_bakildi', wrote: 'son_yazilan', consent: 'kvkk_onay' } as const;
+export const FIELD = { wish: 'yaptirmak_istedigi', permit: 'kampanya_izni', seen: 'puan_bakildi', wrote: 'son_yazilan', asked: 'yorum_istendi', consent: 'kvkk_onay' } as const;
 
 export interface SentRow { customerId: string | null; phone: string; kind: SentKind; at: string }
 export interface RatingRow { id: string; customerId: string; n: number; comment: string; at: string }
@@ -123,19 +123,19 @@ const split = (service: string) => service.split(',').map((s) => s.trim()).filte
 /** Elle WhatsApp'ta açılan son mesaj; hat bağlı değilken sunucuda kaydı olmaz. */
 export const wroteStamp = (at: Date, kind: SendKind): string => `${at.toISOString()} ${kind}`;
 function readStamp(v: unknown): { at: string; kind: SentKind } | null {
-    const m = typeof v === 'string' ? /^(\d{4}-\d\d-\d\dT\S+) (ozledik|randevu|bos)$/.exec(v) : null;
+    const m = typeof v === 'string' ? /^(\d{4}-\d\d-\d\dT\S+) (ozledik|indirim|randevu|bos)$/.exec(v) : null;
     return m ? { at: m[1], kind: m[2] as SentKind } : null;
 }
 
 function visitsOf(tickets: Ticket[], older: Reservation[], i: ClientsInput): Visit[] {
     const by = new Map<number, Visit>();
-    const add = (day: number, end: number, service: string, who: string, amount: number) => {
+    const add = (id: string, day: number, end: number, service: string, who: string, amount: number) => {
         const v = by.get(day);
-        if (!v) by.set(day, { day, end, services: split(service), who, amount });
-        else { v.end = Math.max(v.end, end); v.services.push(...split(service).filter((s) => !v.services.includes(s))); v.who = who || v.who; v.amount += amount; }
+        if (!v) by.set(day, { id, day, end, services: split(service), who, amount });
+        else { v.id = id; v.end = Math.max(v.end, end); v.services.push(...split(service).filter((s) => !v.services.includes(s))); v.who = who || v.who; v.amount += amount; }
     };
-    for (const r of older) add(dayOff(r.date, i.book.today), 0, r.service, i.book.solo ? '' : i.staffName(r), linkOf(r) ? adisyonExtras(r.adisyonItems) : reservationTotal(r, i.services));
-    for (const t of tickets) if (t.st === 'done' && t.day <= 0) add(t.day, t.ended ?? t.end, t.service, t.who, t.amount);
+    for (const r of older) add(r.id, dayOff(r.date, i.book.today), 0, r.service, i.book.solo ? '' : i.staffName(r), linkOf(r) ? adisyonExtras(r.adisyonItems) : reservationTotal(r, i.services));
+    for (const t of tickets) if (t.st === 'done' && t.day <= 0) add(t.id, t.day, t.ended ?? t.end, t.service, t.who, t.amount);
     return [...by.values()].sort((a, b) => a.day - b.day);
 }
 
@@ -186,7 +186,7 @@ export function buildClients(i: ClientsInput): Clients {
     const byPhone = new Map(i.customers.map((c) => [bare(c.phone), c.id]));
     const write = (id: string | null | undefined, at: string, kind: SentKind) => { if (id) put(sent, id, { day: Math.min(0, dayOff(localDay(at), today)), min: minOf(at), kind }); };
     for (const m of i.sent) write(m.customerId ?? byPhone.get(bare(m.phone)), m.at, m.kind);
-    for (const c of i.customers) { const s = readStamp(c.customFields?.[FIELD.wrote]); if (s) write(c.id, s.at, s.kind); }
+    for (const c of i.customers) { const s = readStamp(c.customFields?.[FIELD.wrote]); if (s) write(c.id, s.at, s.kind); const asked = c.customFields?.[FIELD.asked]; if (typeof asked === 'string' && asked) write(c.id, asked, 'google'); }
     for (const [id, l] of sent) {
         l.sort((a, b) => a.day - b.day || a.min - b.min);
         // Aynı mesaj hem sunucu kaydında hem elle basılan damgada olabilir
@@ -266,13 +266,36 @@ export function rhythmText(k: Client): [string, string] {
     const g = k.gone === 0 ? 'bugün geldi' : k.gone === 1 ? 'dün geldi' : `son gelişi ${k.gone} gün önce`;
     return [k.guess ? (k.visits.length === 1 ? 'Bir kez geldi' : `${k.visits.length} kez geldi`) : `Genelde ${k.every} günde bir gelir`, g];
 }
+/** Son ziyareti için değerlendirme istendi ya da puanını verdi. */
+export const wasAsked = (k: Client): boolean => !!k.last && (k.sent.some((m) => isFeedback(m.kind) && m.day >= k.last!.day) || (k.rating?.day ?? -9999) >= k.last.day);
+/** Salonun gönderebildikleri */
+export interface Can {
+    /** Kasa açık: kod orada okunur */
+    discount?: boolean;
+    /** Puan sorusu ya da Google bağlantısı var */
+    rating?: boolean;
+    /** Değerlendirme her ziyaretten sonra kendiliğinden gidiyor */
+    auto?: boolean;
+}
 /** Bu müşteriye şu an en uygun mesaj ve sebebi. */
-export function suggest(k: Client): { kind: SendKind; why: string } {
+export function suggest(k: Client, can: Can = {}): { kind: SendKind; why: string } {
     if (k.reason === 'puan') return { kind: 'bos', why: `${k.rating!.n} puan verdi, önce sen yaz` };
-    if (k.state === 'uzak') return { kind: 'ozledik', why: `${k.gone} gündür gelmedi` };
+    // Kendiliğinden gidecekse o gün önerilmez; ertesi gün hâlâ istenmediyse önerilir
+    const here = k.today?.st === 'act' || k.today?.st === 'wait';
+    if (can.rating && k.last && !here && k.gone <= 2 && (k.gone > 0 || !can.auto) && !wasAsked(k)) return { kind: 'puan', why: k.gone === 0 ? 'Bugün geldi' : k.gone === 1 ? 'Dün geldi' : 'İki gün önce geldi' };
+    // Hakkı duran müşteriye indirim önerilmez: kod paket ödemesinde geçmez
+    if (k.state === 'uzak') return { kind: can.discount && !k.plans.length ? 'indirim' : 'ozledik', why: `${k.gone} gündür gelmedi` };
     if (k.state === 'gecikti') return { kind: 'ozledik', why: `${k.gone - k.every} gün gecikti` };
     if (k.state === 'yeni') return { kind: 'randevu', why: 'İkinci randevusu yok' };
     return { kind: 'bos', why: '' };
+}
+/**
+ * Tanıtım mesajı şu an gidebilir mi? Günde bir. Özledik ve indirimde sunucu son
+ * 24 saate bakar (PROMO · _shared/wa.ts): dün akşam gittiyse bugün aynı saatten önce gitmez.
+ */
+export function promoWait(k: Client, kind: SendKind, now: number): string | null {
+    if (k.sent.some((m) => m.day === 0 && isPromo(m.kind))) return 'Bugün bir tanıtım mesajı gitti, yarın yazabilirsin';
+    return kind !== 'randevu' && k.sent.some((m) => m.day === -1 && m.min >= now && isPromo(m.kind) && m.kind !== 'randevu') ? 'Dünkü tanıtım mesajının üstünden 24 saat geçmedi' : null;
 }
 export const rewardText = (stamps: number, s: NonNullable<Clients['stamps']>): string => {
     const left = s.need - stamps, gift = lower(s.reward);

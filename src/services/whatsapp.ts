@@ -1,4 +1,5 @@
 import { supabase } from '@/lib/supabase';
+import type { Offer, Retired } from '@shared/musteriIndirimi';
 
 // WhatsApp'a erişimin TEK istemci yolu — hepsi whatsapp-proxy edge function'ına
 // gider. Evolution adresi ve anahtarı sunucuda kalır, tarayıcı bundle'ına girmez.
@@ -8,14 +9,17 @@ import { supabase } from '@/lib/supabase';
 // adresine gidip sessizce false dönüyordu. Artık her hata bir sebep taşıyor.
 
 export type WaKind =
-    | 'confirmation' | 'queue_join' | 'queue_ready' | 'rebook' | 'ai_draft' | 'manual' | 'cancellation';
+    | 'confirmation' | 'queue_join' | 'queue_ready' | 'rebook' | 'ai_draft' | 'manual' | 'cancellation'
+    | 'winback' | 'satisfaction' | 'review';
 
 export type WaFailReason =
-    | 'not_connected' | 'opt_out' | 'quota' | 'invalid_phone' | 'failed';
+    | 'not_connected' | 'opt_out' | 'quota' | 'invalid_phone' | 'failed' | 'already_asked';
 
 export interface WaSendResult {
     ok: boolean;
     reason?: WaFailReason;
+    /** Hat kısa süre kesildi: mesaj sırada, sunucu kendiliğinden yeniden dener. */
+    queued?: boolean;
 }
 
 /** Kullanıcıya gösterilecek Türkçe karşılık — çağıranlar toast'ta kullanır. */
@@ -25,6 +29,7 @@ export const WA_FAIL_TEXT: Record<WaFailReason, string> = {
     quota:         'Bu müşteriye bugün yeterince mesaj gönderildi',
     invalid_phone: 'Telefon numarası WhatsApp için geçerli değil',
     failed:        'WhatsApp mesajı gönderilemedi',
+    already_asked: 'Bu ziyareti için değerlendirme zaten istendi',
 };
 
 /** Proxy'nin döndürdüğü son hata — çağıranlar toast'ta gösterebilsin diye. */
@@ -50,6 +55,8 @@ const PROXY_ERROR_TR: Record<string, string> = {
     too_many_test_numbers: 'En çok 10 deneme numarası eklenebilir.',
     invalid_answer_mode: 'Geçersiz seçim.',
     save_failed: 'Kaydedilemedi, tekrar deneyin.',
+    invalid_discount: 'İndirim kodu açılamadı.',
+    scheduler_off: 'Puan sorusu için Ayarlar → WhatsApp’tan zamanlı mesajlar açık olmalı.',
 };
 
 async function call<T>(body: Record<string, unknown>): Promise<T | null> {
@@ -79,9 +86,16 @@ export async function sendWhatsApp(
     text: string,
     kind: WaKind = 'manual',
     customerId?: string,
+    /** Müşteriler sayfası: indirim kodu ya da değerlendirilen ziyaret */
+    extra?: { offer?: Offer; reservationId?: string },
 ): Promise<WaSendResult> {
-    const res = await call<WaSendResult>({ action: 'send', phone, text, kind, customerId });
+    const res = await call<WaSendResult>({ action: 'send', phone, text, kind, customerId, ...extra });
     return res ?? { ok: false, reason: 'failed' };
+}
+
+/** Hat bağlı değilken: yazı WhatsApp'ta açılmadan önce kodu kaydeder. Müşterinin eski kodu geçersiz kalır. */
+export function openDiscount(customerId: string, offer: Offer) {
+    return call<{ ok: boolean; id: string; retired: Retired[] }>({ action: 'discount', customerId, offer });
 }
 
 /** Evolution'a webhook kaydı sonucu — başarısızsa gelen mesaj botu çalışmaz. */

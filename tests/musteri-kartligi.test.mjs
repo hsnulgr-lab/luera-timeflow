@@ -5,9 +5,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { buildBook } from '../src/lib/seansBileti.ts';
 import {
     applyPatch, backPatch, bare, buildClients, clientLine, comingToday, everyone, findClients, firstGroup, groupsOf, habit, heldElsewhere, monthMarks, needing,
-    rewardText, rhythmText, suggest, toName, typePhone, written, wroteStamp,
+    promoWait, rewardText, rhythmText, suggest, toName, typePhone, wasAsked, written, wroteStamp,
 } from '../src/lib/musteriKartligi.ts';
-import { LOG_KINDS, SEND_KINDS, WA_KIND, helloLine, messageText, sentKind, statementText } from '../src/lib/musteriMesaji.ts';
+import { LOG_KINDS, SEND_KINDS, helloLine, messageText, sentKind, statementText, waKindOf } from '../src/lib/musteriMesaji.ts';
 import { isoAt } from '../src/lib/paketKarti.ts';
 
 const read = (p) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
@@ -207,22 +207,89 @@ test('kayıt yalnız yazılan alanı değiştirir, geri alma yalnız onu döndü
     assert.equal(heldElsewhere({ ...c, phone: '+90 500 000 00 01' }, { ...c, phone: 'x' }, { phone: '0500 000 00 01' }), false);
 });
 
-test('mesajlar: üç tür gider, metin tek kaynaktan, kayıttaki tür doğru tanınır', () => {
-    assert.deepEqual(SEND_KINDS, ['ozledik', 'randevu', 'bos']);
-    const m = { customerName: 'Derya Örnek', businessName: 'Örnek Güzellik', service: 'Cilt bakımı' };
+test('mesajlar: beş tür gider, metin tek kaynaktan, kayıttaki tür doğru tanınır', () => {
+    assert.deepEqual(SEND_KINDS, ['ozledik', 'indirim', 'randevu', 'puan', 'bos']);
+    const m = { customerName: 'Derya Örnek', businessName: 'Örnek Güzellik', service: 'Cilt bakımı', offer: { code: 'KMR7X4', percent: 15 }, reviewUrl: 'https://g.page/r/ornek' };
     const text = messageText('ozledik', m);
     assert.match(text, /Örnek Güzellik/);
     // Gönderdiğimiz "özledik" kayıttan "özledik" olarak okunur
-    assert.equal(sentKind(WA_KIND.ozledik, text), 'ozledik');
-    assert.equal(sentKind(WA_KIND.bos, helloLine('Derya Örnek')), 'bos');
-    assert.equal(sentKind(WA_KIND.randevu, messageText('randevu', m)), 'randevu');
+    for (const asks of [true, false]) for (const k of SEND_KINDS) {
+        const body = k === 'bos' ? helloLine('Derya Örnek') : messageText(k, { ...m, asks });
+        assert.equal(sentKind(waKindOf(k, asks), body), k === 'puan' && !asks ? 'google' : k, `${k} ${asks}`);
+        assert.ok(LOG_KINDS.includes(waKindOf(k, asks)), k);
+    }
+    // Özledik otomatikle aynı türde gider: sunucu 90 gün yeniden göndermez
+    assert.equal(waKindOf('ozledik', true), 'winback');
     assert.equal(sentKind('winback', 'Size özel %10 indirim'), 'indirim');
     assert.equal(sentKind('winback', 'Sizi özledik'), 'ozledik');
     assert.equal(sentKind('confirmation', 'x'), null);
     assert.ok(!LOG_KINDS.includes('confirmation'));
-    for (const k of SEND_KINDS) assert.ok(LOG_KINDS.includes(WA_KIND[k]), k);
     assert.match(statementText('Merhaba', { total: 6000, paid: 1200, left: 4800 }), /toplam ₺6\.000, ödenen ₺1\.200, kalan ₺4\.800\.\n\nDilediğiniz/);
     assert.doesNotMatch(statementText('Merhaba', { total: 6000, paid: 6000, left: 0 }), /Dilediğiniz/);
+});
+
+test('indirim mesajı: özledik metni + kod, yüzde ve son gün; özledikte kod yok', () => {
+    const m = { customerName: 'Derya Örnek', businessName: 'Örnek Güzellik', offer: { code: 'KMR7X4', percent: 20 } };
+    const text = messageText('indirim', m), until = new Date(Date.now() + 30 * 86400_000).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+    assert.ok(text.startsWith(messageText('ozledik', m)));
+    for (const part of ['KMR7X4', '20', until]) assert.ok(text.includes(part), part);
+    assert.doesNotMatch(messageText('ozledik', m), /KMR7X4|indirim/i);
+});
+
+test('değerlendirme mesajı: puan sorusu ya da bağlantı, ziyaretin gününe göre; indirimle karışmaz', () => {
+    const m = { customerName: 'Derya Örnek', businessName: 'Örnek Güzellik', reviewUrl: 'https://g.page/r/ornek' };
+    for (const asks of [true, false]) for (const [gone, day] of [[0, 'Bugünkü ziyaretiniz için'], [1, 'Dünkü ziyaretiniz için'], [2, '\nZiyaretiniz için'], [40, '\nZiyaretiniz için']]) {
+        const text = messageText('puan', { ...m, asks, gone, offer: { code: 'KMR7X4', percent: 20 } });
+        assert.ok(text.includes(day), `${asks} ${gone}`);
+        assert.equal(text.includes(m.reviewUrl), !asks);
+        assert.equal(/1 ile 5/.test(text), asks);
+        // Google, yoruma karşılık indirim vermeyi yasaklıyor
+        assert.doesNotMatch(text, /indirim|KMR7X4/i);
+    }
+});
+
+test('önerilen mesaj: uzaklaşana indirim, hakkı durana özledik, yeni gelene değerlendirme', () => {
+    const all = { discount: true, rating: true }, pick = (k, can = all) => suggest(k, can);
+    assert.deepEqual(pick(regular(70)), { kind: 'indirim', why: '70 gündür gelmedi' });
+    assert.equal(pick(regular(70), { rating: true }).kind, 'ozledik', 'Kasa kapalıysa kod okunamaz');
+    assert.equal(pick(regular(70, 30, { input: { plans: [plan()] } })).kind, 'ozledik', 'kod paket ödemesinde geçmez');
+    assert.equal(pick(regular(50)).kind, 'ozledik');
+    assert.deepEqual([0, 1, 2].map((d) => pick(regular(d)).why), ['Bugün geldi', 'Dün geldi', 'İki gün önce geldi']);
+    assert.deepEqual([0, 1, 2, 3].map((d) => pick(regular(d)).kind === 'puan'), [true, true, true, false]);
+    assert.notEqual(pick(regular(1), { discount: true }).kind, 'puan', 'ne puan sorusu ne Google bağlantısı var');
+    // Kendiliğinden gidecekse o gün önerilmez, ertesi gün istenmediyse önerilir
+    assert.deepEqual([0, 1].map((d) => pick(regular(d), { ...all, auto: true }).kind === 'puan'), [false, true]);
+});
+
+test('değerlendirme: son ziyareti için istendiyse bir daha istenmez, yeni gelişinde yeniden istenir', () => {
+    const k = (o, gone = 2) => regular(gone, 30, o), log = (day, kind) => ({ input: { sent: [{ customerId: 'c1', phone: '', kind, at: at(day) }] } });
+    assert.equal(wasAsked(k({})), false);
+    for (const kind of ['puan', 'google']) {
+        assert.equal(wasAsked(k(log(-2, kind))), true, kind);
+        assert.equal(wasAsked(k(log(-20, kind))), false, 'önceki ziyareti içindi');
+        assert.notEqual(suggest(k(log(-1, kind)), { rating: true }).kind, 'puan');
+    }
+    assert.equal(wasAsked(k({ input: { ratings: [{ id: 'f1', customerId: 'c1', n: 5, comment: '', at: at(-1) }] } })), true);
+    // Hat bağlı değilken istenen de sayılır ve son yazılan mesajı silmez
+    const c = k({ customer: { customFields: { yorum_istendi: at(-1), son_yazilan: wroteStamp(new Date(at(-1, '18:00')), 'bos') } } });
+    assert.deepEqual([wasAsked(c), c.sent.map((m) => m.kind).sort()], [true, ['bos', 'google']]);
+    assert.equal(wasAsked(clients([customer('c1')], []).list[0]), false);
+});
+
+test('tanıtım günde bir; özledik ve indirim 24 saat dolmadan gitmez', () => {
+    const k = (day, hm, kind) => regular(70, 30, { input: { sent: [{ customerId: 'c1', phone: '', kind, at: at(day, hm) }] } });
+    for (const kind of ['ozledik', 'indirim', 'randevu']) assert.match(promoWait(k(0, '09:00', kind), 'indirim', NOW), /^Bugün bir tanıtım/);
+    // Dün 18.00'de gitti, şimdi 14.35
+    assert.match(promoWait(k(-1, '18:00', 'indirim'), 'ozledik', NOW), /24 saat geçmedi/);
+    assert.equal(promoWait(k(-1, '18:00', 'indirim'), 'randevu', NOW), null);
+    assert.equal(promoWait(k(-1, '18:00', 'randevu'), 'ozledik', NOW), null);
+    assert.equal(promoWait(k(-1, '12:00', 'indirim'), 'ozledik', NOW), null);
+    for (const kind of ['bos', 'puan', 'google']) assert.equal(promoWait(k(0, '09:00', kind), 'ozledik', NOW), null, kind);
+});
+
+test('ziyaret o günün son randevusunu taşır: değerlendirme ona bağlanır', () => {
+    const a = res('c1', -2, { startTime: '10:00', endTime: '10:45' }), b = res('c1', -2, { startTime: '12:00', endTime: '12:30', service: 'Lazer' });
+    for (const rows of [[a, b], [b, a]]) assert.equal(clients([customer('c1')], rows).list[0].last.id, b.id);
 });
 
 test('sözler', () => {
@@ -243,10 +310,12 @@ test('sayfa: ziyaretler okunmadan kimseye "gelmedi" denmez', () => {
 test('sayfa: sunucusu hazır olmayan düğme yok, ödeme yalnız Kasa’da alınır', () => {
     const files = readdirSync(new URL('../src/components/musteriler/', import.meta.url)).filter((f) => /\.tsx?$/.test(f)).map((f) => read(`components/musteriler/${f}`));
     const all = [read('pages/BeautyCustomersPage.tsx'), read('hooks/useCustomerWrites.ts'), ...files].join('\n');
-    assert.doesNotMatch(all, /Müşteriye gönder|İndirim gönder|Google yorumu iste/);
+    assert.doesNotMatch(all, /Müşteriye gönder|Google yorumu iste/);
     assert.doesNotMatch(all, /addPayment|usePayments/);
     assert.match(all, /navigate\(d\.planId \? `\/kasa\?paket=\$\{d\.planId\}` : `\/kasa\?reservation=\$\{d\.seatId\}`\)/);
     // Giden mesaj geri alınamaz: 5 saniye vazgeçilebilir
     assert.match(all, /const SEND_WAIT_MS = 5000;/);
     assert.match(all, /job\.stop = \(\) => window\.clearTimeout\(timer\);/);
+    // Hat bağlı değilken indirim kodu kaydedilmeden WhatsApp açılmaz
+    assert.ok(all.indexOf('deal = await openDiscount(k.id, offer);') < all.indexOf('tab.location.href = url;'));
 });

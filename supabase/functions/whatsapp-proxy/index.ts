@@ -8,6 +8,9 @@ import { sanitizeKnowledge } from '../_shared/agent/knowledge.ts';
 import { ANSWER_MODES, answerMode } from '../_shared/agent/audience.ts';
 import { DEFAULT_MONTHLY_BUDGET_USD } from '../_shared/agent/guard.ts';
 import { normalizePhone } from '../_shared/phone.ts';
+import { refusesCampaigns } from '../_shared/kampanyaIzni.ts';
+import { offerOf, openOffer, retireOffers } from '../_shared/musteriIndirimi.ts';
+import { CLIENT_KINDS, sendToClient, type ClientMessage } from '../_shared/panelMesaji.ts';
 import { inboundBroken, lastFailure, linkState, pairingCodeOf, qrCountOf, qrImageOf } from '../_shared/waLink.ts';
 
 const corsHeaders = {
@@ -30,17 +33,20 @@ const corsHeaders = {
  *   - Bağlantı durumu org_whatsapp'ta (org başına tek satır, 070). Eskiden
  *     settings'teydi ama settings kullanıcı başına tek satır.
  *
- * Action'lar: connect | state | disconnect | send | health | features | knowledge | agent
+ * Action'lar: connect | state | disconnect | send | discount | health | features | knowledge | agent
  */
-type Action = 'connect' | 'state' | 'disconnect' | 'send' | 'health' | 'features' | 'knowledge' | 'agent';
+type Action = 'connect' | 'state' | 'disconnect' | 'send' | 'discount' | 'health' | 'features' | 'knowledge' | 'agent';
 
 // Panelin ve telefon uygulamasının gerçekten gönderdiği türler (139). Liste
 // dışı tür reddedilir: kota dışı bir türle sınırsız gönderim ya da sahte bir
 // "reminder_24h" ile müşterinin sonraki "Hayır"ının randevuyu iptal ettirmesi
 // eskiden mümkündü. Telefon: confirmation, manual, cancellation, reschedule
-// (mobile/src/lib/managerWrite.ts).
+// (mobile/src/lib/managerWrite.ts). Özledik/indirim (winback), puan sorusu
+// (satisfaction) ve Google daveti (review) Müşteriler sayfasından: hepsi kotaya
+// girer ve otomatik gönderimin baktığı yere yazılır (_shared/panelMesaji.ts).
 const PANEL_KINDS: ReadonlySet<string> = new Set([
     'confirmation', 'queue_join', 'queue_ready', 'rebook', 'ai_draft', 'manual', 'cancellation', 'reschedule',
+    'winback', 'satisfaction', 'review',
 ]);
 const MAX_TEXT = 4000;
 // Elle mesaj kota dışı; işletme başına saatte bundan fazlası gitmez.
@@ -183,6 +189,25 @@ Deno.serve(async (req: Request) => {
             }, 200);
         }
 
+        // Müşteri kimliği bu işletmenin değilse yok sayılır.
+        const ownCustomer = async (): Promise<{ id: string; custom_fields: unknown } | null> => {
+            if (!body.customerId) return null;
+            const { data } = await admin.from('customers').select('id, custom_fields')
+                .eq('id', String(body.customerId)).eq('organization_id', orgId).maybeSingle();
+            return data ?? null;
+        };
+
+        // İndirim kodunu mesajdan önce açar: hat bağlı değilken yazı kullanıcının
+        // kendi WhatsApp'ında açılır, gönderim buradan geçmez. Satırı yalnız
+        // service_role açabilir (071).
+        if (action === 'discount') {
+            const offer = offerOf(body.offer), customer = await ownCustomer();
+            if (!offer || !customer) return json({ error: 'invalid_discount' }, 400);
+            const id = await openOffer(admin, orgId, customer.id, offer);
+            if (!id) return json({ error: 'save_failed' }, 500);
+            return json({ ok: true, id, retired: await retireOffers(admin, orgId, customer.id, id) }, 200);
+        }
+
         if (action === 'send') {
             const phone = String(body.phone || '').trim();
             const text = String(body.text || '');
@@ -195,13 +220,13 @@ Deno.serve(async (req: Request) => {
             if (kind === 'confirmation' && !featureOn(org, 'confirmation')) {
                 return json({ ok: false, reason: 'failed' }, 200);
             }
-            // Müşteri kimliği bu işletmenin değilse yok sayılır: DUR kontrolü
-            // numaradan yapılır, log'a başka işletmenin kimliği yazılmaz.
-            let customerId: string | null = null;
-            if (body.customerId) {
-                const { data: c } = await admin.from('customers').select('id')
-                    .eq('id', String(body.customerId)).eq('organization_id', orgId).maybeSingle();
-                customerId = c?.id ?? null;
+            // Kimlik tanınmazsa DUR kontrolü numaradan yapılır, log'a başka
+            // işletmenin müşterisi yazılmaz.
+            const customer = await ownCustomer();
+            const customerId = customer?.id ?? null;
+            // Kartında "kampanya istemiyor" yazana tanıtım gitmez.
+            if ((kind === 'winback' || kind === 'rebook') && refusesCampaigns(customer?.custom_fields)) {
+                return json({ ok: false, reason: 'opt_out' }, 200);
             }
             if (kind === 'manual') {
                 const { count } = await admin.from('wa_message_log')
@@ -210,10 +235,22 @@ Deno.serve(async (req: Request) => {
                     .gte('created_at', new Date(Date.now() - 3600_000).toISOString());
                 if ((count ?? 0) >= MANUAL_PER_HOUR) return json({ ok: false, reason: 'quota' }, 200);
             }
-            const res = await sendWA(admin, {
+            const deliver = () => sendWA(admin, {
                 org, phone, text, kind: kind as WaKind,
                 customerId,
             });
+            if (CLIENT_KINDS.has(kind)) {
+                if (!customerId) return json({ error: 'customer_required' }, 400);
+                const offer = body.offer == null ? null : offerOf(body.offer);
+                if (body.offer != null && (!offer || kind !== 'winback' || !text.includes(offer.code))) return json({ error: 'invalid_discount' }, 400);
+                if (kind !== 'winback' && !body.reservationId) return json({ error: 'reservation_required' }, 400);
+                // Puan cevabını yalnız zamanlayıcı okur (131); kapalıyken sorulmaz.
+                if (kind === 'satisfaction' && !featureOn(org, 'scheduler_v2', false)) return json({ error: 'scheduler_off' }, 400);
+                return json(await sendToClient(admin, {
+                    orgId, customerId, phone, kind: kind as ClientMessage['kind'], offer, reservationId: body.reservationId ? String(body.reservationId) : null,
+                }, deliver), 200);
+            }
+            const res = await deliver();
             return json(res, res.ok ? 200 : 200); // reason'ı okuyabilsin diye 200
         }
 

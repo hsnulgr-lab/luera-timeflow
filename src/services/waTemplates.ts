@@ -99,6 +99,11 @@ export function buildReviewMessage(params: {
     return M.reviewInvite(ctx(params.customerName, params.businessName, params.comms), { reviewUrl: params.reviewUrl });
 }
 
+/** 1-5 puan sorusu: bugünkü ya da dünkü ziyaret. */
+export function buildSatisfactionMessage(params: { customerName: string; businessName: string; comms?: SectorComms; sameDay: boolean }): string {
+    return M.satisfactionAsk(ctx(params.customerName, params.businessName, params.comms), { sameDay: params.sameDay });
+}
+
 // ─── Hatırlatmalar ───────────────────────────────────────────────────────────
 
 /** `askConfirm`: asistan açıkken sonda "Gelebilecek misiniz?" sorulur. */

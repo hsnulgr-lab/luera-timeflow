@@ -547,6 +547,17 @@ export function useCustomers() {
         return true;
     }, []);
 
+    /**
+     * Özledik mesajı elle atıldı: otomatik olan 90 gün yeniden göndermesin (remind).
+     * Hat bağlıyken bunu sunucu yazar. Eski değer geri almak için döner.
+     */
+    const markWinback = useCallback(async (id: string, at: string | null): Promise<{ was: string | null } | null> => {
+        const { data } = await supabase.from('customers').select('winback_sent_at').eq('id', id).maybeSingle();
+        const { error } = await supabase.from('customers').update({ winback_sent_at: at }).eq('id', id);
+        if (error) { console.error('Özledik mesajının günü yazılamadı:', error); return null; }
+        return { was: data?.winback_sent_at ?? null };
+    }, []);
+
     // ─── Sadakat ödülü kullan (damgayı eşik kadar düşür) ─────────────────────
     const redeemLoyalty = useCallback(async (id: string, threshold: number) => {
         const cust = customers.find(c => c.id === id);
@@ -590,6 +601,7 @@ export function useCustomers() {
         deleteCustomer,
         setCustomerArchived,
         setLoyaltyStamps,
+        markWinback,
         redeemLoyalty,
         isLoading,
         error,

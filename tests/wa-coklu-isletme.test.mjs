@@ -149,7 +149,7 @@ test('proxy send: tür izin listesi panelin ve telefonun türleriyle aynı; uzun
     // ('reschedule' yalnız telefonda: "taşındı" sayfasındaki haber, 2026-11-10.)
     assert.deepEqual(allowed, [...new Set([...clientKinds, ...mobileKinds])].sort(), 'gönderilen her tür izinli, fazlası yok');
     assert.ok(mobileKinds.includes('reschedule'));
-    for (const k of ['reminder_24h', 'reminder_2h', 'winback', 'booking', 'inbound', 'optout']) assert.ok(!allowed.includes(k), k);
+    for (const k of ['reminder_24h', 'reminder_2h', 'renewal', 'recall', 'booking', 'inbound', 'optout']) assert.ok(!allowed.includes(k), k);
     assert.match(src, /if \(!PANEL_KINDS\.has\(kind\)\) return json\(\{ error: 'invalid_kind' \}, 400\);/);
     assert.match(src, /if \(text\.length > MAX_TEXT\) return json\(\{ error: 'text_too_long' \}, 400\);/);
     assert.match(src, /\.eq\('id', String\(body\.customerId\)\)\.eq\('organization_id', orgId\)/);

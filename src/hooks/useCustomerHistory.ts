@@ -13,7 +13,7 @@ import type { Reservation } from '@/types';
 // 90 günden eski ziyaretler, paket ödemeleri, giden mesajlar ve puanlar. Hepsi
 // işletmeye göre ve sayfalı okunur: müşteri sayısı arttıkça eksilmez.
 
-interface History { older: Reservation[]; paid: Map<string, number> | null; sent: SentRow[]; ratings: RatingRow[]; slug: string }
+interface History { older: Reservation[]; paid: Map<string, number> | null; sent: SentRow[]; ratings: RatingRow[]; slug: string; reviewUrl: string }
 interface LogDbRow { customer_id: string | null; phone: string; kind: string; body: string | null; created_at: string }
 interface RatingDbRow { id: string; customer_id: string; rating: number | null; comment: string | null; answered_at: string | null }
 
@@ -38,7 +38,7 @@ export function useCustomerHistory(orgId: string | null | undefined, today: stri
     const put = useCallback((org: string, part: Partial<History>) => {
         const was = kept.get(org);
         if (live.current !== org || (!was && !part.older)) return;
-        const h = { older: [], paid: null, sent: [], ratings: [], slug: '', ...was, ...part };
+        const h = { older: [], paid: null, sent: [], ratings: [], slug: '', reviewUrl: '', ...was, ...part };
         kept.set(org, h);
         setData({ org, h });
     }, []);
@@ -47,7 +47,7 @@ export function useCustomerHistory(orgId: string | null | undefined, today: stri
         if (!orgId) return;
         void Promise.all([
             readOldVisitRows<Record<string, unknown>>(supabase, orgId, isoAt(-89, today)), readPaid(orgId), readSent(orgId, today),
-            readRatingRows<RatingDbRow>(supabase, orgId), supabase.from('organizations').select('slug').eq('id', orgId).maybeSingle(),
+            readRatingRows<RatingDbRow>(supabase, orgId), supabase.from('organizations').select('slug, google_review_url').eq('id', orgId).maybeSingle(),
         ]).then(([old, paid, sent, ratings, org]) => {
             if (live.current !== orgId) return;
             // Eski ziyaretler okunmadan "gelmedi" demek yanlış olur: liste onları bekler
@@ -55,7 +55,7 @@ export function useCustomerHistory(orgId: string | null | undefined, today: stri
             if (old.error) { loadFailed('Eski ziyaretler okunamadı', old.error); return; }
             if (ratings.error) console.error('Puanlar okunamadı:', ratings.error);
             put(orgId, {
-                older: old.rows.map(mapDbReservation), ...(paid ? { paid } : {}), ...(sent ? { sent } : {}), slug: String(org.data?.slug ?? ''),
+                older: old.rows.map(mapDbReservation), ...(paid ? { paid } : {}), ...(sent ? { sent } : {}), slug: String(org.data?.slug ?? ''), reviewUrl: String(org.data?.google_review_url ?? '').trim(),
                 ...(ratings.error ? {} : { ratings: ratings.rows.flatMap((r) => (r.rating && r.answered_at ? [{ id: String(r.id), customerId: r.customer_id, n: r.rating, comment: r.comment ?? '', at: r.answered_at }] : [])) }),
             });
         });

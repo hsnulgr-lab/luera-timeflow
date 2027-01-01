@@ -76,7 +76,7 @@ test('gönderim: tür reschedule, sunucu kalıbı, izin listesi ve kota dışı'
     const fn = write.slice(write.indexOf('export async function sendRescheduleNotice'), write.indexOf('Akıştaki "Personele söyle"'));
     assert.match(fn, /const text = waReschedule\(\{/);
     assert.match(fn, /kind: 'reschedule',/);
-    assert.match(read('supabase/functions/whatsapp-proxy/index.ts'), /'manual', 'cancellation', 'reschedule',\n\]\);/);
+    assert.match(read('supabase/functions/whatsapp-proxy/index.ts'), /PANEL_KINDS[^=]*= new Set\(\[[^\]]*'manual', 'cancellation', 'reschedule',/);
     assert.match(read('supabase/functions/_shared/wa.ts'), /'feedback', 'cancellation', 'reschedule'\]\);/);
 });
 

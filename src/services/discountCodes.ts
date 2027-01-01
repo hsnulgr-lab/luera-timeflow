@@ -78,3 +78,13 @@ export async function redeemDiscountCode(id: string, paymentId?: string): Promis
     if (error) { console.error('Kod kullanıldı işaretlenemedi:', error); return false; }
     return Boolean(data);
 }
+
+/** Gönderilmeyen kodu kapatır, yerine geçtiği eski kodları geri açar. Kullanılmış koda dokunmaz. */
+export async function undoDiscount(id: string, retired: { id: string; expiresAt: string | null }[]): Promise<boolean> {
+    const put = (code: string, expiresAt: string | null) => supabase.from('discount_codes')
+        .update({ expires_at: expiresAt }).eq('id', code).is('redeemed_at', null);
+    const all = await Promise.all([put(id, new Date().toISOString()), ...retired.map((r) => put(r.id, r.expiresAt))]);
+    const bad = all.find((r) => r.error);
+    if (bad) console.error('İndirim kodu geri alınamadı:', bad.error);
+    return !bad;
+}

@@ -81,7 +81,7 @@ export function ClientCard({ k, ctx, book, wide, side, back, roomy }: {
         )}
         <div className="sk-is">
             <button type="button" className="dgm ana" onClick={() => (step ? ctx.step(k) : ctx.book(k))}>{step ?? 'Randevu ver'}</button>
-            <button type="button" className="dgm" aria-pressed={mode.k === 'mesaj'} onClick={() => ctx.setMode(mode.k === 'mesaj' ? SUMMARY : { k: 'mesaj' })}><MessageCircle size={17} />{t ? SEND.bos.button : SEND[suggest(k).kind].button}</button>
+            <button type="button" className="dgm" aria-pressed={mode.k === 'mesaj'} onClick={() => ctx.setMode(mode.k === 'mesaj' ? SUMMARY : { k: 'mesaj' })}><MessageCircle size={17} />{t ? SEND.bos.button : SEND[suggest(k, ctx.can).kind].button}</button>
             <button type="button" className="yuv" aria-label="Diğer işlemler" aria-haspopup="menu" onClick={(e) => ctx.more(k, e.currentTarget)}><MoreHorizontal size={18} /></button>
         </div>
         <TextNote key={`i${k.id}`} label="Yaptırmak istediği" value={k.wish} none="Yazılmadı" add="Ekle" hidden={hidden} save={(x) => ctx.edit(k, { fields: { [FIELD.wish]: x || undefined } }, x ? 'İsteği yazıldı' : 'İsteği silindi')} />

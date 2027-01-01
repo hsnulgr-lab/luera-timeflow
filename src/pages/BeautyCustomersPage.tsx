@@ -24,7 +24,7 @@ import { Directory } from '@/components/musteriler/Rehber';
 import { START, firstBack, phoneShown, type Place } from '@/components/musteriler/sozler';
 import { AddClient, type NewClient } from '@/components/musteriler/YeniMusteri';
 import { Menu, type MenuItem } from '@/components/paketler/parcalar';
-import { buildClients, comingToday, everyone, firstNameOf, written, type Client, type Debt } from '@/lib/musteriKartligi';
+import { buildClients, comingToday, everyone, firstNameOf, written, type Can, type Client, type Debt } from '@/lib/musteriKartligi';
 import { helloLine, statementText } from '@/lib/musteriMesaji';
 import { calm, spring } from '@/lib/operasyonYuz';
 import { sayDay, tl } from '@/lib/paketKarti';
@@ -59,11 +59,11 @@ export function BeautyCustomersPage() {
     const { dark } = useTheme();
     const { orgId } = useAuth();
     const { packages, refresh, correctRights } = useOrgPackages();
-    const { allCustomers, customerById, isArchivedCustomer, addCustomer, updateCustomer, setCustomerArchived, setLoyaltyStamps, isLoading: customersLoading, error: customersUnread, refetch: refetchCustomers } = useCustomers();
+    const { allCustomers, customerById, isArchivedCustomer, addCustomer, updateCustomer, setCustomerArchived, setLoyaltyStamps, markWinback, isLoading: customersLoading, error: customersUnread, refetch: refetchCustomers } = useCustomers();
     const { reservations, settings, isLoading, error: unread, refetch, updateReservation } = useReservations();
     const { resources } = useResources();
     const { staff } = useStaff();
-    const { isConnected: waOn } = useWhatsApp();
+    const { isConnected: waOn, connection: wa } = useWhatsApp();
     const orgSolo = useOrgSolo();
     const today = todayISO();
     const solo = orgSolo === true || staff.filter((s) => s.isActive !== false).length <= 1;
@@ -116,8 +116,10 @@ export function BeautyCustomersPage() {
     const { pending, held, balloon, say, done, undo, forget, turn, step, finish } = useTicketWrites({
         rows: reservations, today, updateReservation, refresh, correctRights, onSaved: () => undefined,
     });
+    const asks = waOn && wa.schedulerOn, reviewUrl = history?.reviewUrl ?? '';
+    const can = useMemo((): Can => ({ discount: cashOn, rating: asks || !!reviewUrl, auto: waOn && wa.features.review && (asks || !!reviewUrl) }), [cashOn, asks, reviewUrl, waOn, wa.features.review]);
     const { rows: customers, sending, edit, gift, archive, send } = useCustomerWrites({
-        orgId, today, customers: allCustomers, reservations, waOn, updateCustomer, setCustomerArchived, setLoyaltyStamps, updateReservation, reloadSent, say, done, forget, turn,
+        orgId, today, customers: allCustomers, reservations, waOn, asks, updateCustomer, setCustomerArchived, setLoyaltyStamps, markWinback, updateReservation, reloadSent, say, done, forget, turn,
     });
     const rows = useMemo(() => (Object.keys(pending).length ? reservations.map((r) => (pending[r.id] ? { ...r, ...pending[r.id] } : r)) : reservations), [reservations, pending]);
     const plans = useMemo(() => packages.map((p) => (p.id in held ? { ...p, sessionsDone: Math.max(0, held[p.id]) } : p)), [packages, held]);
@@ -217,14 +219,14 @@ export function BeautyCustomersPage() {
         setMenu({ from, items });
     };
     const ctx: Ctx = {
-        b, now, openId: ready && narrow !== null ? openId : null, narrow: !!narrow, tight, hidden, mode, waOn, businessName: settings.businessName, comms: commsForSector(settings.sector),
+        b, now, openId: ready && narrow !== null ? openId : null, narrow: !!narrow, tight, hidden, mode, waOn, can, asks, reviewUrl, businessName: settings.businessName, comms: commsForSector(settings.sector),
         bookingUrl: history?.slug ? `${window.location.origin}/book/${history.slug}` : '', rebookNote: settings.rebookNote ?? '',
         skins: (profileForSector(settings.sector).customFieldTemplates ?? []).find((f) => f.key === 'cilt_tipi')?.options ?? [],
         open, setMode, more, edit, pay, go: navigate, step: advance,
         menu: (from, items) => setMenu({ from, items }),
         book: (k) => setSession(k.c),
         gift: (k) => { if (stamps) gift(k, stamps.need); },
-        send: (k, kind, text) => { send(k, kind, text); if (view !== 'geri' || root.current?.querySelector('.ack')) setMode(SUMMARY); },
+        send: (k, kind, text, offer) => { send(k, kind, text, offer); if (view !== 'geri' || root.current?.querySelector('.ack')) setMode(SUMMARY); },
     };
     const add = async (n: NewClient): Promise<boolean> => {
         const c = await addCustomer({ name: n.name, phone: n.phone, email: '', notes: '', origin: n.origin, ...(n.allergy ? { customFields: { alerji: n.allergy } } : {}) });

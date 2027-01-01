@@ -1,7 +1,8 @@
 import type { MenuItem } from '@/components/paketler/parcalar';
-import type { Client, ClientPatch, Clients, Debt } from '@/lib/musteriKartligi';
+import type { Can, Client, ClientPatch, Clients, Debt } from '@/lib/musteriKartligi';
 import type { SendKind } from '@/lib/musteriMesaji';
 import type { SectorComms } from '@/lib/sectorProfiles';
+import type { Offer } from '@shared/musteriIndirimi';
 
 /** Açık kartın sağ yarısı: özet, mesaj yazma ya da bilgileri düzenleme. */
 export type Mode = { k: 'ozet' } | { k: 'mesaj'; draft?: string } | { k: 'bilgi' };
@@ -20,6 +21,10 @@ export interface Ctx {
     mode: Mode;
     /** WhatsApp hattı bağlı: mesaj salonun hattından gider */
     waOn: boolean;
+    can: Can;
+    /** Puan cevabını okuyan zamanlayıcı açık: değerlendirme 1-5 puan sorar. Kapalıysa Google bağlantısı gider */
+    asks: boolean;
+    reviewUrl: string;
     businessName: string;
     comms: SectorComms;
     bookingUrl: string;
@@ -33,7 +38,7 @@ export interface Ctx {
     book: (k: Client) => void;
     /** Bugünkü seansın sıradaki adımı */
     step: (k: Client) => void;
-    send: (k: Client, kind: SendKind, text: string) => void;
+    send: (k: Client, kind: SendKind, text: string, offer?: Offer) => void;
     edit: (k: Client, patch: ClientPatch, text: string) => void;
     gift: (k: Client) => void;
     go: (path: string) => void;
