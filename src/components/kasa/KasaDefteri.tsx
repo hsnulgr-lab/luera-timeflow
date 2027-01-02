@@ -6,9 +6,10 @@ import {
     Lock, Plus, Printer, ReceiptText, Search, ShieldCheck, Undo2, WalletCards, X,
 } from 'lucide-react';
 import { useExpenses } from '@/hooks/useExpenses';
-import { useKasaDefteri, type CashClosing } from '@/hooks/useKasaDefteri';
+import { useDonemOdemeleri, useKasaDefteri, type CashClosing } from '@/hooks/useKasaDefteri';
 import { EXPENSE_CATEGORY_LABELS } from '@/lib/expenses';
 import { buildMoves, presetRange, shiftDay, summarize, type KasaMove, type KasaSummary, type RangePreset } from '@/lib/kasaDefteri';
+import { cleanTl, inputTl, kurus, parseTl, tl } from '@/lib/para';
 import { todayISO } from '@/utils/date';
 import type { ExpenseCategory, Payment, PaymentMethod } from '@/types';
 import './kasaDefteri.css';
@@ -19,7 +20,6 @@ import './kasaDefteri.css';
 // planıyla basıyordu. Kullanıcı kararları (2026-10-31): tahsilat + iptal +
 // gider tek listede, kasa sayılıp KAPATILIR (göç 133), baskı A4 rapor.
 
-const tl = (n: number) => `₺${Math.round(n).toLocaleString('tr-TR')}`;
 const tlSigned = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${tl(Math.abs(n))}`;
 const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'Nakit', card: 'Kart', transfer: 'Havale', other: 'Diğer' };
 const INCOME_LABEL = { service: 'Hizmet', package: 'Paket', product: 'Ürün', other: 'Diğer' } as const;
@@ -43,8 +43,9 @@ function moveTitle(m: KasaMove, customerName: (id?: string) => string | undefine
 }
 function moveTag(m: KasaMove): string {
     if (m.kind === 'expense') return `Gider · ${EXPENSE_CATEGORY_LABELS[m.expenseCategory || 'diger']}`;
-    if (m.kind === 'void') return 'İptal';
-    return INCOME_LABEL[m.income || 'other'];
+    if (m.kind === 'void') return m.voidReason === 'correction' ? 'Düzeltildi' : m.voidReason === 'revert' ? 'Geri alındı' : 'İptal';
+    const product = m.productPart ?? 0;
+    return product > 0 && product < m.amount ? `${INCOME_LABEL[m.income || 'other']} + Ürün` : INCOME_LABEL[m.income || 'other'];
 }
 
 // ── A4 baskı ────────────────────────────────────────────────────────────────
@@ -128,7 +129,7 @@ function ExpenseForm({ onSave, onCancel }: { onSave: (e: { category: ExpenseCate
     const [description, setDescription] = useState('');
     const [spentOn, setSpentOn] = useState(todayISO());
     const [busy, setBusy] = useState(false);
-    const ok = Number(amount) > 0;
+    const ok = parseTl(amount) > 0;
     return (
         <div className="kd-expense-form">
             <div className="kd-expense-grid">
@@ -137,7 +138,7 @@ function ExpenseForm({ onSave, onCancel }: { onSave: (e: { category: ExpenseCate
                         {(Object.keys(EXPENSE_CATEGORY_LABELS) as ExpenseCategory[]).map((k) => <option key={k} value={k}>{EXPENSE_CATEGORY_LABELS[k]}</option>)}
                     </select>
                 </label>
-                <label><span>Tutar</span><input type="number" min={0} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="₺0" autoFocus /></label>
+                <label><span>Tutar</span><input inputMode="decimal" value={amount} onChange={(e) => setAmount(cleanTl(e.target.value))} placeholder="₺0" autoFocus /></label>
                 <label><span>Tarih</span><input type="date" value={spentOn} max={todayISO()} onChange={(e) => setSpentOn(e.target.value)} /></label>
                 <label className="is-wide"><span>Açıklama</span><input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="örn. Oksidan alımı, kargo" maxLength={120} /></label>
             </div>
@@ -149,10 +150,19 @@ function ExpenseForm({ onSave, onCancel }: { onSave: (e: { category: ExpenseCate
                 </div>
                 <button type="button" className="kd-btn" onClick={onCancel}>Vazgeç</button>
                 <button type="button" className="kd-btn is-primary" disabled={!ok || busy}
-                    onClick={async () => { setBusy(true); const done = await onSave({ category, amount: Number(amount), method, description, spentOn }); setBusy(false); if (done) onCancel(); }}>
+                    onClick={async () => { setBusy(true); const done = await onSave({ category, amount: parseTl(amount), method, description, spentOn }); setBusy(false); if (done) onCancel(); }}>
                     {busy ? 'Kaydediliyor…' : 'Gideri kaydet'}
                 </button>
             </div>
+        </div>
+    );
+}
+
+/** Eski dönem okunurken ya da okunamayınca: toplamlar eksikken doğruymuş gibi durmasın. */
+function PeriodNotice({ failed }: { failed: boolean }) {
+    return (
+        <div className="kd-warn is-block" role="status">
+            {failed ? 'Bu dönemin tahsilatları okunamadı; toplamlar eksik. Bağlantıyı kontrol edip yeniden açın.' : 'Bu dönemin tahsilatları okunuyor…'}
         </div>
     );
 }
@@ -161,8 +171,9 @@ function ExpenseForm({ onSave, onCancel }: { onSave: (e: { category: ExpenseCate
 type KindFilter = 'all' | 'income' | 'expense' | 'void';
 const PRESETS: [RangePreset, string][] = [['today', 'Bugün'], ['yesterday', 'Dün'], ['week', 'Bu hafta'], ['month', 'Bu ay']];
 
-export function KasaHareketleri({ payments, customerName, business, onClose }: {
+export function KasaHareketleri({ payments: loaded, coveredFrom, customerName, business, onClose }: {
     payments: Payment[];
+    coveredFrom: string | null;
     customerName: (id?: string) => string | undefined;
     business: string;
     onClose: () => void;
@@ -176,6 +187,7 @@ export function KasaHareketleri({ payments, customerName, business, onClose }: {
     const [adding, setAdding] = useState(false);
     const { expenses, addExpense, available: expensesOn } = useExpenses();
     const { voids } = useKasaDefteri(range.from, range.to);
+    const { payments, ready, failed } = useDonemOdemeleri(loaded, coveredFrom, range.from, range.to);
     const { print, node: printNode } = useA4Print();
 
     const all = useMemo(() => buildMoves(payments, voids, expensesOn ? expenses : [], range.from, range.to), [payments, voids, expenses, expensesOn, range]);
@@ -220,6 +232,8 @@ export function KasaHareketleri({ payments, customerName, business, onClose }: {
                         return Boolean(row);
                     }} />
                 )}
+
+                {!ready && <PeriodNotice failed={failed} />}
 
                 <div className="kd-stats">
                     <div><small>Tahsilat</small><strong className="is-green">{tl(summary.income)}</strong><span>{summary.count} işlem</span></div>
@@ -271,8 +285,11 @@ export function KasaHareketleri({ payments, customerName, business, onClose }: {
 }
 
 // ── Gün sonu ────────────────────────────────────────────────────────────────
-export function KasaGunSonu({ payments, customerName, business, onClose, onOpenMoves }: {
+export function KasaGunSonu({ payments: loaded, coveredFrom, openBills, customerName, business, onClose, onOpenMoves }: {
     payments: Payment[];
+    coveredFrom: string | null;
+    /** Ödenmemiş hesaplar: seans günü ve kalan tutar. */
+    openBills: { date: string; due: number }[];
     customerName: (id?: string) => string | undefined;
     business: string;
     onClose: () => void;
@@ -282,6 +299,8 @@ export function KasaGunSonu({ payments, customerName, business, onClose, onOpenM
     const [day, setDay] = useState(today);
     const { expenses, available: expensesOn } = useExpenses();
     const { voids, closings, closingsAvailable, closeDay } = useKasaDefteri(day, day);
+    const { payments, ready, failed } = useDonemOdemeleri(loaded, coveredFrom, day, day);
+    const openToday = openBills.filter((bill) => bill.date === day && bill.due > 0);
     const { print, node: printNode } = useA4Print();
     const moves = useMemo(() => buildMoves(payments, voids, expensesOn ? expenses : [], day, day), [payments, voids, expenses, expensesOn, day]);
     const s = useMemo(() => summarize(moves), [moves]);
@@ -295,16 +314,16 @@ export function KasaGunSonu({ payments, customerName, business, onClose, onOpenM
     const [syncedKey, setSyncedKey] = useState(syncKey);
     if (syncedKey !== syncKey) {
         setSyncedKey(syncKey);
-        setCounted(closing ? String(closing.countedCash) : '');
+        setCounted(closing ? inputTl(closing.countedCash) || '0' : '');
         setNote(closing?.note || '');
     }
 
-    const countedNum = counted.trim() === '' ? null : Number(counted);
-    const diff = countedNum === null || Number.isNaN(countedNum) ? null : Math.round((countedNum - s.expectedCash) * 100) / 100;
-    const drift = closing ? Math.round((s.expectedCash - closing.expectedCash) * 100) / 100 : 0;
+    const countedNum = counted.trim() === '' ? null : parseTl(counted);
+    const diff = countedNum === null || !ready ? null : kurus(countedNum - s.expectedCash);
+    const drift = closing && ready ? kurus(s.expectedCash - closing.expectedCash) : 0;
 
     const doClose = async () => {
-        if (countedNum === null || Number.isNaN(countedNum) || countedNum < 0) return;
+        if (countedNum === null || !ready) return;
         setBusy(true);
         const row = await closeDay({ day, expectedCash: s.expectedCash, countedCash: countedNum, totals: s, note });
         setBusy(false);
@@ -321,7 +340,7 @@ export function KasaGunSonu({ payments, customerName, business, onClose, onOpenM
                     <span className="kd-head-icon"><ShieldCheck size={18} /></span>
                     <div className="kd-head-copy"><h2>Gün sonu</h2><p>{business}</p></div>
                     <div className="kd-head-actions">
-                        <button type="button" className="kd-btn" onClick={() => print({ title: 'Gün sonu raporu', range: dayLong(day), business, summary: s, moves, closing, customerName })}><Printer size={15} />Yazdır</button>
+                        <button type="button" className="kd-btn" onClick={() => print({ title: ready ? 'Gün sonu raporu' : 'Gün sonu raporu (eksik)', range: dayLong(day), business, summary: s, moves, closing, customerName })}><Printer size={15} />Yazdır</button>
                         <button type="button" className="kd-icon-btn" onClick={onClose} aria-label="Kapat"><X size={18} /></button>
                     </div>
                 </header>
@@ -336,6 +355,12 @@ export function KasaGunSonu({ payments, customerName, business, onClose, onOpenM
                 </div>
 
                 <div className="kd-body">
+                    {!ready && <PeriodNotice failed={failed} />}
+                    {openToday.length > 0 && (
+                        <div className="kd-warn" role="status">
+                            Bu günden {openToday.length} hesap hâlâ açık: {tl(kurus(openToday.reduce((sum, bill) => sum + bill.due, 0)))}. Kasayı kapatmadan kontrol edin.
+                        </div>
+                    )}
                     <div className="kd-hero">
                         <div><small>Günün tahsilatı</small><strong>{tl(s.income)}</strong><span>{s.count} işlem{s.voidCount > 0 ? ` · ${s.voidCount} iptal (${tl(s.voidTotal)})` : ''}</span></div>
                         <div><small>Gider</small><strong className={s.expense > 0 ? 'is-red' : ''}>{tl(s.expense)}</strong><span>{s.expenseCount} kalem</span></div>
@@ -370,7 +395,7 @@ export function KasaGunSonu({ payments, customerName, business, onClose, onOpenM
                         <div className="kd-count-grid">
                             <div className="kd-count-cell"><small>Beklenen</small><strong>{tl(s.expectedCash)}</strong></div>
                             <label className="kd-count-cell is-input"><small>Sayılan nakit</small>
-                                <div><b>₺</b><input type="number" min={0} inputMode="decimal" value={counted} onChange={(e) => setCounted(e.target.value)} placeholder="Çekmecedeki tutar" disabled={!closingsAvailable} /></div>
+                                <div><b>₺</b><input inputMode="decimal" value={counted} onChange={(e) => setCounted(cleanTl(e.target.value))} placeholder="Çekmecedeki tutar" disabled={!closingsAvailable} /></div>
                             </label>
                             <div className={`kd-count-cell ${diff === null ? '' : diff === 0 ? 'is-ok' : diff > 0 ? 'is-over' : 'is-short'}`}>
                                 <small>Fark</small>
@@ -385,7 +410,7 @@ export function KasaGunSonu({ payments, customerName, business, onClose, onOpenM
                         {!closingsAvailable && <div className="kd-warn">Kasa kapanış kaydı henüz etkin değil (veritabanı göçü 133 bekliyor). Rapor ve yazdırma çalışır.</div>}
                         <div className="kd-count-actions">
                             <button type="button" className="kd-btn" onClick={onOpenMoves}><ReceiptText size={15} />Hareketleri gör</button>
-                            <button type="button" className="kd-btn is-primary" disabled={!closingsAvailable || busy || countedNum === null || Number.isNaN(countedNum) || countedNum < 0} onClick={() => void doClose()}>
+                            <button type="button" className="kd-btn is-primary" disabled={!closingsAvailable || busy || !ready || countedNum === null} onClick={() => void doClose()}>
                                 <Lock size={15} />{busy ? 'Kaydediliyor…' : closing ? 'Yeniden kapat' : 'Kasayı kapat'}
                             </button>
                         </div>

@@ -74,14 +74,17 @@ test('kalan eksiye düşmüyor — fazla tahsilat borç üretmiyor', () => {
 test('masaüstü de aynı dört parçayı kullanıyor', () => {
     // Kural uydurulmadı: kaynağındaki satırlar hâlâ orada mı.
     const balance = desktop.slice(desktop.indexOf('const balanceOf'), desktop.indexOf('const removeExtra'));
-    assert.match(balance, /coveringPlanId\(member\)/);
-    assert.match(balance, /reservationPrice\(member/);
-    assert.match(balance, /savedDiscountOf/);
-    assert.match(balance, /Math\.max\(0, gross - savedDiscount - already\)/);
+    assert.match(balance, /billOf\(members, settings\.services \|\| \[\], profile\.packagesEnabled\)/);
+    assert.match(balance, /Math\.max\(0, net - paidOn\(payments, members\)\)/);
+    // 2027-01-02: hesap tek dosyada (hesap.ts), Kasa ve öteki pencereler oradan okur.
+    const bill = read('src/lib/hesap.ts');
+    assert.match(bill, /packagesEnabled && coveringPlanId\(r\) \? 0 : reservationPrice\(r, services\)/);
+    assert.match(bill, /net: kurus\(gross - discount\)/);
+    assert.match(bill, /savedDiscountOf\(r\)\)\);/);
     // D2 (2026-10-16): adisyon kalemi FİYAT × ADET — iki yerde de. Sunucu ×2'yi
     // kabul ediyor ve `visit.collect` çarpıyor; masaüstü tek kaynaktan
     // (`adisyonExtras`), telefon `adisyonLines`ten.
-    assert.match(balance, /adisyonExtras\(member\.adisyonItems\)/);
+    assert.match(bill, /\+ adisyonExtras\(r\.adisyonItems\), 0\)/);
     assert.equal(adisyonLines([{ name: 'Şampuan', price: 200, qty: 2 }])[0].amount, 400);
     assert.equal(adisyonLines([{ name: 'Şampuan', price: 200, qty: 2 }])[0].name, '2× Şampuan');
     assert.equal(adisyonLines([{ name: 'Yağ', price: 0.1, qty: 3 }])[0].amount, 0.3, 'kuruş sunucunun yuvarlamasıyla');
@@ -354,7 +357,7 @@ test('bekleyen pencere masaüstünün 90 günü; masaüstünün 500 kesiği TAKL
     assert.match(open, /\.eq\('status', 'completed'\)/);
     assert.match(open, /\.eq\('is_paid', false\)/);
     assert.doesNotMatch(open, /\.limit\(/);
-    assert.match(read('src/hooks/useReservations.ts'), /ninetyDaysAgo\.getDate\(\) - 90/);
+    assert.match(read('src/hooks/useReservations.ts'), /d\.setDate\(d\.getDate\(\) - 90\)/);
 });
 
 test('arşivlenmiş müşterinin geçmiş tahsilatında adı kaybolmuyor', () => {

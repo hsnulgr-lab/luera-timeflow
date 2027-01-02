@@ -60,25 +60,6 @@ export async function lookupDiscountCode(
     };
 }
 
-/**
- * Kodu kullanıldı olarak işaretle. Tahsilat yazıldıktan SONRA çağrılır —
- * ödeme kaydedilemezse kod yanmamalı.
- *
- * `redeemed_at is null` koşulu atomik koruma: iki kasa aynı kodu aynı anda
- * uygularsa yalnız ilki tutar.
- */
-export async function redeemDiscountCode(id: string, paymentId?: string): Promise<boolean> {
-    const { data, error } = await supabase
-        .from('discount_codes')
-        .update({ redeemed_at: new Date().toISOString(), redeemed_payment_id: paymentId ?? null })
-        .eq('id', id)
-        .is('redeemed_at', null)
-        .select('id')
-        .maybeSingle();
-    if (error) { console.error('Kod kullanıldı işaretlenemedi:', error); return false; }
-    return Boolean(data);
-}
-
 /** Gönderilmeyen kodu kapatır, yerine geçtiği eski kodları geri açar. Kullanılmış koda dokunmaz. */
 export async function undoDiscount(id: string, retired: { id: string; expiresAt: string | null }[]): Promise<boolean> {
     const put = (code: string, expiresAt: string | null) => supabase.from('discount_codes')

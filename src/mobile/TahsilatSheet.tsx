@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Banknote, CreditCard, Building2, Wallet } from 'lucide-react';
 import { toast } from 'sonner';
 import { collectAllocated } from '@/lib/allocatePayment';
+import type { GateRow } from '@/lib/kasaKapisi';
+import { cleanTl, inputTl, kurus, parseTl, tl } from '@/lib/para';
 import { useLabels } from '@/hooks/useLabels';
 import { usePayments } from '@/hooks/usePayments';
 import { useCustomers } from '@/hooks/useCustomers';
@@ -37,10 +39,11 @@ export interface TahsilatPrefill {
     lines?: TahsilatLine[];
 }
 
-export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, title }: {
+export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onCollect, title }: {
     open: boolean; onClose: () => void; lockStaffId?: string;
     prefill?: TahsilatPrefill;
-    onPaid?: () => void;        // ödeme başarılıysa (randevu tamamlama vb.)
+    /** Randevu hesabı: ödeme ve kapanış tek işlemde yazılır (162). true = alındı. */
+    onCollect?: (rows: GateRow[], allocate: boolean) => Promise<boolean>;
     title?: string;
 }) {
     const { addPayment } = usePayments();
@@ -60,7 +63,7 @@ export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, tit
     // Açılışta prefill ile bağlamı doldur (randevudan gelince)
     useEffect(() => {
         if (!open) return;
-        setAmount(prefill?.amount ? String(prefill.amount) : '');
+        setAmount(inputTl(prefill?.amount ?? 0));
         setCustomerId(prefill?.customerId || '');
         setDescription(prefill?.description || '');
         setStaffId(prefill?.staffId || lockStaffId || '');
@@ -76,8 +79,10 @@ export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, tit
     }, [custQuery, allCustomers]);
 
     const selectedCustomer = allCustomers.find((c) => c.id === customerId);
-    const amountNum = Number(amount.replace(/[^\d]/g, ''));
-    const canSave = amountNum > 0 && !saving;
+    const amountNum = parseTl(amount);
+    // Kaporası hesabı karşılayan randevu para alınmadan kapatılır.
+    const closeOnly = Boolean(onCollect) && prefill?.amount === 0 && amountNum === 0;
+    const canSave = (amountNum > 0 || closeOnly) && !saving;
 
     // Adisyonda birden fazla personel varsa tahsilat satır bazında bölünür.
     // Tutar değiştirilirse (indirim vb.) paylar oransal dağıtılır, küsurat son satıra.
@@ -93,8 +98,8 @@ export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, tit
         if (base <= 0) return null;
         let remaining = amountNum;
         return splitLines.map((l, i) => {
-            const amt = i === splitLines.length - 1 ? remaining : Math.round(amountNum * (l.amount / base));
-            remaining -= amt;
+            const amt = i === splitLines.length - 1 ? remaining : kurus(amountNum * (l.amount / base));
+            remaining = kurus(remaining - amt);
             return { ...l, share: amt };
         });
     }, [splitLines, amountNum]);
@@ -102,24 +107,23 @@ export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, tit
     const reset = () => { setAmount(''); setMethod('cash'); setCustomerId(''); setCustQuery(''); setDescription(''); setStaffId(lockStaffId || ''); };
 
     const handleSave = async () => {
-        if (amountNum <= 0) return;
+        if (!canSave) return;
         setSaving(true);
-        let ok: boolean;
-        if (splitShares) {
+        if (onCollect) {
             // Çok personelli adisyon: her hizmet satırı kendi personeline yazılır
-            const results = [];
-            for (const l of splitShares) {
-                if (l.share <= 0) continue;
-                results.push(await collectAllocated(addPayment, { amount: l.share, method, type: 'service', customerId: customerId || undefined, description: l.name, staffId: l.staffId, reservationId: l.reservationId }, { allocate: isDental }));
-            }
-            ok = results.length > 0 && results.every(Boolean);
-        } else {
-            // Açık tedavi planına otomatik mahsup — lib/allocatePayment.ts
-            const res = await collectAllocated(addPayment, { amount: amountNum, method, type: 'service', customerId: customerId || undefined, description: description.trim() || undefined, staffId: staffId || undefined, reservationId: prefill?.reservationId }, { allocate: isDental });
-            ok = !!res;
+            const rows: GateRow[] = splitShares
+                ? splitShares.map((l) => ({ amount: l.share, method, description: l.name, staffId: l.staffId, reservationId: l.reservationId }))
+                : [{ amount: amountNum, method, description: description.trim() || undefined, staffId: staffId || undefined }];
+            const taken = await onCollect(rows.filter((row) => row.amount > 0), isDental);
+            setSaving(false);
+            if (taken) { toast.success(closeOnly ? 'Hesap kapatıldı' : 'Tahsilat kaydedildi'); reset(); }
+            onClose();   // alınamadıysa nedeni söylendi, hesap güncel tutarıyla yeniden açılır
+            return;
         }
+        // Açık tedavi planına otomatik mahsup — lib/allocatePayment.ts
+        const ok = Boolean(await collectAllocated(addPayment, { amount: amountNum, method, type: 'service', customerId: customerId || undefined, description: description.trim() || undefined, staffId: staffId || undefined }, { allocate: isDental }));
         setSaving(false);
-        if (ok) { toast.success('Tahsilat kaydedildi'); reset(); onPaid?.(); onClose(); }
+        if (ok) { toast.success('Tahsilat kaydedildi'); reset(); onClose(); }
         else { toast.error('Tahsilat kaydedilemedi', { description: 'Bağlantınızı kontrol edip tekrar deneyin.' }); }
     };
 
@@ -134,8 +138,8 @@ export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, tit
                     <label className="mb-1.5 block text-[12px] font-semibold" style={{ color: T.muted }}>Tutar</label>
                     <div className="flex items-center rounded-2xl px-4 py-3.5" style={field}>
                         <span className="text-[24px] font-black" style={{ color: T.green }}>₺</span>
-                        <input type="text" inputMode="numeric" autoFocus value={amount}
-                            onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ''))} placeholder="0"
+                        <input type="text" inputMode="decimal" autoFocus value={amount}
+                            onChange={(e) => setAmount(cleanTl(e.target.value))} placeholder="0"
                             className="ml-2 w-full bg-transparent text-[26px] font-black outline-none" style={{ color: T.ink }} />
                     </div>
                 </div>
@@ -197,7 +201,7 @@ export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, tit
                                         <span className="text-[13.5px] font-bold">{l.staffName || 'Atanmamış'}</span>
                                         <span className="ml-2 text-[11.5px]" style={{ color: T.muted }}>{l.name}</span>
                                     </div>
-                                    <span className="text-[13.5px] font-black" style={{ color: T.green, flexShrink: 0 }}>₺{l.share.toLocaleString('tr-TR')}</span>
+                                    <span className="text-[13.5px] font-black" style={{ color: T.green, flexShrink: 0 }}>{tl(l.share)}</span>
                                 </div>
                             ))}
                         </div>
@@ -223,7 +227,7 @@ export function TahsilatSheet({ open, onClose, lockStaffId, prefill, onPaid, tit
                 <button disabled={!canSave} onClick={handleSave}
                     className="mt-2 flex h-14 w-full items-center justify-center rounded-[18px] text-[16px] font-bold transition-opacity disabled:opacity-40"
                     style={{ background: T.green, color: '#0a2e16', boxShadow: '0 8px 22px rgba(124,196,127,0.25)' }}>
-                    {saving ? 'Kaydediliyor…' : `₺${amountNum.toLocaleString('tr-TR')} Tahsil Et`}
+                    {saving ? 'Kaydediliyor…' : closeOnly ? 'Hesabı kapat' : `${tl(amountNum)} Tahsil Et`}
                 </button>
             </div>
         </BottomSheet>

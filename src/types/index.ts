@@ -202,9 +202,13 @@ export interface Payment {
     type: PaymentType;
     description?: string;
     amount: number;
+    /** Tahsilatın ürün payı (162); boş = bilinmiyor (eski kayıt). */
+    productAmount?: number;
     method: PaymentMethod;
     paidAt: string;
     createdAt: string;
+    /** Bu kayıt bir düzeltmeyse yerine geçtiği kaydın kimliği (111). */
+    correctedFrom?: string;
 }
 
 // ── Gider (080) ─────────────────────────────────────────────────────────────

@@ -3,6 +3,10 @@ import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
 import { readCache, writeCache } from '@/lib/swrCache';
+import { useOnReconnect } from '@/lib/baglantiUyarisi';
+import { onOrgRing } from '@/lib/orgZili';
+import { mapPaymentRow as mapRow, type PaymentDbRow } from '@/lib/odemeSatiri';
+import { mergePayments, readPaymentsOfReservations, readRecentPayments, replaceBills } from '@/lib/odemeOkuma';
 import type { Payment, PaymentMethod, PaymentType } from '@/types';
 
 function missingOptionalPaymentColumn(error: { code?: string; message?: string; details?: string } | null): 'created_by' | 'installment_id' | null {
@@ -12,44 +16,6 @@ function missingOptionalPaymentColumn(error: { code?: string; message?: string; 
     if (message.includes('created_by')) return 'created_by';
     if (message.includes('installment_id')) return 'installment_id';
     return null;
-}
-
-interface PaymentDbRow {
-    id: string;
-    organization_id: string;
-    customer_id?: string | null;
-    reservation_id?: string | null;
-    product_id?: string | null;
-    staff_id?: string | null;
-    treatment_plan_id?: string | null;
-    installment_id?: string | null;
-    created_by?: string | null;
-    type: PaymentType;
-    description?: string | null;
-    amount: number | string;
-    method: PaymentMethod;
-    paid_at: string;
-    created_at: string;
-}
-
-function mapRow(row: PaymentDbRow): Payment {
-    return {
-        id: row.id,
-        organizationId: row.organization_id,
-        customerId: row.customer_id || undefined,
-        reservationId: row.reservation_id || undefined,
-        productId: row.product_id || undefined,
-        staffId: row.staff_id || undefined,
-        treatmentPlanId: row.treatment_plan_id || undefined,
-        installmentId: row.installment_id || undefined,
-        createdBy: row.created_by || undefined,
-        type: row.type,
-        description: row.description || undefined,
-        amount: Number(row.amount),
-        method: row.method,
-        paidAt: row.paid_at,
-        createdAt: row.created_at,
-    };
 }
 
 export interface NewPayment {
@@ -70,6 +36,9 @@ interface UsePaymentsOptions {
     // Tedavi planı ekranı org genelindeki son-N kasa listesini değil, açık
     // planların eksiksiz ödeme geçmişini ister.
     treatmentPlanIds?: string[];
+    // Kasa: açık hesapların randevuları. Kaporası listenin okunan aralığından
+    // eski olan hesap "hiç ödenmemiş" görünmesin diye ödemeleri ayrıca okunur.
+    reservationIds?: string[];
 }
 
 function paymentErrorMessage(error: { message?: string; details?: string } | null): string {
@@ -86,11 +55,6 @@ function paymentErrorMessage(error: { message?: string; details?: string } | nul
  * Randevuya "ödendi" demek bir payment satırı oluşturur; ürün satışı da öyle.
  * LTV ve gelir raporları bu satırlardan türetilir.
  */
-// Son N kaydı çekiyoruz (tarihe göre değil satır sayısına göre sınır) — LTV ve
-// tüm-zaman toplamlar (stats.total, totalForCustomer) doğru kalır, sadece çok
-// yoğun/uzun ömürlü işletmelerde en eski kayıtlar listeden düşer.
-const PAYMENTS_LIMIT = 3000;
-
 export function usePayments(options: UsePaymentsOptions = {}) {
     const { user, orgId } = useAuth();
     const [payments, setPayments] = useState<Payment[]>([]);
@@ -101,37 +65,72 @@ export function usePayments(options: UsePaymentsOptions = {}) {
         [options.treatmentPlanIds],
     );
     const planIdSet = useMemo(() => new Set(planKey ? planKey.split(',') : []), [planKey]);
+    /** Liste bu andan sonrası için eksiksizdir; null = hiç ödeme eksik değil. */
+    const [coveredFrom, setCoveredFrom] = useState<string | null>(null);
+    const [reads, setReads] = useState(0);
+    const billKey = useMemo(() => [...new Set(options.reservationIds || [])].sort().join(','), [options.reservationIds]);
 
-    const fetchPayments = useCallback(async (resolvedOrgId: string) => {
+    const fetchPayments = useCallback(async (resolvedOrgId: string, quiet = false) => {
         if (planScoped && !planKey) {
             setPayments([]);
             setIsLoading(false);
             return;
         }
+        if (planScoped) {
+            if (!quiet) setIsLoading(true);
+            const { data, error } = await supabase.from('payments').select('*')
+                .eq('organization_id', resolvedOrgId)
+                .in('treatment_plan_id', planKey.split(','))
+                .order('paid_at', { ascending: false });
+            if (error) console.error(error); else setPayments((data || []).map(mapRow));
+            setIsLoading(false);
+            return;
+        }
         // SWR: önce son bilinen veri anında gösterilir — "boş kasa" flaşı olmaz
-        const cached = !planScoped ? readCache<Payment[]>(`payments:${resolvedOrgId}`) : undefined;
-        if (cached) { setPayments(cached); setIsLoading(false); } else setIsLoading(true);
-        let query = supabase
-            .from('payments')
-            .select('*')
-            .eq('organization_id', resolvedOrgId)
-            .order('paid_at', { ascending: false });
-        query = planScoped
-            ? query.in('treatment_plan_id', planKey.split(','))
-            : query.limit(PAYMENTS_LIMIT);
-        const { data, error } = await query;
-        if (error) console.error(error);
-        else {
-            const rows = (data || []).map(mapRow);
-            setPayments(rows);
-            if (!planScoped) writeCache(`payments:${resolvedOrgId}`, rows);
+        const cached = quiet ? undefined : readCache<Payment[]>(`payments:${resolvedOrgId}`);
+        if (cached) { setPayments(cached); setIsLoading(false); } else if (!quiet) setIsLoading(true);
+        const read = await readRecentPayments(resolvedOrgId);
+        if (read) {
+            // Aralıktan eski kaporalar yerinde kalır, hemen ardından yeniden okunur.
+            const since = read.coveredFrom ? Date.parse(read.coveredFrom) : null;
+            setPayments((prev) => since === null ? read.payments : mergePayments(prev.filter((p) => Date.parse(p.paidAt) < since), read.payments));
+            setCoveredFrom(read.coveredFrom);
+            setReads((n) => n + 1);
+            writeCache(`payments:${resolvedOrgId}`, read.payments.slice(0, 1000));
         }
         setIsLoading(false);
     }, [planKey, planScoped]);
 
+    // Okunan aralıktan eski kaporalar. Küçük salonda (her şey okunmuş) hiç çalışmaz.
+    useEffect(() => {
+        if (!orgId || !coveredFrom || !billKey) return;
+        let live = true;
+        const ids = billKey.split(',');
+        void readPaymentsOfReservations(orgId, ids).then((rows) => {
+            if (live && rows) setPayments((prev) => replaceBills(prev, ids, rows));
+        });
+        return () => { live = false; };
+    }, [billKey, coveredFrom, orgId, reads]);
+
     useEffect(() => {
         if (!user || !orgId) return;
         const fetchTimer = window.setTimeout(() => { void fetchPayments(orgId); }, 0);
+
+        // Zil her ödeme değişikliğinde çalar; satır haberi gelmeyen zil, geri alınmış
+        // (artık okunamayan) bir ödemedir: liste yeniden okunur (bkz. orgZili).
+        let rings: number[] = [], rows: number[] = [], ringTimer = 0;
+        const settle = () => {
+            const since = Date.now() - 5000;
+            rings = rings.filter((at) => at > since); rows = rows.filter((at) => at > since);
+            if (rings.length > rows.length) void fetchPayments(orgId, true);
+            rings = [];
+        };
+        const stopRing = onOrgRing(orgId, (table) => {
+            if (table !== 'payments') return;
+            rings.push(Date.now());
+            window.clearTimeout(ringTimer);
+            ringTimer = window.setTimeout(settle, 1500);
+        });
 
         // Canlı güncelleme — kasa/tahsilat tüm cihazlarda anında senkron olsun.
         // 036_payments_realtime.sql ile publication + REPLICA IDENTITY FULL ayarlandı;
@@ -142,6 +141,7 @@ export function usePayments(options: UsePaymentsOptions = {}) {
             .channel(`payments:${orgId}:${Math.random().toString(36).slice(2)}`)
             .on('postgres_changes', { event: '*', schema: 'public', table: 'payments', filter: `organization_id=eq.${orgId}` },
                 (payload) => {
+                    rows.push(Date.now());
                     if (payload.eventType === 'DELETE') {
                         const oldId = (payload.old as { id?: string } | null)?.id;
                         if (oldId) setPayments(prev => prev.filter(p => p.id !== oldId));
@@ -152,18 +152,20 @@ export function usePayments(options: UsePaymentsOptions = {}) {
                         setPayments(prev => prev.filter(payment => payment.id !== row.id));
                         return;
                     }
-                    setPayments(prev => {
-                        const exists = prev.some(p => p.id === row.id);
-                        return exists ? prev.map(p => p.id === row.id ? row : p) : [row, ...prev];
-                    });
+                    setPayments(prev => mergePayments(prev, [row]));
                 })
             .subscribe();
 
         return () => {
             window.clearTimeout(fetchTimer);
+            window.clearTimeout(ringTimer);
+            stopRing();
             supabase.removeChannel(ch);
         };
     }, [user, orgId, fetchPayments, planIdSet, planScoped]);
+
+    // Kopukken kanal haber kaçırmış olabilir: bağlantı dönünce yeniden okunur.
+    useOnReconnect(() => { if (user && orgId) void fetchPayments(orgId, true); });
 
     const addPayment = useCallback(async (p: NewPayment): Promise<Payment | null> => {
         if (!orgId) { toast.error('Organizasyon bilgisi alınamadı'); return null; }
@@ -178,7 +180,8 @@ export function usePayments(options: UsePaymentsOptions = {}) {
             description: p.description ?? null,
             amount: p.amount,
             method: p.method ?? 'cash',
-            paid_at: p.paidAt ?? new Date().toISOString(),
+            // Saat sunucudan gelir: kasa bilgisayarının saati yanlışsa ödeme başka güne yazılıyordu.
+            ...(p.paidAt ? { paid_at: p.paidAt } : {}),
         };
         const payload: Record<string, unknown> = {
             ...basePayload,
@@ -200,7 +203,7 @@ export function usePayments(options: UsePaymentsOptions = {}) {
         const row = mapRow(data);
         if (!planScoped || (row.treatmentPlanId && planIdSet.has(row.treatmentPlanId))) {
             // Realtime insert cevabından önce geldiyse aynı satırı iki kez ekleme.
-            setPayments(prev => [row, ...prev.filter(payment => payment.id !== row.id)]);
+            setPayments(prev => mergePayments(prev, [row]));
         }
         return row;
     }, [orgId, user?.id, planIdSet, planScoped]);
@@ -269,7 +272,18 @@ export function usePayments(options: UsePaymentsOptions = {}) {
         return { today, week, month, total, byMethod };
     }, [payments]);
 
-    const refetch = useCallback(() => { if (orgId) return fetchPayments(orgId); }, [orgId, fetchPayments]);
+    const refetch = useCallback(() => { if (orgId) return fetchPayments(orgId, true); }, [orgId, fetchPayments]);
 
-    return { payments, isLoading, addPayment, removePayment, removeByReservation, removeByReservations, totalForCustomer, stats, refetch };
+    /** Kasa kapısının yazdığı satırlar (162). */
+    const applyPayments = useCallback((rows: Payment[]) => setPayments((prev) => mergePayments(prev, rows)), []);
+
+    /** Verilen randevuların ödemelerini sunucudan tazeler (tarih sınırı yok). */
+    const refreshFor = useCallback(async (reservationIds: string[]): Promise<void> => {
+        if (!orgId || reservationIds.length === 0) return;
+        const rows = await readPaymentsOfReservations(orgId, reservationIds);
+        if (!rows) return;
+        setPayments((prev) => replaceBills(prev, reservationIds, rows));
+    }, [orgId]);
+
+    return { payments, isLoading, coveredFrom, applyPayments, refreshFor, addPayment, removePayment, removeByReservation, removeByReservations, totalForCustomer, stats, refetch };
 }

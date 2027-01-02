@@ -104,8 +104,13 @@ test('randevu penceresi hesabı tek yoldan kapatır, eklenen ürün her kapanı�
     const close = src.slice(src.indexOf('const closeGroup'), src.indexOf('const collect'));
     assert.match(close, /kind: 'product' as const, productId: line\.productId/);
     assert.match(close, /adisyonItems: \[\.\.\.\(item\.adisyonItems \|\| \[\]\), \.\.\.sold\]/);
+    // 162: para alınan hesabı Kasa kapısı kapatır (ödeme + "ödendi" tek işlemde);
+    // burada "ödendi" yalnız ücretsiz tamamlamada yazılır.
+    assert.match(close, /\.\.\.\(free \? \{ isPaid: true \} : \{\}\)/);
     assert.equal(src.match(/isPaid: true/g).length, 1, 'hesabı kapatan tek yer closeGroup');
-    assert.equal(src.match(/await closeGroup\(\)/g).length, 2, 'tahsilat ve ücretsiz tamamlama');
+    assert.match(src, /const members = await closeGroup\(false\);\s+if \(!members\) return;\s+if \(await collectBill\(members,/);
+    assert.match(src, /if \(await closeGroup\(true\)\)/);
+    assert.doesNotMatch(src, /addPayment/);
 });
 
 // Tahsil Et'e çift tıklama ödemeyi iki kez yazıyor, telefondan gelen ×2 ürünün

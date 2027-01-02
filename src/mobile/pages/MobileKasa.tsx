@@ -8,13 +8,14 @@ import { useTables } from '@/hooks/useTables';
 import { useTableReservations } from '@/hooks/useTableReservations';
 import { todayISO } from '@/utils/date';
 import { adisyonTotal, seatedMinutes, elapsedLabel } from '@/utils/masaAdisyon';
-import { priceForReservation } from '@/lib/appointmentFlow';
+import { useKasaKapisi } from '@/hooks/useKasaKapisi';
+import { fmtTl, tl } from '@/lib/para';
+import { buildSalonCashTickets } from '@/lib/salonCashTickets';
 import type { Payment, PaymentMethod, PaymentType, Reservation, TableReservation } from '@/types';
 import { TahsilatSheet, type TahsilatLine } from '../TahsilatSheet';
 import { MobileAdisyonSheet } from '../MobileAdisyonSheet';
 import { T } from '../theme';
 import { useMinuteTick } from '../hooks';
-import { adisyonExtras } from '@/utils/reservationServices';
 
 // Restoran modu: mobil Kasa'da masa modunda randevu-bazlı akış yerine açık
 // (oturmuş) masaların listesi gösterilir; dokununca aynı MobileAdisyonSheet
@@ -106,7 +107,7 @@ const MobileMasaKasa = () => {
 
 const PM_TR: Record<PaymentMethod, string> = { cash: 'Nakit', card: 'Kart', transfer: 'Havale', other: 'Diğer' };
 const TYPE_TR: Record<PaymentType, string> = { service: 'Hizmet', product: 'Ürün', other: 'Tahsilat' };
-const fmt = (n: number) => n.toLocaleString('tr-TR');
+const fmt = fmtTl;
 
 function MethodIcon({ m, size = 16 }: { m: PaymentMethod; size?: number }) {
     if (m === 'cash') return <Banknote size={size} />;
@@ -116,12 +117,14 @@ function MethodIcon({ m, size = 16 }: { m: PaymentMethod; size?: number }) {
 }
 
 // Kasada bekleyen birleşik adisyon — tekli randevu veya gruplu (çoklu hizmet) booking.
-interface Bill { key: string; reservationIds: string[]; customerId?: string; customerName: string; staffNames: string[]; total: number; summary: string; firstId: string; staffId?: string; endedAt: string; lines: TahsilatLine[]; }
+interface Bill { key: string; members: Reservation[]; reservationIds: string[]; customerId?: string; customerName: string; staffNames: string[]; total: number; summary: string; firstId: string; staffId?: string; endedAt: string; lines: TahsilatLine[]; }
 
 const MobileRandevuKasa = () => {
-    const { payments, stats } = usePayments();
+    const paymentsApi = usePayments();
+    const { payments, stats } = paymentsApi;
+    const { billFor, collect } = useKasaKapisi(paymentsApi);
     const { allCustomers } = useCustomers();
-    const { reservations, settings, updateReservation } = useReservations();
+    const { reservations } = useReservations();
     const [sheetOpen, setSheetOpen] = useState(false);
     const [bill, setBill] = useState<Bill | null>(null);   // kasada bekleyen (gruplu/tekli) adisyon
 
@@ -130,34 +133,25 @@ const MobileRandevuKasa = () => {
         return (id?: string) => (id ? m.get(id) : undefined);
     }, [allCustomers]);
 
-    // Adisyon fiyat × adet — tek kaynak (D2, 2026-10-16).
-    const billTotal = (r: Reservation) => priceForReservation(r, settings.services) + adisyonExtras(r.adisyonItems);
     const billSummary = (r: Reservation) => [r.service, ...(r.adisyonItems || []).map((l) => l.name)].join(' + ');
 
     // Personel hizmeti bitirip "Kasaya Gönder" dedi → tamamlandı + ödenmedi + süre durmuş.
-    // Çoklu hizmet booking'lerinde (group_id) satırlar tek birleşik adisyonda toplanır;
-    // her satır bitince gruba eklenir, kasada tek seferde tahsil edilir.
-    const bills = useMemo(() => {
-        const lines = reservations.filter((r) => r.status === 'completed' && !r.isPaid && r.serviceEndedAt && billTotal(r) > 0);
-        const groups = new Map<string, Reservation[]>();
-        const out: Bill[] = [];
-        for (const r of lines) {
-            if (r.groupId) { const a = groups.get(r.groupId) || []; a.push(r); groups.set(r.groupId, a); }
-            else out.push({ key: r.id, reservationIds: [r.id], customerId: r.customerId || undefined, customerName: r.customerName, staffNames: r.staffName ? [r.staffName] : [], total: billTotal(r), summary: billSummary(r), firstId: r.id, staffId: r.staffId, endedAt: r.serviceEndedAt || '', lines: [{ reservationId: r.id, staffId: r.staffId, staffName: r.staffName, amount: billTotal(r), name: billSummary(r) }] });
-        }
-        for (const [g, arr] of groups) {
-            arr.sort((a, b) => a.startTime.localeCompare(b.startTime));
-            out.push({
-                key: 'g-' + g, reservationIds: arr.map((r) => r.id), customerId: arr[0].customerId || undefined, customerName: arr[0].customerName,
-                staffNames: [...new Set(arr.map((r) => r.staffName).filter(Boolean) as string[])],
-                total: arr.reduce((s, r) => s + billTotal(r), 0), summary: arr.map((r) => r.service).join(' + '),
-                firstId: arr[0].id, staffId: arr[0].staffId, endedAt: arr.reduce((m, r) => (r.serviceEndedAt || '') > m ? (r.serviceEndedAt || '') : m, ''),
-                lines: arr.map((r) => ({ reservationId: r.id, staffId: r.staffId, staffName: r.staffName, amount: billTotal(r), name: billSummary(r) })),
-            });
-        }
-        return out.sort((a, b) => b.endedAt.localeCompare(a.endedAt));
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [reservations, settings.services]);
+    // Hesap masaüstü Kasa ile aynıdır: grup bütün hizmetleri bitince tek hesap olur;
+    // paket, indirim ve kapora düşülür (`billFor`).
+    const bills = useMemo(() => buildSalonCashTickets(reservations)
+        .filter((t) => !t.isPaid && t.endedAt)
+        .map((t): Bill & { gross: number } => {
+            const { gross, due } = billFor(t.members);
+            return {
+                key: t.key, members: t.members, reservationIds: t.reservationIds, customerId: t.representative.customerId || undefined,
+                customerName: t.representative.customerName, staffNames: t.staffNames, total: due, gross,
+                summary: t.members.length > 1 ? t.serviceSummary : billSummary(t.representative),
+                firstId: t.representative.id, staffId: t.representative.staffId, endedAt: t.endedAt,
+                lines: t.members.map((r) => ({ reservationId: r.id, staffId: r.staffId, staffName: r.staffName, amount: billFor([r]).gross, name: billSummary(r) })),
+            };
+        })
+        .filter((b) => b.gross > 0)
+        .sort((a, b) => b.endedAt.localeCompare(a.endedAt)), [billFor, reservations]);
 
     const recent = useMemo(() => [...payments].sort((a, b) => b.paidAt.localeCompare(a.paidAt)).slice(0, 25), [payments]);
     const methods: PaymentMethod[] = ['cash', 'card', 'transfer', 'other'];
@@ -239,8 +233,8 @@ const MobileRandevuKasa = () => {
                 open={sheetOpen}
                 onClose={() => { setSheetOpen(false); setBill(null); }}
                 title={bill ? 'Adisyonu Tahsil Et' : undefined}
-                prefill={bill ? { amount: bill.total || undefined, customerId: bill.customerId || undefined, description: bill.summary, staffId: bill.staffId, reservationId: bill.firstId, lines: bill.lines } : undefined}
-                onPaid={bill ? async () => { for (const id of bill.reservationIds) await updateReservation(id, { isPaid: true }); } : undefined}
+                prefill={bill ? { amount: bill.total, customerId: bill.customerId || undefined, description: bill.summary, staffId: bill.staffId, reservationId: bill.firstId, lines: bill.lines } : undefined}
+                onCollect={bill ? async (rows, allocate) => Boolean(await collect(bill.members, rows, { allocate })) : undefined}
             />
         </div>
     );
@@ -250,7 +244,7 @@ function PeriodChip({ label, value }: { label: string; value: number }) {
     return (
         <div style={{ flex: 1, borderRadius: 14, padding: 12, background: T.surface, border: `1px solid ${T.border}` }}>
             <p style={{ fontSize: 10, fontWeight: 700, letterSpacing: '.12em', color: T.muted, fontFamily: T.mono }}>{label.toUpperCase()}</p>
-            <p style={{ marginTop: 4, fontSize: 18, fontWeight: 900, letterSpacing: '-0.02em' }}>₺{value.toLocaleString('tr-TR')}</p>
+            <p style={{ marginTop: 4, fontSize: 18, fontWeight: 900, letterSpacing: '-0.02em' }}>{tl(value)}</p>
         </div>
     );
 }
@@ -264,7 +258,7 @@ function PaymentRow({ p, name }: { p: Payment; name?: string }) {
                 <p style={{ fontSize: 14, fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{name || p.description || TYPE_TR[p.type]}</p>
                 <p style={{ fontSize: 11, color: T.muted, fontFamily: T.mono }}>{PM_TR[p.method]} · {time}</p>
             </div>
-            <span style={{ fontSize: 16, fontWeight: 900, letterSpacing: '-0.02em', color: T.green, flexShrink: 0 }}>+₺{p.amount.toLocaleString('tr-TR')}</span>
+            <span style={{ fontSize: 16, fontWeight: 900, letterSpacing: '-0.02em', color: T.green, flexShrink: 0 }}>+{tl(p.amount)}</span>
         </div>
     );
 }

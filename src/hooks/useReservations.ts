@@ -156,6 +156,13 @@ function normalizeCustomerPhone(phone?: string): string {
 
 type ReservationCustomerInput = Pick<Reservation, 'customerId' | 'customerName' | 'customerPhone' | 'customerEmail' | 'origin'>;
 
+/** Ana listenin başladığı gün: son 90 gün okunur, öncesi yalnız istenince. */
+export function reservationCutoff(): string {
+    const d = new Date();
+    d.setDate(d.getDate() - 90);
+    return d.toISOString().slice(0, 10);
+}
+
 export function mapDbReservation(row: any): Reservation {
     return {
         id: row.id,
@@ -316,9 +323,7 @@ function useReservationsState() {
         // gelecek randevularla) bugün ve geçmiş haftalar sessizce düşüyor;
         // kasa, pano ve prim eksik sayıyordu. Artık kısa sayfa gelene kadar
         // sayfalı okunur; `id` sayfa sınırında sıralamayı kararlı tutar.
-        const ninetyDaysAgo = new Date();
-        ninetyDaysAgo.setDate(ninetyDaysAgo.getDate() - 90);
-        const cutoff = ninetyDaysAgo.toISOString().slice(0, 10);
+        const cutoff = reservationCutoff();
 
         const { rows: data, error } = await readAllPages<Record<string, unknown>>((from, to) => {
             let query = supabase
@@ -823,60 +828,14 @@ function useReservationsState() {
         return newRes;
     }, [user, orgId, fireWebhook, resolveCustomerId, fetchReservations, settings]);
 
-    // ─── Rezervasyon güncelle ────────────────────────────────────────────────
-    const updateReservation = useCallback(async (id: string, updates: Partial<Reservation>, opts?: UpdateOptions): Promise<Reservation | null> => {
-        // Kapanış geçişi için güncelleme ÖNCESİ durum — DB yanıtı beklenmeden,
-        // henüz hiçbir yazma olmadan alınır (bkz. didBecomeClosed).
-        const prevRow = reservationsRef.current.find((r) => r.id === id);
-        const dbUpdates: any = { updated_at: new Date().toISOString() };
-
-        if (updates.customerId !== undefined) dbUpdates.customer_id = updates.customerId || null;
-        if (updates.customerName !== undefined) dbUpdates.customer_name = updates.customerName;
-        if (updates.customerPhone !== undefined) dbUpdates.customer_phone = updates.customerPhone;
-        if (updates.customerEmail !== undefined) dbUpdates.customer_email = updates.customerEmail;
-        if (updates.date !== undefined) dbUpdates.date = updates.date;
-        if (updates.startTime !== undefined) dbUpdates.start_time = updates.startTime;
-        if (updates.endTime !== undefined) dbUpdates.end_time = updates.endTime;
-        if (updates.service !== undefined) dbUpdates.service = updates.service;
-        if (updates.serviceColor !== undefined) dbUpdates.service_color = updates.serviceColor;
-        if (updates.status !== undefined) dbUpdates.status = updates.status;
-        if (updates.notes !== undefined) dbUpdates.notes = updates.notes;
-        if (updates.isPaid !== undefined) dbUpdates.is_paid = updates.isPaid;
-        // staff_name/staff_color kolonu yok — ad ve renk select'teki staff() join'inden gelir
-        if (updates.staffId !== undefined) dbUpdates.staff_id = updates.staffId ?? null;
-        if (updates.arrivedAt !== undefined) dbUpdates.arrived_at = updates.arrivedAt;
-        if (updates.customerArrivedAt !== undefined) dbUpdates.customer_arrived_at = updates.customerArrivedAt;
-        if (updates.serviceEndedAt !== undefined) dbUpdates.service_ended_at = updates.serviceEndedAt;
-        if (updates.adisyonItems !== undefined) dbUpdates.adisyon_items = updates.adisyonItems;
-        if (updates.customFields !== undefined) dbUpdates.custom_fields = updates.customFields;
-        if (updates.resourceId !== undefined) dbUpdates.resource_id = updates.resourceId ?? null;
-        if (updates.endDate !== undefined) dbUpdates.end_date = updates.endDate ?? null;
-        // 098: masaüstü de "Gelmedi" damgasını yazar/temizler (eskiden yalnız telefon)
-        if (updates.noShowAt !== undefined) dbUpdates.no_show_at = updates.noShowAt ?? null;
-        // Başka güne alınan randevuda eski günün "Gelirim" cevabı geçmez (null = temizle)
-        if (updates.customerConfirm !== undefined) dbUpdates.customer_confirm = updates.customerConfirm ?? null;
-
-        const { data: serverRow, error } = await supabase
-            .from('reservations')
-            .update(dbUpdates)
-            .eq('id', id)
-            .select('*, staff(name, color)')
-            .single();
-
-        if (error) {
-            const conflictError = getReservationConflictError(error);
-            toast.error(conflictError?.message ?? 'Rezervasyon güncellenemedi');
-            console.error('Error updating reservation:', error);
-            if (conflictError && orgId) await fetchReservations(orgId);
-            return null;
-        }
-
-        if (!serverRow) {
-            // Başka bir tab/kullanıcı bu rezervasyonu silmiş olabilir; listeyi yenile
-            toast.error('Rezervasyon bulunamadı, liste yenileniyor');
-            if (orgId) await fetchReservations(orgId);
-            return null;
-        }
+    /**
+     * Yazılmış bir randevunun yan işleri: liste, webhook, paket sayacı, dönüş
+     * tarihi, yeni randevu daveti. Kasa kapısı (162) satırı kendisi yazdığı için
+     * ayrıdır; iki yol da buradan geçer.
+     */
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const afterWrite = useCallback((prevRow: Reservation | undefined, serverRow: any, updates: Partial<Reservation>, opts?: UpdateOptions): Reservation => {
+        const id: string = serverRow.id;
         // Server'dan gelen satırı kullan — trigger/default değerleri korunur
         const updated = mapDbReservation(serverRow);
         setReservations(prev => prev.map(r => r.id === id ? updated : r));
@@ -1031,7 +990,88 @@ function useReservationsState() {
         }
 
         return updated;
-    }, [fireWebhook, fetchReservations, orgId, settings]);
+    }, [fireWebhook, settings]);
+
+    /**
+     * Kasa kapısının döndürdüğü satırlar. `before` kasiyerin ekranındaki hâlidir:
+     * canlı haber cevaptan önce gelip listeyi "ödendi" yapmış olabilir, o zaman
+     * listeden okumak kapanışı kaçırırdı (bkz. didBecomeClosed).
+     */
+    const applyCollected = useCallback((rows: unknown[], before: Reservation[], closed: boolean) => {
+        for (const raw of rows as Record<string, unknown>[]) {
+            const prev = before.find((r) => r.id === raw.id);
+            const row = { ...raw, staff: prev?.staffName ? { name: prev.staffName, color: prev.staffColor } : null };
+            if (closed && !prev?.isPaid) afterWrite(prev, row, { isPaid: true });
+            else { const next = mapDbReservation(row); setReservations((list) => list.map((r) => r.id === next.id ? next : r)); }
+        }
+    }, [afterWrite]);
+
+    /** Verilen randevuları sunucudan tazeler; silinmiş olan listeden düşer. */
+    const refreshReservations = useCallback(async (ids: string[]): Promise<void> => {
+        if (!orgId || ids.length === 0) return;
+        const { data, error } = await supabase.from('reservations').select('*, staff(name, color)')
+            .eq('organization_id', orgId).in('id', ids);
+        if (error || !data) { console.error('Randevular tazelenemedi:', error); return; }
+        const fresh = new Map(data.map((row) => [row.id as string, mapDbReservation(row)]));
+        setReservations((list) => list.flatMap((r) => !ids.includes(r.id) ? [r] : fresh.has(r.id) ? [fresh.get(r.id)!] : []));
+    }, [orgId]);
+
+    // ─── Rezervasyon güncelle ────────────────────────────────────────────────
+    const updateReservation = useCallback(async (id: string, updates: Partial<Reservation>, opts?: UpdateOptions): Promise<Reservation | null> => {
+        // Kapanış geçişi için güncelleme ÖNCESİ durum — DB yanıtı beklenmeden,
+        // henüz hiçbir yazma olmadan alınır (bkz. didBecomeClosed).
+        const prevRow = reservationsRef.current.find((r) => r.id === id);
+        const dbUpdates: any = { updated_at: new Date().toISOString() };
+
+        if (updates.customerId !== undefined) dbUpdates.customer_id = updates.customerId || null;
+        if (updates.customerName !== undefined) dbUpdates.customer_name = updates.customerName;
+        if (updates.customerPhone !== undefined) dbUpdates.customer_phone = updates.customerPhone;
+        if (updates.customerEmail !== undefined) dbUpdates.customer_email = updates.customerEmail;
+        if (updates.date !== undefined) dbUpdates.date = updates.date;
+        if (updates.startTime !== undefined) dbUpdates.start_time = updates.startTime;
+        if (updates.endTime !== undefined) dbUpdates.end_time = updates.endTime;
+        if (updates.service !== undefined) dbUpdates.service = updates.service;
+        if (updates.serviceColor !== undefined) dbUpdates.service_color = updates.serviceColor;
+        if (updates.status !== undefined) dbUpdates.status = updates.status;
+        if (updates.notes !== undefined) dbUpdates.notes = updates.notes;
+        if (updates.isPaid !== undefined) dbUpdates.is_paid = updates.isPaid;
+        // staff_name/staff_color kolonu yok — ad ve renk select'teki staff() join'inden gelir
+        if (updates.staffId !== undefined) dbUpdates.staff_id = updates.staffId ?? null;
+        if (updates.arrivedAt !== undefined) dbUpdates.arrived_at = updates.arrivedAt;
+        if (updates.customerArrivedAt !== undefined) dbUpdates.customer_arrived_at = updates.customerArrivedAt;
+        if (updates.serviceEndedAt !== undefined) dbUpdates.service_ended_at = updates.serviceEndedAt;
+        if (updates.adisyonItems !== undefined) dbUpdates.adisyon_items = updates.adisyonItems;
+        if (updates.customFields !== undefined) dbUpdates.custom_fields = updates.customFields;
+        if (updates.resourceId !== undefined) dbUpdates.resource_id = updates.resourceId ?? null;
+        if (updates.endDate !== undefined) dbUpdates.end_date = updates.endDate ?? null;
+        // 098: masaüstü de "Gelmedi" damgasını yazar/temizler (eskiden yalnız telefon)
+        if (updates.noShowAt !== undefined) dbUpdates.no_show_at = updates.noShowAt ?? null;
+        // Başka güne alınan randevuda eski günün "Gelirim" cevabı geçmez (null = temizle)
+        if (updates.customerConfirm !== undefined) dbUpdates.customer_confirm = updates.customerConfirm ?? null;
+
+        const { data: serverRow, error } = await supabase
+            .from('reservations')
+            .update(dbUpdates)
+            .eq('id', id)
+            .select('*, staff(name, color)')
+            .single();
+
+        if (error) {
+            const conflictError = getReservationConflictError(error);
+            toast.error(conflictError?.message ?? 'Rezervasyon güncellenemedi');
+            console.error('Error updating reservation:', error);
+            if (conflictError && orgId) await fetchReservations(orgId);
+            return null;
+        }
+
+        if (!serverRow) {
+            // Başka bir tab/kullanıcı bu rezervasyonu silmiş olabilir; listeyi yenile
+            toast.error('Rezervasyon bulunamadı, liste yenileniyor');
+            if (orgId) await fetchReservations(orgId);
+            return null;
+        }
+        return afterWrite(prevRow, serverRow, updates, opts);
+    }, [afterWrite, fetchReservations, orgId]);
 
     // ─── Atanmamış randevuyu sahiplen (yarış-korumalı) ───────────────────────
     // İki personel aynı anda "Ben alıyorum" derse yalnızca ilki başarılı olur:
@@ -1370,6 +1410,8 @@ function useReservationsState() {
         addReservation,
         ensureReservationCustomer,
         updateReservation,
+        applyCollected,
+        refreshReservations,
         claimReservation,
         deleteReservation,
         getReservationsByDate,
@@ -1384,7 +1426,7 @@ function useReservationsState() {
         refetchSettings: fetchSettings,
     }), [
         reservations, settings, isLoading, isSettingsLoading, error, settingsError, orgId,
-        addReservation, ensureReservationCustomer, updateReservation, claimReservation, deleteReservation,
+        addReservation, ensureReservationCustomer, updateReservation, applyCollected, refreshReservations, claimReservation, deleteReservation,
         getReservationsByDate, getTodayReservations, getUpcomingReservations,
         getStats, updateSettings, checkConflict, fireWebhook, fetchReservations, fetchReservationById, fetchSettings,
     ]);

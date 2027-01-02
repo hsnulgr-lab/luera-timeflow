@@ -1,9 +1,12 @@
+// Göreli + uzantılı: bu modülü node doğrudan test ediyor.
+import { productPartOf } from './odemeSatiri.ts';
 import type { Expense, Payment, PaymentMethod, PaymentType } from '@/types';
 
 // ── Kasa defteri (2026-10-31) ────────────────────────────────────────────────
 // Kasa'nın "Hareketler" ve "Gün sonu" ekranlarının ortak hesabı. Üç kaynak tek
-// listede: tahsilatlar (payments), iptal izleri (payment_void_log, 102) ve
-// tek seferlik giderler (expenses, 080).
+// listede: tahsilatlar (payments), iptal izleri (silinen: payment_void_log, 102;
+// telefondan düzeltilen ya da geri alınan: voided_payments, 111) ve tek
+// seferlik giderler (expenses, 080).
 //
 // Tekrarlı gider (kira, maaş) BİLEREK kasaya girmez: o satır aylara yayılan
 // bir muhasebe kaydıdır, çekmeceden o gün çıkan para değildir. Kâr raporu
@@ -13,6 +16,8 @@ import type { Expense, Payment, PaymentMethod, PaymentType } from '@/types';
 // yalnız "ne silindi" sorusuna cevap verir.
 
 export type MoveKind = 'income' | 'expense' | 'void';
+/** Silindi · telefondan geri alındı · telefondan düzeltildi (yerine yeni satır var). */
+export type VoidReason = 'delete' | 'revert' | 'correction';
 
 export interface VoidRow {
     id: string;
@@ -24,6 +29,7 @@ export interface VoidRow {
     description?: string;
     customerId?: string;
     paidAt?: string;
+    reason: VoidReason;
 }
 
 export interface KasaMove {
@@ -40,6 +46,9 @@ export interface KasaMove {
     /** Tahsilatın türü: hizmet / paket / ürün / diğer. */
     income?: 'service' | 'package' | 'product' | 'other';
     expenseCategory?: Expense['category'];
+    /** Tahsilatın ürün payı (162). Hizmetle birlikte alınan ürün "Ürün"e sayılır. */
+    productPart?: number;
+    voidReason?: VoidReason;
 }
 
 export interface KasaSummary {
@@ -102,7 +111,7 @@ export function buildMoves(payments: Payment[], voids: VoidRow[], expenses: Expe
         if (!inRange(day, from, to)) continue;
         out.push({
             id: `p:${p.id}`, kind: 'income', at: p.paidAt, day, amount: p.amount, method: p.method,
-            description: p.description, customerId: p.customerId, income: incomeKind(p),
+            description: p.description, customerId: p.customerId, income: incomeKind(p), productPart: productPartOf(p),
         });
     }
     for (const v of voids) {
@@ -110,7 +119,7 @@ export function buildMoves(payments: Payment[], voids: VoidRow[], expenses: Expe
         if (!inRange(day, from, to)) continue;
         out.push({
             id: `v:${v.id}`, kind: 'void', at: v.voidedAt, day, amount: v.amount, method: v.method,
-            description: v.description, customerId: v.customerId,
+            description: v.description, customerId: v.customerId, voidReason: v.reason,
         });
     }
     for (const e of expenses) {
@@ -134,15 +143,20 @@ export function summarize(moves: KasaMove[]): KasaSummary {
         if (m.kind === 'income') {
             income += m.amount; count += 1;
             byMethod[m.method] = (byMethod[m.method] || 0) + m.amount;
-            byIncome[m.income || 'other'] += m.amount;
+            const product = m.productPart ?? 0;
+            byIncome.product += product;
+            byIncome[m.income || 'other'] += m.amount - product;
         } else if (m.kind === 'expense') {
             expense += m.amount; expenseCount += 1;
             if (m.method === 'cash') cashOut += m.amount;
-        } else {
+        } else if (m.voidReason !== 'correction') {
+            // Düzeltilen kaydın parası duruyor, yalnız tutarı değişti: "silindi" sayılmaz.
             voidCount += 1; voidTotal += m.amount;
         }
     }
     const round = (n: number) => Math.round(n * 100) / 100;
+    for (const key of Object.keys(byMethod) as PaymentMethod[]) byMethod[key] = round(byMethod[key]);
+    for (const key of Object.keys(byIncome) as (keyof typeof byIncome)[]) byIncome[key] = round(byIncome[key]);
     return {
         income: round(income), expense: round(expense), net: round(income - expense), count,
         byMethod, byIncome, cashIn: round(byMethod.cash), cashOut: round(cashOut),
@@ -158,6 +172,18 @@ export function mapVoidRow(row: any): VoidRow {
         id: row.id, paymentId: row.payment_id, voidedAt: row.voided_at,
         amount: Number(s.amount) || 0, method: (s.method || 'other') as PaymentMethod,
         type: s.type || undefined, description: s.description || undefined,
-        customerId: s.customer_id || undefined, paidAt: s.paid_at || undefined,
+        customerId: s.customer_id || undefined, paidAt: s.paid_at || undefined, reason: 'delete',
+    };
+}
+
+/** `voided_payments` satırı (111): telefondan düzeltilen ya da geri alınan ödeme. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function mapStampedRow(row: any): VoidRow {
+    return {
+        id: row.id, paymentId: row.id, voidedAt: row.voided_at,
+        amount: Number(row.amount) || 0, method: (row.method || 'other') as PaymentMethod,
+        type: row.type || undefined, description: row.description || undefined,
+        customerId: row.customer_id || undefined, paidAt: row.paid_at || undefined,
+        reason: row.void_reason === 'correction' ? 'correction' : 'revert',
     };
 }

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/contexts/AuthContext';
-import { mapVoidRow, type KasaSummary, type VoidRow } from '@/lib/kasaDefteri';
+import { mapStampedRow, mapVoidRow, shiftDay, type KasaSummary, type VoidRow } from '@/lib/kasaDefteri';
+import { mergePayments, readPaymentsBetween } from '@/lib/odemeOkuma';
+import type { Payment } from '@/types';
 
 export interface CashClosing {
     id: string;
@@ -56,15 +58,21 @@ export function useKasaDefteri(from: string, to: string, options?: { enabled?: b
         // Yerel gün sınırları: aralığın ilk gününün başı → son gününün sonu.
         const start = new Date(`${from}T00:00:00`).toISOString();
         const end = new Date(`${to}T23:59:59.999`).toISOString();
-        const [v, c] = await Promise.all([
+        const [v, stamped, c] = await Promise.all([
             supabase.from('payment_void_log').select('*')
                 .eq('organization_id', orgId).gte('voided_at', start).lte('voided_at', end)
                 .order('voided_at', { ascending: false }).limit(500),
+            // Telefondan düzeltilen / geri alınan (111). Fonksiyon ödemenin alındığı
+            // güne göre seçer, defter ise değişikliğin yapıldığı günü gösterir.
+            supabase.rpc('voided_payments', {
+                p_org: orgId, p_from: new Date(`${shiftDay(from, -365)}T00:00:00`).toISOString(), p_to: end,
+            }).gte('voided_at', start).lte('voided_at', end).limit(500),
             supabase.from('cash_closings').select('*')
                 .eq('organization_id', orgId).order('business_day', { ascending: false }).limit(60),
         ]);
-        if (v.error) { if (!missingTable(v.error)) console.error('İptal izleri yüklenemedi:', v.error); setVoids([]); }
-        else setVoids((v.data || []).map(mapVoidRow));
+        if (v.error && !missingTable(v.error)) console.error('İptal izleri yüklenemedi:', v.error);
+        if (stamped.error) console.error('Düzeltme izleri yüklenemedi:', stamped.error);
+        setVoids([...(v.data || []).map(mapVoidRow), ...((stamped.data || []) as unknown[]).map(mapStampedRow)]);
         if (c.error) {
             if (missingTable(c.error)) setClosingsAvailable(false);
             else console.error('Kapanışlar yüklenemedi:', c.error);
@@ -106,4 +114,30 @@ export function useKasaDefteri(from: string, to: string, options?: { enabled?: b
     }, [orgId]);
 
     return { voids, closings, closingsAvailable, isLoading, refresh, closeDay };
+}
+
+/**
+ * Bir dönemin ödemeleri. Kasa'nın listesi büyük salonda yalnız son ayı tutar
+ * (`coveredFrom`); daha eski gün seçilince o dönem ayrıca okunur. Okunana kadar
+ * `ready` false'tur: eksik toplamla kasa kapatılmasın.
+ */
+export function useDonemOdemeleri(payments: Payment[], coveredFrom: string | null, from: string, to: string) {
+    const { orgId } = useAuth();
+    const start = new Date(`${from}T00:00:00`).toISOString();
+    const end = new Date(`${to}T23:59:59.999`).toISOString();
+    const needed = Boolean(coveredFrom) && Date.parse(start) <= Date.parse(coveredFrom!);
+    const key = `${start}|${end}`;
+    const [read, setRead] = useState<{ key: string; rows: Payment[] | null } | null>(null);
+
+    useEffect(() => {
+        if (!needed || !orgId) return;
+        let live = true;
+        void readPaymentsBetween(orgId, start, end).then((rows) => { if (live) setRead({ key, rows }); });
+        return () => { live = false; };
+        // payments: dönem açıkken alınan ya da geri alınan ödeme yeniden okunsun
+    }, [end, key, needed, orgId, payments, start]);
+
+    const rows = needed && read?.key === key ? read.rows : null;
+    const merged = useMemo(() => rows ? mergePayments(payments, rows) : payments, [payments, rows]);
+    return { payments: merged, ready: !needed || Boolean(rows), failed: needed && read?.key === key && !read.rows };
 }

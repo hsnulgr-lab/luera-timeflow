@@ -9,6 +9,7 @@
 //
 // Göreli + uzantılı import: bu modül node ile doğrudan test edilir.
 import { reservationServiceLines } from '../utils/reservationServices.ts';
+import { productPartOf } from './odemeSatiri.ts';
 import { recipeFor, usageFor } from './serviceRecipe.ts';
 import type { Payment, Product, Reservation, Service, Staff } from '@/types';
 
@@ -73,6 +74,8 @@ interface LineShare {
     name: string;
     /** Bu satıra düşen tahsilat. */
     amount: number;
+    /** `amount`ın hizmet kısmı: hesapta satılan ürün hizmetin cirosu değildir (162). */
+    service: number;
     /** Satırın katalog ücreti — maliyet dağıtımında ağırlık olarak da kullanılır. */
     weight: number;
 }
@@ -102,9 +105,12 @@ function allocate(ctx: ProfitContext): LineShare[] {
         const anchor = byId.get(payment.reservationId);
         if (!anchor) continue;
 
-        const members = anchor.groupId
+        const visit = anchor.groupId
             ? reservations.filter((r) => r.groupId === anchor.groupId && r.status !== 'cancelled')
             : [anchor];
+        // Paketten karşılanan seans bu paraya dahil değildir.
+        const charged = visit.filter((r) => !r.customFields?.paket_plan_id);
+        const members = charged.length > 0 ? charged : visit;
 
         const lines: { reservation: Reservation; name: string; weight: number }[] = [];
         for (const member of members) {
@@ -115,11 +121,10 @@ function allocate(ctx: ProfitContext): LineShare[] {
         if (lines.length === 0) continue;
 
         const total = lines.reduce((s, l) => s + l.weight, 0);
+        const service = payment.amount - productPartOf(payment);
         for (const line of lines) {
-            const amount = total > 0
-                ? (payment.amount * line.weight) / total
-                : payment.amount / lines.length;
-            out.push({ ...line, amount });
+            const part = total > 0 ? line.weight / total : 1 / lines.length;
+            out.push({ ...line, amount: payment.amount * part, service: service * part });
         }
     }
     return out;
@@ -153,9 +158,10 @@ export function serviceProfitability(ctx: ProfitContext): ServiceProfit[] {
     const acc = new Map<string, { count: number; revenue: number; cost: number; seen: Set<string> }>();
 
     for (const share of shares) {
+        if (share.service <= 0) continue;
         const row = acc.get(share.name)
             || { count: 0, revenue: 0, cost: 0, seen: new Set<string>() };
-        row.revenue += share.amount;
+        row.revenue += share.service;
 
         // Bir randevu aynı hizmet için birden fazla tahsilat almış olabilir
         // (parçalı ödeme). Adet ve maliyet randevu başına BİR kez sayılmalı.

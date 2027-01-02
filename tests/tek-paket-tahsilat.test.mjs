@@ -224,10 +224,11 @@ test('ödeme satırı masaüstü Kasa\'nın paket biletiyle aynı', () => {
         amount: 1000, method: 'card', created_by: 'u1',
     });
     const desk = read('src/pages/BeautyCashRegister.tsx');
-    const pkg = desk.slice(desk.indexOf('if (isPkgTicket(record.id)) {\n            const planId'));
-    assert.match(pkg.slice(0, 900), /type: 'service'/);
-    assert.match(pkg.slice(0, 900), /description: `Paket tahsilatı · \$\{record\.service\}/);
-    assert.match(pkg.slice(0, 900), /treatmentPlanId: planId/);
+    assert.match(desk, /`Paket tahsilatı · \$\{record\.service\}`/);
+    assert.match(desk, /if \(recordIsPkg\) \{\s+const planId = planIdOf\(record\.id\);\s+return collectThroughGate\(\{\s+orgId, planId, rows, close: false,/);
+    // Kapı (162) satırı plana bağlar; türü söylenmeyen satır hizmettir.
+    assert.match(read('src/lib/kasaKapisi.ts'), /type: row\.type \?\? 'service'/);
+    assert.match(read('supabase/162_kasa_tek_kapi.sql'), /COALESCE\(p_plan, \(v_row ->> 'treatment_plan_id'\)::uuid\)/);
 });
 
 test('sunucunun hayırları kendi cümlesiyle', () => {

@@ -8,7 +8,8 @@ import { calendarProfileFor } from '@/lib/calendarSectorProfiles';
 import type { Reservation } from '@/types';
 import { ReservationSheet } from '../ReservationSheet';
 import { TahsilatSheet } from '../TahsilatSheet';
-import { priceForReservation } from '@/lib/appointmentFlow';
+import { useKasaKapisi } from '@/hooks/useKasaKapisi';
+import { usePayments } from '@/hooks/usePayments';
 import { T, STS_COLOR, STS_BG, STS_LABEL, avatarColor } from '../theme';
 
 const DAY_LETTERS = ['P', 'S', 'Ç', 'P', 'C', 'C', 'P']; // Pzt..Paz
@@ -29,6 +30,9 @@ export const MobileCalendar = () => {
     const setSelected = (ds: string) => { setSelectedRaw(ds); setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('date', ds); return next; }, { replace: true }); };
     const [activeId, setActiveId] = useState<string | null>(null);
     const [payRes, setPayRes] = useState<Reservation | null>(null);   // Tamamla & Tahsilat bağlamı
+    const paymentsApi = usePayments();
+    const { billFor, collect } = useKasaKapisi(paymentsApi);
+    const payBill = payRes ? billFor([payRes]) : null;
     const active = useMemo(() => reservations.find((r) => r.id === activeId) ?? null, [reservations, activeId]);
     const sel = useMemo(() => new Date(selected + 'T00:00:00'), [selected]);
     const todayStr = useMemo(() => toISODate(new Date()), []);
@@ -140,13 +144,17 @@ export const MobileCalendar = () => {
                 onClose={() => setPayRes(null)}
                 title={payRes ? 'Tamamla & Tahsilat' : undefined}
                 prefill={payRes ? {
-                    amount: priceForReservation(payRes, settings.services) || undefined,
+                    amount: payBill && payBill.gross > 0 ? payBill.due : undefined,
                     customerId: payRes.customerId || undefined,
                     description: payRes.service,
                     staffId: payRes.staffId,
                     reservationId: payRes.id,
                 } : undefined}
-                onPaid={payRes ? () => updateReservation(payRes.id, { status: 'completed', isPaid: true }) : undefined}
+                onCollect={payRes ? async (rows, allocate) => {
+                    // Önce seans biter, sonra hesap tek işlemde alınıp kapanır (162).
+                    const finished = await updateReservation(payRes.id, { status: 'completed' });
+                    return Boolean(finished && await collect([finished], rows, { wholeGroup: false, allocate }));
+                } : undefined}
             />
         </div>
     );

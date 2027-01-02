@@ -8,13 +8,18 @@ import {
 import { toast } from 'sonner';
 import { usePayments } from '@/hooks/usePayments';
 import { useProducts } from '@/hooks/useProducts';
-import { useReservations } from '@/hooks/useReservations';
+import { mapDbReservation, reservationCutoff, useReservations } from '@/hooks/useReservations';
 import { useOrgPackages } from '@/hooks/useOrgPackages';
 import { useCustomers } from '@/hooks/useCustomers';
 import { useLabels } from '@/hooks/useLabels';
 import { CASH_PROFILES, type CashProfile, type CashVariant } from '@/lib/cashSectorProfiles';
-import { collectAllocated } from '@/lib/allocatePayment';
-import type { NewPayment } from '@/hooks/usePayments';
+import { collectThroughGate, type GateResult, type GateRow } from '@/lib/kasaKapisi';
+import { cleanTl, inputTl, kurus, parseTl, productShares, tl } from '@/lib/para';
+import {
+    billOf, CASH_DISCOUNT_AMOUNT, CASH_DISCOUNT_CODE, CASH_DISCOUNT_CODE_ID, CASH_DISCOUNT_PERCENT, CASH_DISCOUNT_REDEEMED,
+    coveringPlanId, discountAtPayment, discountOn, paidOn, savedDiscountOf, savedPercentOf,
+} from '@/lib/hesap';
+import { useEskiBorclar } from '@/hooks/useEskiBorclar';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { giftNews } from '@/lib/hediyeHaberi';
@@ -29,8 +34,8 @@ import { packageRights } from '@/lib/packageRights';
 import { readPlanPayments } from '@/lib/paketOdemeleri';
 import { KasaGunSonu, KasaHareketleri } from '@/components/kasa/KasaDefteri';
 import './beautyCash.css';
-import { adisyonExtras, reservationServiceLines, reservationPrice } from '@/utils/reservationServices';
-import { lookupDiscountCode, redeemDiscountCode, DISCOUNT_CODE_ERROR_TEXT, type DiscountCode } from '@/services/discountCodes';
+import { adisyonExtras, reservationServiceLines } from '@/utils/reservationServices';
+import { lookupDiscountCode, DISCOUNT_CODE_ERROR_TEXT, type DiscountCode } from '@/services/discountCodes';
 
 // ── Ortak Kasa · 3 sütunlu ödeme deneyimi ────────────────────────────────────
 // Randevulu bütün sektörler (güzellik, kuaför, berber, estetik, klinik, fizyo,
@@ -43,7 +48,6 @@ import { lookupDiscountCode, redeemDiscountCode, DISCOUNT_CODE_ERROR_TEXT, type 
 // yüzeyler (üyelik, hediye kartı, bahşiş, karma, iade, vardiya) görünür ama
 // "yakında" ile pasif — sahte başarı üretilmez.
 
-const tl = (n: number) => `₺${Math.round(n).toLocaleString('tr-TR')}`;
 const initials = (name: string) => name.split(' ').map((w) => w[0]).filter(Boolean).slice(0, 2).join('').toLocaleUpperCase('tr');
 const paymentMethodLabel = (method: PaymentMethod) =>
     method === 'cash' ? 'Nakit' : method === 'card' ? 'Kart' : method === 'transfer' ? 'Havale' : 'Diğer';
@@ -91,22 +95,11 @@ interface Line {
 /** Bölünmüş tahsilatın tek parçası — bir yöntem, bir tutar. */
 interface PayPart { id: string; method: UiMethod; amount: string; }
 
-const partAmount = (p: PayPart) => parseInt(p.amount.replace(/\D/g, '') || '0', 10) || 0;
+const partAmount = (p: PayPart) => parseTl(p.amount);
 const newPart = (method: UiMethod, amount: number): PayPart =>
-    ({ id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, method, amount: String(Math.max(0, Math.round(amount))) });
-
-/** Randevu bir paket hakkından mı karşılanıyor (BeautySessionModal / Kasa bağlar). */
-const coveringPlanId = (r?: Reservation | null) => String(r?.customFields?.paket_plan_id ?? '');
+    ({ id: `p-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, method, amount: inputTl(amount) });
 
 
-const CASH_DISCOUNT_AMOUNT = 'cash_discount_amount';
-const CASH_DISCOUNT_CODE_ID = 'cash_discount_code_id';
-const CASH_DISCOUNT_CODE = 'cash_discount_code';
-const CASH_DISCOUNT_PERCENT = 'cash_discount_percent';
-const CASH_DISCOUNT_REDEEMED = 'cash_discount_redeemed';
-
-const savedDiscountOf = (r?: Reservation | null) =>
-    Math.max(0, Number(r?.customFields?.[CASH_DISCOUNT_AMOUNT] ?? 0) || 0);
 
 /** Diş varyantı: vadesi yaklaşan/geciken taksit satırı (kuyruk altı ray). */
 interface DueInstallment {
@@ -137,9 +130,8 @@ export function BeautyCashRegister({
     // Diş: tahsilat açık tedavi planlarına FIFO mahsup edilir (allocatePayment).
     const allocatePlans = Boolean(profile.allocatePlans);
     const navigate = useNavigate();
-    const { addPayment, removePayment, stats, payments } = usePayments();
     const { products } = useProducts();
-    const { reservations, settings, updateReservation } = useReservations();
+    const { reservations, settings, updateReservation: writeReservation, applyCollected, refreshReservations } = useReservations();
     const { packages } = useOrgPackages({ enabled: profile.packagesEnabled });
     const { customerById } = useCustomers();
     const customerNameOf = useCallback((id?: string) => (id ? customerById.get(id)?.name : undefined), [customerById]);
@@ -148,6 +140,25 @@ export function BeautyCashRegister({
 
 
     const dayISO = todayISO();
+    // 90 günden eski ödenmemiş hesaplar (ana liste onları okumaz). Canlı haberle
+    // ana listeye düşen satır daha günceldir, o kullanılır.
+    const { rows: oldRows, more: moreOldDebts, reload: reloadOldDebts, patch: patchOldDebts } = useEskiBorclar();
+    const allReservations = useMemo(() => {
+        if (oldRows.length === 0) return reservations;
+        const known = new Set(reservations.map((r) => r.id));
+        return [...reservations, ...oldRows.filter((r) => !known.has(r.id))];
+    }, [oldRows, reservations]);
+    const updateReservation = useCallback(async (id: string, updates: Partial<Reservation>) => {
+        const row = await writeReservation(id, updates);
+        if (row) patchOldDebts([row]);
+        return row;
+    }, [patchOldDebts, writeReservation]);
+    const salonTickets = useMemo(() => buildSalonCashTickets(allReservations), [allReservations]);
+    const openReservationIds = useMemo(
+        () => salonTickets.filter((ticket) => !ticket.isPaid).flatMap((ticket) => ticket.reservationIds),
+        [salonTickets],
+    );
+    const { stats, payments, coveredFrom, applyPayments, refreshFor } = usePayments({ reservationIds: openReservationIds });
     const todayPayments = useMemo(
         () => payments
             .filter((payment) => payment.paidAt && toISODate(new Date(payment.paidAt)) === dayISO)
@@ -161,10 +172,15 @@ export function BeautyCashRegister({
 
     // Çoklu kuaför/güzellik hizmetleri (`groupId`) kasada tek ziyaret ve tek
     // hesap olarak görünür. Grubun bütün aktif üyeleri tamamlanmadan açılmaz.
-    const salonTickets = useMemo(() => buildSalonCashTickets(reservations), [reservations]);
+    const cutoffDay = reservationCutoff();
     const unpaidSalonTickets = useMemo(
-        () => salonTickets.filter((ticket) => !ticket.isPaid),
-        [salonTickets],
+        () => salonTickets.filter((ticket) => !ticket.isPaid && ticket.representative.date >= cutoffDay),
+        [cutoffDay, salonTickets],
+    );
+    const oldUnpaid = useMemo(
+        () => salonTickets.filter((ticket) => !ticket.isPaid && ticket.representative.date < cutoffDay)
+            .map((ticket) => ticket.representative).reverse(),
+        [cutoffDay, salonTickets],
     );
     const paidTodaySalonTickets = useMemo(
         () => salonTickets.filter((ticket) =>
@@ -244,8 +260,9 @@ export function BeautyCashRegister({
 
     const focused = params.get('reservation');
     const [selectedId, setSelectedId] = useState<string | null>(focused || null);
-    const [pkgQueue, setPkgQueue] = useState<string[]>(() =>
-        profile.packagesEnabled ? readPkgQueue() : []);
+    // Sektöre bakmadan okunur: sayfa yenilenince ayarlar henüz gelmemiş oluyor ve
+    // paket bileti kuyruktan kayboluyordu. Sektör süzgeci pkgTickets'ta.
+    const [pkgQueue, setPkgQueue] = useState<string[]>(readPkgQueue);
     const paketParam = params.get('paket');
     useEffect(() => {
         if (!profile.packagesEnabled || !paketParam) return;
@@ -263,15 +280,20 @@ export function BeautyCashRegister({
     const planBalance = useCallback((planId: string) => {
         const plan = packages.find((p) => p.id === planId);
         if (!plan) return 0;
-        return Math.max(0, plan.totalAmount - (paidByPlan.get(planId) || 0));
+        return kurus(Math.max(0, plan.totalAmount - (paidByPlan.get(planId) || 0)));
     }, [packages, paidByPlan]);
 
     const [tab, setTab] = useState<QueueTab>('open');
     const [queueSearch, setQueueSearch] = useState('');
-    const [stage, setStage] = useState<Stage>('summary');
+    const [showOld, setShowOld] = useState(false);
+    // Ödeme adımı HANGİ hesap için açıldıysa yalnız ona geçerlidir. Kuyruk başka
+    // hesaba kayarsa (telefon aldı, seans silindi) ekran hesap kontrolüne döner.
+    const [paying, setPaying] = useState<string | null>(null);
     const [method, setMethod] = useState<UiMethod>('card');
     const [discountStr, setDiscountStr] = useState('');
-    const [cashReceived, setCashReceived] = useState('');
+    // null = kasiyer dokunmadı, tam tutar alındı sayılır. Tutar sonradan değişirse
+    // eski rakam kalıp yanlış para üstü göstermesin.
+    const [cashReceived, setCashReceived] = useState<string | null>(null);
     const [transferRef, setTransferRef] = useState('');
     const [receipt, setReceipt] = useState(true);
     const [processing, setProcessing] = useState(false);
@@ -290,7 +312,7 @@ export function BeautyCashRegister({
     const [noteOpen, setNoteOpen] = useState(false);
     const [noteText, setNoteText] = useState('');
     const [noteBusy, setNoteBusy] = useState(false);
-    const [kaporaOpen, setKaporaOpen] = useState(false);
+    const [kaporaFor, setKaporaFor] = useState<string | null>(null);
     const [kaporaAmt, setKaporaAmt] = useState('');
     const [kaporaMethod, setKaporaMethod] = useState<PaymentMethod>('cash');
     const [kaporaBusy, setKaporaBusy] = useState(false);
@@ -300,7 +322,6 @@ export function BeautyCashRegister({
     const [codeStr, setCodeStr] = useState('');
     const [codeBusy, setCodeBusy] = useState(false);
     const [codeError, setCodeError] = useState('');
-    const [appliedCode, setAppliedCode] = useState<DiscountCode | null>(null);
     const [coverOpen, setCoverOpen] = useState(false);
     const [coverBusy, setCoverBusy] = useState(false);
     // Birden çok karşılanabilir pakette kasiyerin seçimi — yalnız o adisyon için.
@@ -308,24 +329,34 @@ export function BeautyCashRegister({
     // Son tahsilatın plan mahsup dökümü — toast'ta kaybolmasın, makbuzda dursun.
     const [lastAlloc, setLastAlloc] = useState<{ allocated: number; titles: string[] } | null>(null);
 
+    // Telefondan geri alınan hesap yeniden açılır: bu ekranın "ödendi" hafızası da
+    // silinir, ödemeleri sunucudan okunur.
+    const paidIds = useRef<Set<string>>(new Set());
     useEffect(() => {
-        if (stage === 'complete') successRef.current?.focus();
-    }, [stage]);
+        const reopened = allReservations.filter((r) => !r.isPaid && paidIds.current.has(r.id)).map((r) => r.id);
+        paidIds.current = new Set(allReservations.filter((r) => r.isPaid).map((r) => r.id));
+        if (reopened.length === 0) return;
+        const timer = window.setTimeout(() => {
+            setDone((v) => Object.fromEntries(Object.entries(v).filter(([id]) => !reopened.includes(id))));
+            void refreshFor(reopened);
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [allReservations, refreshFor]);
 
     useEffect(() => {
-        if (!showMoves && !showDayEnd && !noteOpen && !kaporaOpen && !discountOpen && !coverOpen) return;
+        if (!showMoves && !showDayEnd && !noteOpen && !kaporaFor && !discountOpen && !coverOpen) return;
         const closeOnEscape = (event: KeyboardEvent) => {
             if (event.key !== 'Escape') return;
             setShowMoves(false);
             setShowDayEnd(false);
             setNoteOpen(false);
-            setKaporaOpen(false);
+            setKaporaFor(null);
             setDiscountOpen(false);
             setCoverOpen(false);
         };
         window.addEventListener('keydown', closeOnEscape);
         return () => window.removeEventListener('keydown', closeOnEscape);
-    }, [coverOpen, discountOpen, kaporaOpen, noteOpen, showDayEnd, showMoves]);
+    }, [coverOpen, discountOpen, kaporaFor, noteOpen, showDayEnd, showMoves]);
 
     // Gönderilen paketlerden kuyruk bileti üret. Tahsil edilmiş olan (done)
     // bilet, başarı ekranı bozulmasın diye görünürde kalır.
@@ -358,10 +389,11 @@ export function BeautyCashRegister({
     const record = useMemo(() => {
         const selectedRepresentativeId = selectedTicket?.representative.id ?? selectedId;
         return unpaid.find((r) => r.id === selectedRepresentativeId)
+            || oldUnpaid.find((r) => r.id === selectedRepresentativeId)
             || paidToday.find((r) => r.id === selectedRepresentativeId)
             || unpaid[0]
             || null;
-    }, [paidToday, selectedId, selectedTicket, unpaid]);
+    }, [oldUnpaid, paidToday, selectedId, selectedTicket, unpaid]);
     const recordIsPkg = isPkgTicket(record?.id);
     const recordTicket = useMemo(
         () => record && !recordIsPkg
@@ -462,20 +494,27 @@ export function BeautyCashRegister({
         };
     }, [done, payments, record, recordReservationIds, recordTicket?.isPaid]);
 
-    const subtotal = lines.reduce((s, l) => s + l.price * l.quantity, 0);
-    const discount = Math.min(parseInt(discountStr || '0', 10) || 0, subtotal);
-    const discountCodeLabel = appliedCode?.code || String(record?.customFields?.[CASH_DISCOUNT_CODE] || '');
-    const discountCodePercent = appliedCode?.percent || Number(record?.customFields?.[CASH_DISCOUNT_PERCENT] || 0);
-    const totalDue = Math.max(0, subtotal - discount - priorPaid);
-    const cashAmount = parseInt(cashReceived.replace(/\D/g, '') || '0', 10) || 0;
+    const stage: Stage = completed ? 'complete' : record && paying === record.id ? 'payment' : 'summary';
+    useEffect(() => {
+        if (stage === 'complete') successRef.current?.focus();
+    }, [stage]);
+
+    const subtotal = kurus(lines.reduce((s, l) => s + l.price * l.quantity, 0));
+    const productTotal = kurus(lines.reduce((s, l) => s + (l.kind === 'Ürün' ? l.price * l.quantity : 0), 0));
+    const discount = recordIsPkg ? 0 : discountOn(record, subtotal);
+    const discountCodeLabel = String(record?.customFields?.[CASH_DISCOUNT_CODE] || '');
+    const discountCodePercent = savedPercentOf(record);
+    const billTotal = kurus(subtotal - discount);
+    const totalDue = kurus(Math.max(0, billTotal - priorPaid));
+    const cashAmount = cashReceived === null ? totalDue : parseTl(cashReceived);
 
     // Bölünmüş mod: ödeme parçaların toplamı kadar. Tek yöntem modunda kalanın tamamı.
     const splitMode = parts.length > 0;
-    const paidNow = splitMode ? parts.reduce((s, p) => s + partAmount(p), 0) : totalDue;
-    const remainingAfter = Math.max(0, totalDue - paidNow);
+    const paidNow = splitMode ? kurus(parts.reduce((s, p) => s + partAmount(p), 0)) : totalDue;
+    const remainingAfter = kurus(Math.max(0, totalDue - paidNow));
     const isPartial = splitMode && remainingAfter > 0;
 
-    const changeDue = !splitMode && method === 'cash' ? Math.max(0, cashAmount - totalDue) : 0;
+    const changeDue = !splitMode && method === 'cash' ? kurus(Math.max(0, cashAmount - totalDue)) : 0;
 
     /** Gönderilecek parçalar — tek yöntem modu da tek parçalı bir bölünme sayılır. */
     const effectiveParts = (): { method: UiMethod; amount: number }[] => splitMode
@@ -526,8 +565,9 @@ export function BeautyCashRegister({
 
     const openCount = unpaid.length;
     const visibleQueue = useMemo(() => {
-        const src = tab === 'completed' ? paidToday : unpaid;
         const q = queueSearch.trim().toLocaleLowerCase('tr');
+        // Arama eski borcu da bulur; liste onu ancak istenince açar.
+        const src = tab === 'completed' ? paidToday : [...unpaid, ...(showOld || q ? oldUnpaid : [])];
         return src.filter((queueRecord) => {
             if (!q) return true;
             const ticket = isPkgTicket(queueRecord.id) ? undefined : ticketContaining(salonTickets, queueRecord.id);
@@ -535,56 +575,38 @@ export function BeautyCashRegister({
                 .toLocaleLowerCase('tr')
                 .includes(q);
         });
-    }, [paidToday, queueSearch, salonTickets, tab, unpaid]);
+    }, [oldUnpaid, paidToday, queueSearch, salonTickets, showOld, tab, unpaid]);
 
     const chooseRecord = (id: string) => {
         if (processing) return;
         const ticket = ticketContaining(salonTickets, id);
         const representative = ticket?.representative;
-        const nextId = representative?.id || id;
-        setSelectedId(nextId);
-        setStage(done[nextId] || ticket?.isPaid ? 'complete' : 'summary');
+        setSelectedId(representative?.id || id);
+        setPaying(null);
         setLastAlloc(null);
         setMethod('card');
-        setDiscountStr(representative ? String(savedDiscountOf(representative) || '') : '');
-        setCashReceived(''); setTransferRef(''); setPayError(''); setParts([]);
-        setCodeStr(''); setCodeError(''); setAppliedCode(null);
+        setCashReceived(null); setTransferRef(''); setPayError(''); setParts([]);
     };
+    /** Pencere açılan hesap seçili kalır: kuyruk kayınca başka müşteriye işlem yapılmasın. */
+    const pin = () => { if (record) setSelectedId(record.id); };
 
-    useEffect(() => {
-        const timer = window.setTimeout(() => {
-            if (!record || recordIsPkg) {
-                setDiscountStr('');
-                setCodeStr('');
-                return;
-            }
-            setDiscountStr(String(savedDiscountOf(record) || ''));
-            setCodeStr(String(record.customFields?.[CASH_DISCOUNT_CODE] || ''));
-        }, 0);
-        return () => window.clearTimeout(timer);
-    }, [record, recordIsPkg]);
+    // İndirim penceresi bir taslaktır; hesaba ancak "Uygula" ile işler.
+    const openDiscount = () => {
+        pin();
+        setDiscountStr(discountCodeLabel ? '' : inputTl(savedDiscountOf(record)));
+        setCodeStr(''); setCodeError('');
+        setDiscountOpen(true);
+    };
 
     const balanceOf = (r: Reservation) => {
         if (done[r.id]) return 0;
         if (isPkgTicket(r.id)) return planBalance(planIdOf(r.id));
         const ticket = ticketContaining(salonTickets, r.id);
         const members = ticket?.members ?? [r];
-        const ids = new Set(members.map((member) => member.id));
-        const gross = members.reduce((sum, member) => {
-            // Pakete dahil seans ücretsiz; ürün/ekstra yine ücretlenir.
-            const servicePrice = profile.packagesEnabled && coveringPlanId(member)
-                ? 0
-                : reservationPrice(member, settings.services || []);
-            // Adisyon fiyat × adet — tek kaynak (`adisyonExtras`, D2).
-            return sum + servicePrice + adisyonExtras(member.adisyonItems);
-        }, 0);
-        const savedDiscount = Math.min(savedDiscountOf(ticket?.representative || r), gross);
         // Kapora veya kısmi tahsilat alınmışsa kuyrukta KALAN görünmeli — brüt
         // tutarı göstermek "ne kadar bekliyoruz" sorusunu yanlış cevaplıyordu.
-        const already = payments
-            .filter((payment) => payment.reservationId && ids.has(payment.reservationId))
-            .reduce((sum, payment) => sum + payment.amount, 0);
-        return Math.max(0, gross - savedDiscount - already);
+        const { net } = billOf(members, settings.services || [], profile.packagesEnabled);
+        return kurus(Math.max(0, net - paidOn(payments, members)));
     };
 
     const removeExtra = async (line: Line) => {
@@ -667,7 +689,7 @@ export function BeautyCashRegister({
         if (!record || recordIsPkg) return false;
         const owner = recordTicket?.representative || record;
         const customFields = { ...(owner.customFields || {}) };
-        if (amount > 0) customFields[CASH_DISCOUNT_AMOUNT] = Math.min(Math.round(amount), subtotal);
+        if (amount > 0) customFields[CASH_DISCOUNT_AMOUNT] = kurus(Math.min(amount, subtotal));
         else delete customFields[CASH_DISCOUNT_AMOUNT];
 
         if (code) {
@@ -684,8 +706,8 @@ export function BeautyCashRegister({
         return Boolean(await updateReservation(owner.id, { customFields }));
     };
 
-    // Kodu doğrula ve indirimi ara toplam üzerinden hesapla. Tutar sabitlenir;
-    // sonradan kalem eklenirse indirim kendiliğinden büyümez (kasiyer görsün).
+    // Kodu doğrula, yüzdesini hesaba yaz. Tutar her zaman güncel ara toplamdan
+    // hesaplanır (discountOn): sonradan eklenen kaleme de indirim işler.
     const applyDiscountCode = async () => {
         if (!record || recordIsPkg || !orgId || codeBusy) return;
         setCodeBusy(true); setCodeError('');
@@ -693,7 +715,6 @@ export function BeautyCashRegister({
         if (!res.ok) {
             setCodeBusy(false);
             setCodeError(DISCOUNT_CODE_ERROR_TEXT[res.reason]);
-            setAppliedCode(null);
             return;
         }
         const amount = Math.min(subtotal, Math.round(subtotal * res.code.percent / 100));
@@ -708,14 +729,8 @@ export function BeautyCashRegister({
             setCodeError('İndirim hesaba kaydedilemedi.');
             return;
         }
-        setAppliedCode(res.code);
-        setDiscountStr(String(amount));
         toast.success(`%${res.code.percent} indirim uygulandı · ${tl(amount)}`);
         setDiscountOpen(false);
-    };
-
-    const resetDiscountDraft = () => {
-        setAppliedCode(null); setCodeStr(''); setCodeError(''); setDiscountStr('');
     };
 
     const clearDiscount = async () => {
@@ -727,13 +742,12 @@ export function BeautyCashRegister({
             toast.error('İndirim kaldırılamadı');
             return;
         }
-        resetDiscountDraft();
         setDiscountOpen(false);
     };
 
     const applyManualDiscount = async () => {
         if (discountSaving) return;
-        const amount = Math.min(parseInt(discountStr || '0', 10) || 0, subtotal);
+        const amount = Math.min(parseTl(discountStr), subtotal);
         setDiscountSaving(true);
         const saved = await persistDiscount(amount, null);
         setDiscountSaving(false);
@@ -741,31 +755,78 @@ export function BeautyCashRegister({
             toast.error('İndirim hesaba kaydedilemedi');
             return;
         }
-        setAppliedCode(null);
-        setCodeStr('');
-        setDiscountStr(amount > 0 ? String(amount) : '');
         setDiscountOpen(false);
     };
 
     const goToPayment = () => {
         if (processing || completed || !record) return;
+        pin(); setPayError('');
         if (totalDue <= 0) { void submit(); return; }   // kapora ile tamamen ödenmiş → doğrudan kapat
-        setStage('payment'); setPayError('');
-        if (method === 'cash' && !cashReceived) setCashReceived(String(totalDue));
+        setParts([]); setCashReceived(null); setTransferRef('');
+        setPaying(record.id);
     };
 
     const validate = (): string => {
+        if (totalDue <= 0) return '';   // alınacak para yok, hesap kapanır
         const used = effectiveParts();
         if (used.length === 0) return 'Tahsil edilecek bir tutar girin.';
         if (used.some((p) => p.method === 'gift')) return 'Hediye kartı ödemesi henüz aktif değil.';
         if (used.some((p) => p.method === 'transfer') && !transferRef.trim()) return 'Havale / QR referansı girin.';
         if (splitMode) {
-            if (paidNow > totalDue) return `Toplam ${tl(paidNow - totalDue)} fazla — kalan ${tl(totalDue)}.`;
+            if (paidNow > totalDue) return `Toplam ${tl(paidNow - totalDue)} fazla, kalan ${tl(totalDue)}.`;
             if (paidNow <= 0) return 'Tahsil edilecek bir tutar girin.';
         } else if (method === 'cash' && cashAmount < totalDue) {
             return `Nakit tutarı ${tl(totalDue - cashAmount)} eksik.`;
         }
         return '';
+    };
+
+    /**
+     * Kapının cevabını ekrana işler (162). Yazılmadıysa hesap sunucudan tazelenir,
+     * kasiyer güncel tutarı görüp kendisi yeniden basar: hiçbir şey sessizce alınmaz.
+     */
+    const applyGate = async (result: GateResult, closed: boolean): Promise<string | null> => {
+        if (!record) return 'Hesap bulunamadı.';
+        if (result.status === 'ok') {
+            applyPayments(result.payments);
+            // Eski borcun kapanışı dönüş tarihini geriye almasın, davet de göndermesin:
+            // yan işler yalnız ana listedeki (son 90 gün) hesaplar için çalışır.
+            if (record.date >= cutoffDay) applyCollected(result.rows, recordMembers, closed);
+            else patchOldDebts(result.rows.map((row) => {
+                const next = mapDbReservation(row), prev = recordMembers.find((member) => member.id === next.id);
+                return { ...next, staffName: prev?.staffName, staffColor: prev?.staffColor };
+            }));
+            if (recordIsPkg) await loadPaidByPlan();
+            return null;
+        }
+        if (result.status !== 'error') {
+            const ids = recordMembers.map((member) => member.id);
+            await Promise.all(recordIsPkg
+                ? [loadPaidByPlan()]
+                : [refreshReservations(ids), refreshFor(ids), reloadOldDebts()]);
+            setPaying(null); setParts([]); setCashReceived(null);
+            if (result.status === 'already') toast.warning(result.message);
+        }
+        return result.message;
+    };
+
+    /** Hesabın ortak gönderimi: kapora, kısmi ödeme ve kapanış aynı kapıdan geçer. */
+    const collect = (rows: GateRow[], close: boolean): Promise<GateResult> => {
+        if (!orgId || !record) return Promise.resolve({ status: 'error', message: 'Oturum bilgisi alınamadı. Sayfayı yenileyin.' });
+        if (recordIsPkg) {
+            const planId = planIdOf(record.id);
+            return collectThroughGate({
+                orgId, planId, rows, close: false,
+                total: packages.find((p) => p.id === planId)?.totalAmount ?? 0, paid: paidByPlan.get(planId) ?? 0,
+            });
+        }
+        const shares = productShares({ gross: subtotal, products: productTotal, net: billTotal }, priorPaid, rows.map((row) => row.amount));
+        return collectThroughGate({
+            orgId, members: recordMembers, close, total: billTotal, paid: priorPaid,
+            rows: rows.map((row, i) => ({ ...row, productAmount: shares[i], staffId: recordMembers.length === 1 ? record.staffId : undefined })),
+            allocateFor: allocatePlans ? record.customerId || undefined : undefined,
+            ...discountAtPayment(record, discount),
+        });
     };
 
     const submit = async () => {
@@ -774,174 +835,72 @@ export function BeautyCashRegister({
         if (err) { setPayError(err); return; }
         setProcessing(true); setPayError('');
         const pmMap: Record<UiMethod, PaymentMethod> = { card: 'card', cash: 'cash', transfer: 'transfer', gift: 'other' };
-        const used = effectiveParts();
+        const used = effectiveParts().filter((part) => part.amount > 0);
         // Gün sonu kırılımı yöntem yöntem doğru olsun diye her parça AYRI bir
         // payment satırıdır — tek satıra "karma" yazmak raporu bozardı.
-        const methodLabel = used.length === 1
+        const methodLabel = used.length === 0 ? 'Önceden ödendi' : used.length === 1
             ? (METHODS.find((m) => m.id === used[0].method)?.label || 'Kart')
             : used.map((p) => `${METHODS.find((m) => m.id === p.method)?.label} ${tl(p.amount)}`).join(' + ');
         const partSuffix = (i: number) => used.length > 1 ? ` · ${i + 1}/${used.length}` : '';
-        const createdPaymentIds: string[] = [];
-        const rollbackCreatedPayments = async () => {
-            const results = await Promise.all(createdPaymentIds.map((id) => removePayment(id)));
-            return results.every(Boolean);
-        };
+        // Paket tahsilatı doğrudan plana yazılır (randevu yok, isPaid yok).
+        const what = recordIsPkg
+            ? `Paket tahsilatı · ${record.service}`
+            : lines.map((line) => line.name).filter(Boolean).join(' + ') || recordSummary;
+        const description = discount > 0 ? `${what} (indirim ${tl(discount)})` : what;
 
-        // Paket tahsilatı: ödeme doğrudan plana yazılır (randevu yok, isPaid yok).
-        // Yöntem Kasa'dan geldiği için gün sonu kırılımı doğru olur.
-        if (isPkgTicket(record.id)) {
-            const planId = planIdOf(record.id);
-            for (const [i, part] of used.entries()) {
-                const p = await addPayment({
-                    amount: part.amount, type: 'service', method: pmMap[part.method],
-                    description: `Paket tahsilatı · ${record.service}${discount > 0 ? ` (indirim ${tl(discount)})` : ''}${partSuffix(i)}`,
-                    customerId: record.customerId || undefined, treatmentPlanId: planId,
-                });
-                if (!p) {
-                    const rolledBack = await rollbackCreatedPayments();
-                    setProcessing(false);
-                    setPayError(rolledBack
-                        ? 'Tahsilat tamamlanamadı; yazılan parçalar geri alındı. Tekrar deneyin.'
-                        : 'Tahsilat yarım kaldı. Hareketler listesini kontrol edip tekrar deneyin.');
-                    return;
-                }
-                createdPaymentIds.push(p.id);
-            }
-            await loadPaidByPlan();
-            // Kısmi tahsilatta paket bileti kuyrukta kalır — kalan bakiye canlı
-            // hesaplandığı için bir sonraki tahsilat kaldığı yerden devam eder.
-            if (remainingAfter <= 0) writePkgQueue(readPkgQueue().filter((x) => x !== planId));
-            if (isPartial) {
-                setProcessing(false); setParts([]); setStage('summary');
-                toast.success(`${tl(paidNow)} alındı · ${tl(remainingAfter)} paket bakiyesi kaldı`);
-                return;
-            }
-            const pkgSerial = `TF-PKT-${String(Object.keys(done).length + 1).padStart(2, '0')}`;
-            setDone((v) => ({ ...v, [record.id]: { amount: paidNow, method: methodLabel, number: pkgSerial, change: changeDue, receipt } }));
-            setProcessing(false); setStage('complete');
+        const result = await collect(
+            used.map((part, i) => ({ amount: part.amount, method: pmMap[part.method], description: `${description}${partSuffix(i)}` })),
+            !isPartial,
+        );
+        const problem = await applyGate(result, !isPartial);
+        setProcessing(false);
+        if (problem) { setPayError(problem); return; }
+        if (result.status !== 'ok') return;
+        setLastAlloc(result.allocated > 0 ? { allocated: result.allocated, titles: result.planTitles } : null);
+
+        // Kısmi tahsilat: hesap KAPANMAZ. Kuyrukta kalır, kalan tutar borç olarak
+        // görünür. Paket biletinde bakiye canlı hesaplandığı için aynısı geçerli.
+        if (isPartial) {
+            setParts([]); setPaying(null);
+            toast.success(`${tl(paidNow)} alındı · ${tl(remainingAfter)} ${recordIsPkg ? 'paket bakiyesi' : 'borç'} kaldı`);
+            return;
+        }
+        const count = String(Object.keys(done).length + 1).padStart(2, '0');
+        const serial = recordIsPkg ? `TF-PKT-${count}` : `TF-${(record.id.replace(/\D/g, '').slice(-4) || '0000').padStart(4, '0')}-${count}`;
+        setDone((v) => ({ ...v, [record.id]: { amount: paidNow, method: methodLabel, number: serial, change: changeDue, receipt } }));
+        if (recordIsPkg) {
+            writePkgQueue(readPkgQueue().filter((x) => x !== planIdOf(record.id)));
             toast.success(`${record.customerName} — paket tahsilatı ${tl(paidNow)}`);
             return;
         }
-
-        // Kalan sıfırsa (kapora ile tamamen ödenmiş) yeni tahsilat yazılmaz, hesap kapatılır.
-        let firstPaymentId: string | undefined;
-        const description = lines.map((line) => line.name).filter(Boolean).join(' + ') || recordSummary;
-        // Diş: her parça açık tedavi planlarına FIFO dağıtılarak yazılır; döküm
-        // makbuzda gösterilmek üzere toplanır. Diğer sektörlerde tek satırdır.
-        const allocTally = { allocated: 0, titles: [] as string[] };
-        for (const [i, part] of used.entries()) {
-            if (part.amount <= 0) continue;
-            const base: NewPayment = {
-                amount: part.amount, type: 'service', method: pmMap[part.method],
-                description: `${discount > 0 ? `${description} (indirim ${tl(discount)})` : description}${partSuffix(i)}`,
-                customerId: record.customerId || undefined, reservationId: record.id,
-                staffId: recordMembers.length === 1 ? record.staffId : undefined,
-            };
-            const res = await collectAllocated(addPayment, base, { allocate: allocatePlans });
-            if (!res) {
-                const rolledBack = await rollbackCreatedPayments();
-                setProcessing(false);
-                setPayError(rolledBack
-                    ? 'Tahsilat tamamlanamadı; yazılan parçalar geri alındı. Tekrar deneyin.'
-                    : 'Tahsilat yarım kaldı. Hareketler listesini kontrol edip tekrar deneyin.');
-                return;
-            }
-            for (const p of res.payments) createdPaymentIds.push(p.id);
-            if (!firstPaymentId) firstPaymentId = res.payments[0]?.id;
-            allocTally.allocated += res.allocated;
-            for (const title of res.planTitles) if (!allocTally.titles.includes(title)) allocTally.titles.push(title);
-        }
-        setLastAlloc(allocTally.allocated > 0 ? allocTally : null);
+        toast.success(paidNow > 0 ? `${record.customerName} — ${tl(paidNow)} tahsil edildi` : `${record.customerName} — hesap kapatıldı`);
 
         // Hediyesi hazır olan müşteriyi haber verir. Grup hesabında bir müşteri bir
         // kez söylenir; okuma beklenmez, ödeme ekranı onu beklemeden kapanır.
-        const announceGifts = async () => {
-            if (settings.loyaltyEnabled === false) return;
-            const customerIds = [...new Set(recordMembers.map((m) => m.customerId).filter(Boolean))] as string[];
-            for (const text of await giftNews(supabase, customerIds, settings.loyaltyThreshold ?? 10)) toast.success(text);
-        };
-
-        const discountOwner = recordTicket?.representative || record;
-        const storedCodeId = String(discountOwner.customFields?.[CASH_DISCOUNT_CODE_ID] || '');
-        const storedCode = String(discountOwner.customFields?.[CASH_DISCOUNT_CODE] || '');
-        const codeId = appliedCode?.id || storedCodeId;
-        const codeLabel = appliedCode?.code || storedCode;
-        const codeAlreadyRedeemed = discountOwner.customFields?.[CASH_DISCOUNT_REDEEMED] === true;
-        const redeemAppliedCode = async () => {
-            if (!codeId || codeAlreadyRedeemed) return;
-            const redeemed = await redeemDiscountCode(codeId, firstPaymentId);
-            if (!redeemed) {
-                console.warn('Kod zaten kullanılmış olabilir:', codeLabel);
-                return;
-            }
-            await updateReservation(discountOwner.id, {
-                customFields: {
-                    ...(discountOwner.customFields || {}),
-                    [CASH_DISCOUNT_REDEEMED]: true,
-                },
-            });
-            setAppliedCode(null);
-        };
-
-        // Kısmi tahsilat: hesap KAPANMAZ. Randevu kuyrukta kalır, kalan tutar
-        // borç olarak görünür — "müşteri tamamını ödeyemedi, kasa karışmasın".
-        if (isPartial) {
-            await redeemAppliedCode();
-            setProcessing(false); setParts([]); setStage('summary');
-            toast.success(`${tl(paidNow)} alındı · ${tl(remainingAfter)} borç kaldı`);
-            return;
-        }
-
-        // Grup hesabı ancak bütün hizmet satırları finansal olarak kapanırsa
-        // kapanmış sayılır. Bir güncelleme başarısız olursa yeni ödeme parçaları
-        // geri alınır ve daha önce kapanan üyeler tekrar açılır.
-        const markedPaidIds: string[] = [];
-        for (const member of recordMembers) {
-            if (member.isPaid) continue;
-            const updated = await updateReservation(member.id, { isPaid: true });
-            if (!updated) {
-                const rolledBack = await rollbackCreatedPayments();
-                await Promise.all(markedPaidIds.map((id) => updateReservation(id, { isPaid: false })));
-                setProcessing(false);
-                setPayError(rolledBack
-                    ? 'Hesap kapatılamadı; yeni tahsilat geri alındı. Tekrar deneyin.'
-                    : 'Hesap yarım kaldı. Hareketler listesini kontrol etmeden yeniden tahsilat almayın.');
-                return;
-            }
-            markedPaidIds.push(member.id);
-        }
-        await redeemAppliedCode();
-        const serial = `TF-${(record.id.replace(/\D/g, '').slice(-4) || '0000').padStart(4, '0')}-${String(Object.keys(done).length + 1).padStart(2, '0')}`;
-        setDone((v) => ({ ...v, [record.id]: { amount: paidNow, method: methodLabel, number: serial, change: changeDue, receipt } }));
-        setProcessing(false); setStage('complete');
-        toast.success(`${record.customerName} — ${tl(paidNow)} tahsil edildi`);
-        void announceGifts();
+        if (settings.loyaltyEnabled === false) return;
+        const customerIds = [...new Set(recordMembers.map((m) => m.customerId).filter(Boolean))] as string[];
+        void giftNews(supabase, customerIds, settings.loyaltyThreshold ?? 10).then((texts) => { for (const text of texts) toast.success(text); });
     };
 
     const nextOpen = unpaid.find((r) => r.id !== record?.id && !done[r.id]);
 
     // Kapora: hesabı kapatmadan kısmi tahsilat — kalan bakiyeden düşer
     const submitKapora = async () => {
-        const amt = parseInt(kaporaAmt.replace(/\D/g, '') || '0', 10) || 0;
-        if (!record || amt <= 0 || kaporaBusy) return;
+        const amt = parseTl(kaporaAmt);
+        if (!record || kaporaFor !== record.id || amt <= 0 || kaporaBusy) return;
         // Paket biletinde kısmi tahsilat kapora değil, doğrudan tutarı düşürmektir.
         if (isPkgTicket(record.id)) { toast('Paket tahsilatında tutarı doğrudan düzenleyin'); return; }
         if (amt > totalDue) { toast.error(`Kapora kalan tutardan (${tl(totalDue)}) fazla olamaz`); return; }
         setKaporaBusy(true);
         // Diş'te kapora da plan borcuna mahsup edilir — bakiye iki ekranda aynı kalsın.
-        const res = await collectAllocated(addPayment, {
-            amount: amt, type: 'service', method: kaporaMethod,
-            description: `Kapora · ${recordSummary}`,
-            customerId: record.customerId || undefined, reservationId: record.id,
-            staffId: recordMembers.length === 1 ? record.staffId : undefined,
-        }, { allocate: allocatePlans });
+        const result = await collect([{ amount: amt, method: kaporaMethod, description: `Kapora · ${recordSummary}` }], false);
+        const problem = await applyGate(result, false);
         setKaporaBusy(false);
-        if (res) {
-            toast.success(res.planTitles.length > 0
-                ? `${tl(amt)} kapora alındı · ${tl(res.allocated)} plana mahsup edildi`
-                : `${tl(amt)} kapora alındı`);
-            setKaporaOpen(false); setKaporaAmt('');
-        } else toast.error('Kapora kaydedilemedi');
+        if (problem || result.status !== 'ok') { if (result.status !== 'already') toast.error(problem ?? 'Kapora kaydedilemedi'); return; }
+        toast.success(result.planTitles.length > 0
+            ? `${tl(amt)} kapora alındı · ${tl(result.allocated)} plana mahsup edildi`
+            : `${tl(amt)} kapora alındı`);
+        setKaporaFor(null); setKaporaAmt('');
     };
 
     // Not / belge: aktif randevuya serbest not
@@ -956,7 +915,7 @@ export function BeautyCashRegister({
     };
 
     const methodLabel = paymentMethodLabel;
-    const kaporaValue = parseInt(kaporaAmt.replace(/\D/g, '') || '0', 10) || 0;
+    const kaporaValue = parseTl(kaporaAmt);
 
     // Paket hizmeti seçili hizmetle eşleşiyor mu (uyarı için)
     const pkgServiceMatch = useMemo(() => {
@@ -966,22 +925,31 @@ export function BeautyCashRegister({
         return a.includes(b) || b.includes(a);
     }, [activePkg, record]);
 
+    /** Paketin karşılamadığı: ürün ve ek hizmetler. */
+    const extrasDue = record && !recordIsPkg ? kurus(adisyonExtras(record.adisyonItems)) : 0;
+
     // Bu seansı paketten karşıla: randevuyu plana bağla → mevcut motor 1 hak düşer,
     // hesap ₺0 kapanır. Çift sayımı paket_sayildi guard'ı (useReservations) önler.
     const coverFromPackage = async () => {
         if (!profile.packagesEnabled || !record || recordMembers.length !== 1 || !activePkg || coverBusy) return;
         setCoverBusy(true);
         const next = activePkg.sessionsDone + 1;
+        // Paket yalnız hizmeti karşılar. Hesapta ücretli ürün ya da ek hizmet varsa
+        // hesap açık kalır; eskiden onlar da ödenmiş sayılıp bedava gidiyordu.
         const ok = await updateReservation(record.id, {
-            status: 'completed', isPaid: true,
+            status: 'completed', isPaid: extrasDue <= 0,
             customFields: { ...record.customFields, paket_plan_id: activePkg.id, paket_seans: `${next}/${activePkg.sessionCount}` },
         });
         setCoverBusy(false);
         // Hata cümlesini updateReservation zaten gösterdi (hak doluysa nedenini de, 153).
         if (!ok) return;
+        setCoverOpen(false);
+        if (extrasDue > 0) {
+            toast.success(`Seans paketten karşılandı (${next}/${activePkg.sessionCount}) · kalan ${tl(extrasDue)} alınacak`);
+            return;
+        }
         const serial = `TF-${(record.id.replace(/\D/g, '').slice(-4) || '0000').padStart(4, '0')}-P${String(next).padStart(2, '0')}`;
         setDone((v) => ({ ...v, [record.id]: { amount: 0, method: 'Paket hakkı', number: serial, change: 0, receipt: false } }));
-        setCoverOpen(false); setStage('complete');
         toast.success(`${record.customerName} — seans paketten karşılandı (${next}/${activePkg.sessionCount})`);
     };
 
@@ -1036,7 +1004,13 @@ export function BeautyCashRegister({
                                 </button>
                             );
                         })}
-                        {visibleQueue.length === 0 && <div className="bf-empty"><CircleCheck size={24} /><strong>Bu listede kayıt yok</strong><small>Başka bir sekme seçin.</small></div>}
+                        {tab === 'open' && !queueSearch.trim() && oldUnpaid.length > 0 && (
+                            <button type="button" className="bf-old-debts" aria-expanded={showOld} onClick={() => setShowOld((v) => !v)}>
+                                <span>90 günden eski {oldUnpaid.length}{moreOldDebts ? '+' : ''} hesap · {tl(oldUnpaid.reduce((sum, r) => sum + balanceOf(r), 0))}</span>
+                                <b>{showOld ? 'Gizle' : 'Göster'}</b>
+                            </button>
+                        )}
+                        {visibleQueue.length === 0 && !(tab === 'open' && oldUnpaid.length > 0 && !queueSearch.trim()) && <div className="bf-empty"><CircleCheck size={24} /><strong>Bu listede kayıt yok</strong><small>Başka bir sekme seçin.</small></div>}
                     </div>
 
                     {/* Diş: vadesi gelen taksitler — tıklayınca hasta dosyası açılır */}
@@ -1139,7 +1113,7 @@ export function BeautyCashRegister({
                                         onClick={() => {
                                             if (!shownPkg) return;
                                             if (opensPage) navigate(`/packages?paket=${shownPkg.id}`);
-                                            else setCoverOpen(true);
+                                            else { pin(); setCoverOpen(true); }
                                         }}>
                                         <span><PackageCheck size={19} /></span>
                                         <div>
@@ -1152,9 +1126,9 @@ export function BeautyCashRegister({
                             })()}
 
                             <div className="bf-order-tools">
-                                <button type="button" disabled={recordIsPkg} className={discount ? 'active' : ''} onClick={() => setDiscountOpen(true)}><BadgePercent size={16} />{recordIsPkg ? 'Paket indirimi kapalı' : discount ? `${tl(discount)} indirim` : 'İndirim'}</button>
-                                <button type="button" className={record.notes ? 'active' : ''} onClick={() => { setNoteText(record.notes || ''); setNoteOpen(true); }}><ReceiptText size={16} />{record.notes ? 'Notu düzenle' : 'Not / belge'}</button>
-                                <button type="button" className={priorPaid > 0 ? 'active' : ''} onClick={() => setKaporaOpen(true)}><WalletCards size={16} />{priorPaid > 0 ? `${tl(priorPaid)} kapora` : 'Kapora'}</button>
+                                <button type="button" disabled={recordIsPkg} className={discount ? 'active' : ''} onClick={openDiscount}><BadgePercent size={16} />{recordIsPkg ? 'Paket indirimi kapalı' : discount ? `${tl(discount)} indirim` : 'İndirim'}</button>
+                                <button type="button" className={record.notes ? 'active' : ''} onClick={() => { pin(); setNoteText(record.notes || ''); setNoteOpen(true); }}><ReceiptText size={16} />{record.notes ? 'Notu düzenle' : 'Not / belge'}</button>
+                                <button type="button" className={priorPaid > 0 ? 'active' : ''} onClick={() => { pin(); setKaporaAmt(''); setKaporaFor(record.id); }}><WalletCards size={16} />{priorPaid > 0 ? `${tl(priorPaid)} kapora` : 'Kapora'}</button>
                                 <button type="button" onClick={() => record.customerId && navigate(profile.customerHref(record.customerId))}><MoreHorizontal size={16} />{customerWord}</button>
                             </div>
                         </>
@@ -1193,15 +1167,18 @@ export function BeautyCashRegister({
                                 dahil seansa fiyat girmeye davet ediyordu (çift tahsilat). */}
                             {totalDue <= 0 && (coveredPkg
                                 ? <div className="bf-context-note purple" style={{ margin: 0 }}><PackageCheck size={15} /><span>Bu seans <b>{coveredPkg.title}</b> paketinden karşılanıyor — tahsilat yok.</span></div>
-                                : <div className="bf-context-note amber" style={{ margin: 0 }}><CircleAlert size={15} /><span>Tutar sıfır — hizmet fiyatı Ayarlar'dan girilmeli.</span></div>)}
-                            <button type="button" className="bf-primary-pay" disabled={subtotal <= 0 && !coveredPkg} onClick={goToPayment}><span><ShieldCheck size={17} /></span><div><small>SONRAKİ ADIM</small><strong>{totalDue <= 0 ? (coveredPkg ? 'Hesabı kapat (pakete dahil)' : 'Satışı tamamla (kapora ile ödendi)') : `${tl(totalDue)} için ödemeye geç`}</strong></div><ArrowRight size={18} /></button>
+                                : subtotal > 0
+                                    ? <div className="bf-context-note green" style={{ margin: 0 }}><CircleCheck size={15} /><span>{priorPaid > 0 ? 'Hesabın tamamı önceden ödenmiş' : 'İndirim hesabın tamamını karşılıyor'}. Kapatmanız yeterli, para alınmaz.</span></div>
+                                    : <div className="bf-context-note amber" style={{ margin: 0 }}><CircleAlert size={15} /><span>Tutar sıfır — hizmet fiyatı Ayarlar'dan girilmeli.</span></div>)}
+                            {payError && <div className="bf-payment-error" role="alert"><CircleAlert size={15} />{payError}</div>}
+                            <button type="button" className="bf-primary-pay" disabled={processing || (subtotal <= 0 && !coveredPkg)} onClick={goToPayment}><span><ShieldCheck size={17} /></span><div><small>SONRAKİ ADIM</small><strong>{totalDue <= 0 ? (coveredPkg ? 'Hesabı kapat (pakete dahil)' : priorPaid > 0 ? 'Satışı tamamla (önceden ödendi)' : 'Satışı tamamla') : `${tl(totalDue)} için ödemeye geç`}</strong></div><ArrowRight size={18} /></button>
                             <p className="bf-secure-note"><ShieldCheck size={13} />İndirimler ödeme öncesi kayda geçer.</p>
                         </section>
                     )}
 
                     {stage === 'payment' && !completed && (
                         <section className="bf-payment-stage">
-                            <div className="bf-payment-head"><button type="button" className="bf-stage-back" onClick={() => setStage('summary')}><ArrowLeft size={15} />Hesaba dön</button><i><Wifi size={13} />Kayıt bağlantısı aktif</i></div>
+                            <div className="bf-payment-head"><button type="button" className="bf-stage-back" onClick={() => setPaying(null)}><ArrowLeft size={15} />Hesaba dön</button><i><Wifi size={13} />Kayıt bağlantısı aktif</i></div>
                             <div className="bf-payment-amount">
                                 <small>TAHSİL EDİLECEK</small>
                                 <strong>{tl(splitMode ? paidNow : totalDue)}</strong>
@@ -1216,7 +1193,7 @@ export function BeautyCashRegister({
                                 </div>
                                 <div className="bf-methods" role="radiogroup">
                                     {METHODS.map((m) => (
-                                        <button type="button" role="radio" aria-checked={method === m.id} key={m.id} disabled={!m.supported} className={method === m.id ? 'selected' : ''} onClick={() => { if (!m.supported) { toast('Bu yöntem yakında'); return; } setMethod(m.id); setPayError(''); if (m.id === 'cash' && !cashReceived) setCashReceived(String(totalDue)); }}>
+                                        <button type="button" role="radio" aria-checked={method === m.id} key={m.id} disabled={!m.supported} className={method === m.id ? 'selected' : ''} onClick={() => { if (!m.supported) { toast('Bu yöntem yakında'); return; } setMethod(m.id); setPayError(''); }}>
                                             <MethodIcon m={m.id} /><span><strong>{m.label}</strong><small>{m.detail}</small></span>{method === m.id && <Check size={14} />}
                                         </button>
                                     ))}
@@ -1238,8 +1215,8 @@ export function BeautyCashRegister({
                                                 {METHODS.filter((m) => m.supported).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
                                             </select>
                                             <div className="bf-split-amount"><b>₺</b>
-                                                <input value={p.amount} inputMode="numeric" aria-label={`${i + 1}. parça tutarı`}
-                                                    onChange={(e) => patchPart(p.id, { amount: e.target.value.replace(/\D/g, '') })} />
+                                                <input value={p.amount} inputMode="decimal" aria-label={`${i + 1}. parça tutarı`}
+                                                    onChange={(e) => patchPart(p.id, { amount: cleanTl(e.target.value) })} />
                                             </div>
                                             <button type="button" className="bf-split-remove" onClick={() => removePart(p.id)} aria-label="Parçayı kaldır"><Trash2 size={15} /></button>
                                         </div>
@@ -1262,9 +1239,9 @@ export function BeautyCashRegister({
 
                             {!splitMode && method === 'cash' && (
                                 <div className="bf-cash-entry">
-                                    <label><span>Alınan nakit</span><div><b>₺</b><input value={cashReceived} onChange={(e) => setCashReceived(e.target.value)} inputMode="numeric" /></div></label>
+                                    <label><span>Alınan nakit</span><div><b>₺</b><input value={cashReceived ?? inputTl(totalDue)} onChange={(e) => setCashReceived(cleanTl(e.target.value))} inputMode="decimal" /></div></label>
                                     <span><small>PARA ÜSTÜ</small><strong>{tl(changeDue)}</strong></span>
-                                    <div>{[totalDue, Math.ceil(totalDue / 100) * 100, Math.ceil(totalDue / 500) * 500].filter((v, i, a) => a.indexOf(v) === i).map((v) => <button type="button" key={v} onClick={() => setCashReceived(String(v))}>{tl(v)}</button>)}</div>
+                                    <div>{[totalDue, Math.ceil(totalDue / 100) * 100, Math.ceil(totalDue / 500) * 500].filter((v, i, a) => a.indexOf(v) === i).map((v) => <button type="button" key={v} onClick={() => setCashReceived(inputTl(v))}>{tl(v)}</button>)}</div>
                                 </div>
                             )}
                             {effectiveParts().some((p) => p.method === 'transfer') && <label className="bf-reference-field"><span>Havale / QR referansı</span><input value={transferRef} onChange={(e) => setTransferRef(e.target.value)} placeholder="Örn. 847219" /></label>}
@@ -1303,11 +1280,12 @@ export function BeautyCashRegister({
             {/* Hareketler + Gün sonu — kasa defteri (2026-10-31): tarih aralığı,
                 iptal izleri, giderler, kasa sayımı/kapanışı ve A4 baskı. */}
             {showMoves && (
-                <KasaHareketleri payments={payments} customerName={customerNameOf}
+                <KasaHareketleri payments={payments} coveredFrom={coveredFrom} customerName={customerNameOf}
                     business={settings.businessName || 'Kasa'} onClose={() => setShowMoves(false)} />
             )}
             {showDayEnd && (
-                <KasaGunSonu payments={payments} customerName={customerNameOf}
+                <KasaGunSonu payments={payments} coveredFrom={coveredFrom}
+                    openBills={[...unpaidReservations, ...oldUnpaid].map((r) => ({ date: r.date, due: balanceOf(r) }))} customerName={customerNameOf}
                     business={settings.businessName || 'Kasa'} onClose={() => setShowDayEnd(false)}
                     onOpenMoves={() => { setShowDayEnd(false); setShowMoves(true); }} />
             )}
@@ -1330,20 +1308,20 @@ export function BeautyCashRegister({
             )}
 
             {/* Kapora — kısmi tahsilat */}
-            {kaporaOpen && record && (
-                <div style={DLG_OVERLAY} onClick={() => setKaporaOpen(false)}>
+            {record && kaporaFor === record.id && (
+                <div style={DLG_OVERLAY} onClick={() => setKaporaFor(null)}>
                     <div role="dialog" aria-modal="true" aria-label="Kapora al" style={DLG_CARD} onClick={(e) => e.stopPropagation()}>
                         <div style={{ padding: 18 }}>
                             <strong style={{ fontSize: 15, fontWeight: 800 }}>Kapora al</strong>
                             <div style={{ fontSize: 12, color: 'var(--dc-muted)', margin: '2px 0 14px' }}>{record.customerName} · kalan {tl(totalDue)}</div>
                             <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, letterSpacing: '.1em', color: 'var(--dc-muted)', marginBottom: 6 }}>KAPORA TUTARI (₺)</label>
-                            <input autoFocus inputMode="numeric" value={kaporaAmt} onChange={(e) => setKaporaAmt(e.target.value.replace(/\D/g, ''))} placeholder="0" style={DLG_INPUT} />
+                            <input autoFocus inputMode="decimal" value={kaporaAmt} onChange={(e) => setKaporaAmt(cleanTl(e.target.value))} placeholder="0" style={DLG_INPUT} />
                             {totalDue > 0 && (
                                 <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
                                     {[25, 50, 75].map((pct) => (
-                                        <button key={pct} type="button" onClick={() => setKaporaAmt(String(Math.round(totalDue * pct / 100)))} style={{ flex: 1, padding: '8px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: '1px solid var(--dc-border2)', background: 'transparent', color: 'var(--dc-ink)' }}>%{pct}</button>
+                                        <button key={pct} type="button" onClick={() => setKaporaAmt(inputTl(Math.round(totalDue * pct / 100)))} style={{ flex: 1, padding: '8px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: '1px solid var(--dc-border2)', background: 'transparent', color: 'var(--dc-ink)' }}>%{pct}</button>
                                     ))}
-                                    <button type="button" onClick={() => setKaporaAmt(String(totalDue))} style={{ flex: 1, padding: '8px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: '1px solid var(--dc-border2)', background: 'transparent', color: 'var(--dc-ink)' }}>Tamamı</button>
+                                    <button type="button" onClick={() => setKaporaAmt(inputTl(totalDue))} style={{ flex: 1, padding: '8px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer', border: '1px solid var(--dc-border2)', background: 'transparent', color: 'var(--dc-ink)' }}>Tamamı</button>
                                 </div>
                             )}
                             <div style={{ display: 'flex', gap: 6, marginTop: 10 }}>
@@ -1352,7 +1330,7 @@ export function BeautyCashRegister({
                                 ))}
                             </div>
                             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 16 }}>
-                                <button type="button" style={DLG_GHOST} onClick={() => setKaporaOpen(false)}>Vazgeç</button>
+                                <button type="button" style={DLG_GHOST} onClick={() => setKaporaFor(null)}>Vazgeç</button>
                                 <button type="button" style={{ ...DLG_PRIMARY, opacity: (kaporaBusy || kaporaValue <= 0) ? .4 : 1, cursor: (kaporaBusy || kaporaValue <= 0) ? 'not-allowed' : 'pointer' }} disabled={kaporaBusy || kaporaValue <= 0} onClick={submitKapora}>{kaporaBusy ? 'Kaydediliyor…' : 'Kaporayı al'}</button>
                             </div>
                         </div>
@@ -1391,7 +1369,9 @@ export function BeautyCashRegister({
                                 {(activeCandidate?.reserved ?? 0) > 0 && (
                                     <div style={{ color: 'var(--dc-muted)' }}>{activeCandidate?.reserved} hak ileri randevulara ayrılmış — onlara dokunulmaz.</div>
                                 )}
-                                <div style={{ color: 'var(--dc-muted)' }}>Hesap <strong style={{ color: 'var(--dc-ink)' }}>₺0</strong> kapanır — nakit alınmaz.</div>
+                                {extrasDue > 0
+                                    ? <div style={{ color: 'var(--dc-muted)' }}>Hesaptaki ürün ve ek hizmetler pakete girmez: <strong style={{ color: 'var(--dc-ink)' }}>{tl(extrasDue)}</strong> ayrıca alınır.</div>
+                                    : <div style={{ color: 'var(--dc-muted)' }}>Hesap <strong style={{ color: 'var(--dc-ink)' }}>₺0</strong> kapanır — nakit alınmaz.</div>}
                             </div>
                             {!pkgServiceMatch && (
                                 <div style={{ display: 'flex', gap: 8, marginTop: 10, padding: '10px 12px', borderRadius: 11, background: 'var(--dc-amber-soft, #fdf3e2)', color: 'var(--dc-amber-d, #a66a0e)', fontSize: 12.5, lineHeight: 1.45 }}>
@@ -1444,7 +1424,7 @@ export function BeautyCashRegister({
                             <div style={{ height: 1, background: 'var(--dc-border)', margin: '16px 0' }} />
 
                             <label style={{ display: 'block', fontSize: 12.5, fontWeight: 700, letterSpacing: '.1em', color: 'var(--dc-muted)', marginBottom: 6 }}>İNDİRİM TUTARI (₺)</label>
-                            <input inputMode="numeric" value={discountStr} disabled={Boolean(discountCodeLabel)} onChange={(e) => { setDiscountStr(e.target.value.replace(/\D/g, '')); setAppliedCode(null); }} placeholder="0" style={{ ...DLG_INPUT, opacity: discountCodeLabel ? .55 : 1 }} />
+                            <input inputMode="decimal" value={discountStr} disabled={Boolean(discountCodeLabel)} onChange={(e) => setDiscountStr(cleanTl(e.target.value))} placeholder="0" style={{ ...DLG_INPUT, opacity: discountCodeLabel ? .55 : 1 }} />
                             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginTop: 16 }}>
                                 <button type="button" style={DLG_GHOST} disabled={discountSaving} onClick={() => void clearDiscount()}>{discountSaving ? 'Kaydediliyor…' : 'Kaldır'}</button>
                                 <button type="button" style={DLG_PRIMARY} disabled={discountSaving || Boolean(discountCodeLabel)} onClick={() => void applyManualDiscount()}>{discountSaving ? 'Kaydediliyor…' : 'Uygula'}</button>

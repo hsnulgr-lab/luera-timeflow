@@ -124,6 +124,7 @@
 .kd-count-cell.is-short { color: var(--dc-red); background: var(--dc-red-bg); border-color: transparent; }
 .kd-note { width: 100%; }
 .kd-warn { padding: 10px 12px; border-radius: 10px; color: var(--dc-amber); background: var(--dc-amber-bg); font-size: 13px; font-weight: 650; }
+.kd-warn.is-block { margin: 0 18px 10px; }
 .kd-count-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
 @media (max-width: 860px) {

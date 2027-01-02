@@ -20,7 +20,9 @@ import { useCashEnabled } from '@/hooks/useModules';
 import { useTheme } from '@/contexts/ThemeContext';
 import { computePatientFinance } from '@/lib/patientBalance';
 import type { Reservation, PaymentMethod } from '@/types';
-import { reservationPrice } from '@/utils/reservationServices';
+import { useKasaKapisi } from '@/hooks/useKasaKapisi';
+import { coveringPlanId, discountOn, paidOn, servicePriceOf } from '@/lib/hesap';
+import { cleanTl, fmtTl, inputTl, kurus, parseTl } from '@/lib/para';
 import { toISODate } from '@/utils/date';
 import { buildCustomerCard } from '../../../supabase/functions/_shared/agent/customerCard.ts';
 import { withTitle } from '../../../supabase/functions/_shared/booking/hitap.ts';
@@ -34,7 +36,7 @@ const PM: { key: PaymentMethod; label: string }[] = [
     { key: 'cash', label: 'Nakit' }, { key: 'card', label: 'Kart' },
     { key: 'transfer', label: 'Havale' }, { key: 'other', label: 'Diğer' },
 ];
-const fmt = (n: number) => n.toLocaleString('tr-TR');
+const fmt = fmtTl;
 const tl = (n: number) => `${fmt(n)} ₺`;
 const hhmm = (iso?: string | null) => (iso ? new Date(iso).toTimeString().slice(0, 5) : '');
 const toMin = (t: string) => { const [h, m] = t.split(':').map(Number); return h * 60 + (m || 0); };
@@ -78,7 +80,9 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     const navigate = useNavigate();
     const { dark } = useTheme();
     const { settings, reservations, updateReservation } = useReservations();
-    const { payments, addPayment, removeByReservations, totalForCustomer } = usePayments();
+    const paymentsApi = usePayments();
+    const { payments, removeByReservations, totalForCustomer } = paymentsApi;
+    const { collect: collectBill, packagesEnabled } = useKasaKapisi(paymentsApi);
     const cashOn = useCashEnabled();
     const { products } = useProducts();
     const { allCustomers } = useCustomers();
@@ -90,18 +94,21 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     const kDat = isDental ? 'Hastaya' : 'Müşteriye';
 
     const [lines, setLines] = useState<{ productId: string; name: string; price: number }[]>([]);
-    const [discStr, setDiscStr] = useState('');
+    // null = dokunulmadı: hesapta kayıtlı (Kasa'da verilmiş) indirim geçerlidir.
+    const [discStr, setDiscStr] = useState<string | null>(null);
     const [method, setMethod] = useState<PaymentMethod>('cash');
     const [picking, setPicking] = useState(false);
     // Durum satırındaki "45 dk sonra / 3 gün önce" için açılış anı (render saf kalsın)
     const [nowMs] = useState(() => Date.now());
 
     const customer = allCustomers.find(c => c.id === r.customerId);
-    const svcPrice = (x: Reservation) => reservationPrice(x, settings.services);
+    const svcPrice = (x: Reservation) => servicePriceOf(x, settings.services, packagesEnabled);
 
     // Çoklu hizmet booking'i: aynı group_id'li satırların hepsi tek birleşik adisyonda.
     const groupRes = useMemo(() => {
-        if (!r.groupId) return [r];
+        // Tek randevuda da listedeki güncel hâl okunur: pencere açıkken eklenen
+        // kalem hesapta eksik kalmasın.
+        if (!r.groupId) return [reservations.find((item) => item.id === r.id) ?? r];
         // Pencerenin açıldığı satır realtime listeye henüz düşmemiş olsa bile grup
         // hesabından ve toplu geri almadan kaybolmasın.
         const byId = new Map(
@@ -114,14 +121,19 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     }, [reservations, r]);
     const isGroup = groupRes.length > 1;
     const groupReservationIds = useMemo(() => groupRes.map((item) => item.id), [groupRes]);
+    // Hesaba iptal edilen hizmet girmez; Kasa da onu saymıyor.
+    const billRes = useMemo(() => {
+        const live = groupRes.filter((item) => item.status !== 'cancelled');
+        return live.length > 0 ? live : groupRes;
+    }, [groupRes]);
     // Birleşik hesap tek finans kaydıdır; her zaman grubun kronolojik ilk
     // randevusuna bağlanır. Böylece hangi grup kartından açıldığı sonucu değiştirmez.
-    const billingReservation = groupRes[0] || r;
+    const billingReservation = billRes[0] || r;
     const billingReservationId = billingReservation.id;
 
     // Adisyon satırları: her randevu için hizmet + personelin canlı eklediği kalemler.
-    const baseRows = groupRes.flatMap(x => [
-        { name: x.service, sub: `${x.startTime}–${x.endTime}${x.staffName ? ` · ${x.staffName}` : ''}`, price: svcPrice(x), tag: undefined as string | undefined },
+    const baseRows = billRes.flatMap(x => [
+        { name: x.service, sub: `${x.startTime}–${x.endTime}${x.staffName ? ` · ${x.staffName}` : ''}`, price: svcPrice(x), tag: packagesEnabled && coveringPlanId(x) ? 'Pakete dahil' : undefined as string | undefined },
         ...(x.adisyonItems || []).map(it => ({
             // Telefon adet yazabiliyor: satır ve toplam Kasa ile aynı, fiyat × adet.
             name: (it.qty ?? 1) > 1 ? `${it.qty}× ${it.name}` : it.name,
@@ -130,7 +142,7 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
             tag: it.kind === 'product' ? 'Ürün' : it.kind === 'material' ? 'Malzeme' : 'Ekstra',
         })),
     ]);
-    const baseTotal = baseRows.reduce((s, row) => s + row.price, 0);
+    const baseTotal = kurus(baseRows.reduce((s, row) => s + row.price, 0));
 
     // Tedavi planı/taksit ödemesi kaynak randevuya bağlı olabilir; bu, o
     // randevunun adisyon tahsilatı değildir ve "geri al" kapsamına girmez.
@@ -141,11 +153,15 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
         },
         [payments, groupReservationIds],
     );
-    const isPaid = groupRes.every(x => x.isPaid) || resPayments.length > 0;
 
-    const discount = parseInt(discStr || '0', 10) || 0;
-    const subtotal = baseTotal + lines.reduce((s, l) => s + l.price, 0);
-    const net = Math.max(0, subtotal - discount);
+    const subtotal = kurus(baseTotal + lines.reduce((s, l) => s + l.price, 0));
+    const savedDiscount = discountOn(billingReservation, subtotal);
+    const discount = discStr === null ? savedDiscount : Math.min(subtotal, parseTl(discStr));
+    const net = kurus(Math.max(0, subtotal - discount));
+    // Kapora alınmış hesap ödenmiş değildir: kalanı istenir, Kasa da öyle sayıyor.
+    const paid = paidOn(payments, billRes);
+    const due = kurus(Math.max(0, net - paid));
+    const isPaid = billRes.every(x => x.isPaid) || (resPayments.length > 0 && (due <= 0 || r.status === 'cancelled'));
 
     const addLine = (id: string) => {
         const p = products.find(x => x.id === id);
@@ -153,17 +169,20 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
         setPicking(false);
     };
 
-    // Hesabı kapatır. Burada eklenen ürün hesaba yazılır: stoktan düşen ve geri
-    // alınca dönen, adisyondaki satırdır (158). Yazılmazsa satış hiç düşmüyordu.
-    const closeGroup = async () => {
+    // Seansı tamamlar; para yoksa hesabı da kapatır. Burada eklenen ürün hesaba
+    // yazılır: stoktan düşen ve geri alınca dönen, adisyondaki satırdır (158).
+    // Yazılmazsa satış hiç düşmüyordu.
+    const closeGroup = async (free: boolean): Promise<Reservation[] | null> => {
         const sold = lines.map((line) => ({ id: crypto.randomUUID(), name: line.name, price: line.price, kind: 'product' as const, productId: line.productId }));
-        const updates = await Promise.all(groupRes.map((item) => updateReservation(item.id, {
-            isPaid: true,
+        const updates = await Promise.all(billRes.map((item) => updateReservation(item.id, {
             status: 'completed',
+            ...(free ? { isPaid: true } : {}),
             ...(sold.length > 0 && item.id === billingReservationId ? { adisyonItems: [...(item.adisyonItems || []), ...sold] } : {}),
         })));
-        setLines([]);
-        return updates.every(Boolean);
+        // Ürün hesaba yazıldıysa burada bir daha durmasın: tahsilat alınamazsa
+        // yeniden basınca aynı ürün ikinci kez eklenirdi.
+        if (updates[0]) setLines([]);
+        return updates.every(Boolean) ? updates as Reservation[] : null;
     };
     // Çift tıklama ikinci bir tahsilat yazmasın: ilki bitene kadar kilitli.
     const closing = useRef(false);
@@ -174,17 +193,15 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
         try { await work(); } finally { closing.current = false; setBusy(false); }
     };
     const collect = async () => {
-        if (net <= 0) return;
-        const summary = [...groupRes.map(x => x.service), ...lines.map(l => l.name)].join(' + ');
-        const desc = discount > 0 ? `${summary} (indirim ${fmt(discount)}₺)` : summary;
+        if (due <= 0 && paid <= 0) return;
+        const summary = [...billRes.map(x => x.service), ...lines.map(l => l.name)].join(' + ');
+        const description = discount > 0 ? `${summary} (indirim ${tl(discount)})` : summary;
         const type = baseTotal > 0 ? 'service' : (lines.length ? 'product' : 'other');
-        const p = await addPayment({
-            amount: net, method, type, description: desc,
-            customerId: billingReservation.customerId || undefined, reservationId: billingReservationId,
-            productId: lines.length === 1 && baseTotal === 0 ? lines[0].productId : undefined,
-        });
-        // Tahsilat = randevu yaşam döngüsünün sonu; mobil finalize ile aynı şekilde tamamlanmış işaretlenir.
-        if (p && await closeGroup()) toast.success(`${fmt(net)} ₺ tahsil edildi`);
+        // Önce seans biter, sonra hesap tek işlemde alınıp kapanır (162). Tahsilat
+        // yazılamazsa hesap açık kalır ve Kasa'da bekler; para yarım yazılmaz.
+        const members = await closeGroup(false);
+        if (!members) return;
+        if (await collectBill(members, due > 0 ? [{ amount: due, method, type, description }] : [])) toast.success(due > 0 ? `${fmt(due)} ₺ tahsil edildi` : 'Hesap kapatıldı');
     };
     const undo = async () => {
         // Önce grubun bütün finans kayıtlarını atomik olarak sil; ancak ondan
@@ -257,7 +274,7 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     // Ücretsiz kapatma: hizmet(ler) var ama toplam 0 → ödeme kaydı oluşturmadan kapat.
     const hasServiceRows = baseRows.length > 0;
     const completeFree = async () => {
-        if (await closeGroup()) toast.success(cashOn ? 'Ücretsiz tamamlandı' : 'Randevu tamamlandı');
+        if (await closeGroup(true)) toast.success(cashOn ? 'Ücretsiz tamamlandı' : 'Randevu tamamlandı');
     };
 
     // ── Müşteri verileri ──
@@ -330,8 +347,8 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
         ? (hasServiceRows
             ? { label: 'Randevuyu Tamamla', icon: <Check size={16} />, tone: 'ink', disabled: busy, onClick: once(completeFree) }
             : { label: 'Hizmet ekleyin', tone: 'ink', disabled: true })
-        : net > 0
-            ? { label: `${fmt(net)} ₺ Tahsil Et`, icon: <Wallet size={16} />, tone: 'or', disabled: busy, onClick: once(collect) }
+        : due > 0 || paid > 0
+            ? { label: due > 0 ? `${fmt(due)} ₺ Tahsil Et` : 'Hesabı Kapat', icon: <Wallet size={16} />, tone: 'or', disabled: busy, onClick: once(collect) }
             : hasServiceRows
                 ? { label: 'Ücretsiz Tamamla', icon: <Check size={16} />, tone: 'ink', disabled: busy, onClick: once(completeFree) }
                 : { label: 'Tutar yok', tone: 'ink', disabled: true };
@@ -471,7 +488,7 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
     const cancelLines = [
         'Saat boşa çıkar.',
         ...(r.customFields?.paket_plan_id ? ['Paket hakkı kullanılmamış sayılır.'] : []),
-        ...(isPaid ? ['Alınan ödeme Kasa’da kalır.'] : []),
+        ...(isPaid || resPayments.length > 0 ? ['Alınan ödeme Kasa’da kalır.'] : []),
     ];
     const discPct = subtotal > 0 && discount > 0 ? `%${Math.round((discount / subtotal) * 100)}` : null;
     const showPayFields = hesapOpen && phase !== 'cancelled';
@@ -568,7 +585,7 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
                             </>
                         ) : (
                             <>
-                                <div className="sh"><span className="ey">Hesap</span><span className={`tot${phase === 'cancelled' ? ' mu' : ''}`}>{tl(net)}</span></div>
+                                <div className="sh"><span className="ey">Hesap</span><span className={`tot${phase === 'cancelled' ? ' mu' : ''}`}>{tl(due)}</span></div>
                                 <div className="hl">
                                     {baseRows.map((row, i) => (
                                         <div className="hr" key={`b${i}`}>
@@ -601,9 +618,9 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
                                             <span className="kl">İndirim</span>
                                             <span className="fld">
                                                 {discPct && <span className="fh">{discPct}</span>}
-                                                <input className="fi" inputMode="numeric" aria-label="İndirim, lira" placeholder="0 ₺"
-                                                    value={discStr ? `${fmt(discount)} ₺` : ''}
-                                                    onChange={e => setDiscStr(e.target.value.replace(/[^0-9]/g, ''))} />
+                                                <input className="fi" inputMode="decimal" aria-label="İndirim, lira" placeholder="0 ₺"
+                                                    value={discStr ?? inputTl(savedDiscount)}
+                                                    onChange={e => setDiscStr(cleanTl(e.target.value))} />
                                             </span>
                                         </div>
                                         <div className="kv">
@@ -623,6 +640,13 @@ export const AdisyonModal = ({ reservation: r, onClose, onEdit }: Props) => {
                                         )}
                                     </>
                                 )}
+                                {paid > 0 && (
+                                    <div className="sums">
+                                        <div className="sm"><span>Önceden alınan</span><span>−{tl(paid)}</span></div>
+                                        <div className="sm t2"><span>Kalan</span><span>{tl(due)}</span></div>
+                                    </div>
+                                )}
+                                {resPayments.length > 0 && <button type="button" className="b36 q" style={{ margin: '8px 0 0 -10px' }} onClick={undo}><Undo2 size={15} />Alınan ödemeyi geri al</button>}
                             </>
                         )}
                     </div>

@@ -5,6 +5,8 @@ import { isCashVariant } from '@/lib/cashSectorProfiles';
 import { toast } from 'sonner';
 import { usePayments } from '@/hooks/usePayments';
 import { collectAllocated } from '@/lib/allocatePayment';
+import { cleanTl, fmtTl, inputTl, kurus, parseTl } from '@/lib/para';
+import { useKasaKapisi } from '@/hooks/useKasaKapisi';
 import { useProducts } from '@/hooks/useProducts';
 import { useLabels } from '@/hooks/useLabels';
 import { useReservations } from '@/hooks/useReservations';
@@ -18,7 +20,7 @@ import type { Payment, PaymentMethod, PaymentType, Reservation } from '@/types';
 import { adisyonNames, reservationTotal } from '@/utils/reservationServices';
 
 // ── Yardımcılar ───────────────────────────────────────────────────────────────
-const fmt = (n: number) => n.toLocaleString('tr-TR');
+const fmt = fmtTl;
 const AV_COLORS = ['#C98BDB', '#6B9FD4', '#7CC47F', '#E0A84E', '#D67B7B', '#8B7FD4'];
 
 const PM_TR: Record<PaymentMethod, string> = { cash: 'Nakit', card: 'Kart', transfer: 'Havale', other: 'Diğer' };
@@ -46,13 +48,15 @@ const PmSvg = ({ m, size = 18 }: { m: PaymentMethod; size?: number }) => {
 // ── Sayfa ────────────────────────────────────────────────────────────────────
 export const KasaPage = () => {
     const { dark } = useTheme();
-    const { payments, stats, addPayment, removePayment } = usePayments();
+    const paymentsApi = usePayments();
+    const { payments, stats, addPayment, removePayment } = paymentsApi;
+    const { billFor, collect: collectBill } = useKasaKapisi(paymentsApi);
     const { products, addProduct, removeProduct } = useProducts();
     // Tedavi planına otomatik mahsup yalnız diş sektöründe anlamlı
     const sector = useLabels().sector;
     const isDental = sector === 'dis';
     const navigate = useNavigate();
-    const { reservations, settings, updateReservation } = useReservations();
+    const { reservations, settings } = useReservations();
     const [searchParams] = useSearchParams();
     const focusedReservationId = searchParams.get('reservation');
     const { allCustomers } = useCustomers();
@@ -86,9 +90,9 @@ export const KasaPage = () => {
         return [...svc, ...prod];
     }, [settings.services, products]);
 
-    const amount = parseInt(amtStr || '0', 10) || 0;
-    const discount = parseInt(discStr || '0', 10) || 0;
-    const net = Math.max(0, amount - discount);
+    const amount = parseTl(amtStr);
+    const discount = parseTl(discStr);
+    const net = kurus(Math.max(0, amount - discount));
 
     // Tahsil bekleyen tamamlanmış randevular
     const unpaid = useMemo(() => reservations.filter(r => r.status === 'completed' && !r.isPaid), [reservations]);
@@ -150,7 +154,7 @@ export const KasaPage = () => {
         if (selItem === i) { setSelItem(null); setAmtStr(''); return; }
         setSelItem(i);
         const it = quickItems[i];
-        setAmtStr(String(it.price));
+        setAmtStr(inputTl(it.price));
         if (!note) setNote(it.label);
     };
     const resetSheet = () => {
@@ -199,8 +203,9 @@ export const KasaPage = () => {
         // tutarın hizmet ücretinden yüksek olması, kasayı okuyan kişiye
         // açıklanamayan bir fark bırakırdı.
         const extras = adisyonNames(r.adisyonItems);
-        const res = await collectAllocated(addPayment, { amount: amt, type: 'service', method: 'cash', description: extras ? `${r.service} · ${extras}` : r.service, customerId: r.customerId || undefined, reservationId: r.id }, { allocate: isDental });
-        if (res) { await updateReservation(r.id, { isPaid: true }); toast.success(`${r.customerName} — ${fmt(amt)} ₺ tahsil edildi`); }
+        const { due } = billFor([r]);
+        const taken = await collectBill([r], due > 0 ? [{ amount: due, method: 'cash', description: extras ? `${r.service} · ${extras}` : r.service }] : [], { wholeGroup: false, allocate: isDental });
+        if (taken) toast.success(due > 0 ? `${r.customerName} — ${fmt(due)} ₺ tahsil edildi` : `${r.customerName} — hesap kapatıldı`);
     };
 
     const collectTable = async (resId: string) => {
@@ -408,17 +413,17 @@ export const KasaPage = () => {
                             <svg width="15" height="15" viewBox="0 0 20 20" fill="none"><path d="M4 4h12v9l-4 4H4V4Z" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /><path d="M12 17v-4h4" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></svg>Not
                         </button>
                     </div>
-                    {showDisc && <div className="extra-field show"><input className="txt-input mono" type="number" inputMode="numeric" placeholder="İndirim tutarı (₺)" value={discStr} onChange={e => setDiscStr(e.target.value)} /></div>}
+                    {showDisc && <div className="extra-field show"><input className="txt-input mono" type="text" inputMode="decimal" placeholder="İndirim tutarı (₺)" value={discStr} onChange={e => setDiscStr(cleanTl(e.target.value))} /></div>}
                     {showNote && <div className="extra-field show"><input className="txt-input" type="text" placeholder="Not ekle (ops.)" value={note} onChange={e => setNote(e.target.value)} /></div>}
 
                     <div className="fld-lbl">Tutar (₺)</div>
                     <input
                         className="txt-input amt-input mono"
-                        type="number"
-                        inputMode="numeric"
+                        type="text"
+                        inputMode="decimal"
                         placeholder="0"
                         value={amtStr}
-                        onChange={e => { setSelItem(null); setAmtStr(e.target.value.replace(/[^0-9]/g, '').slice(0, 7)); }}
+                        onChange={e => { setSelItem(null); setAmtStr(cleanTl(e.target.value)); }}
                     />
                     {net > 0 && <div className="amt-hint">Onaylamak için <kbd>Enter</kbd></div>}
                 </div>

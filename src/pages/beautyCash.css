@@ -157,6 +157,8 @@
 .bf-queue-list { flex: 1; min-height: 0; padding: 0 9px; overflow-y: auto; overscroll-behavior: contain; }
 .bf-queue-card { width: 100%; min-height: 92px; margin-bottom: 7px; padding: 11px 9px; border: 1px solid var(--dc-border); border-radius: 14px; background: var(--dc-card); color: var(--dc-ink); text-align: left; display: grid; grid-template-columns: 39px minmax(0, 1fr) auto; align-items: center; gap: 9px; position: relative; animation: bfQueueIn 220ms var(--bf-ease) calc(var(--queue-index) * 35ms) both; }
 .bf-queue-card::before { content: ''; position: absolute; left: -1px; top: 13px; bottom: 13px; width: 3px; border-radius: 0 4px 4px 0; background: transparent; }
+.bf-old-debts { width: 100%; min-height: 44px; margin-bottom: 7px; padding: 9px 11px; border: 1px dashed var(--dc-border2); border-radius: 12px; background: transparent; color: var(--dc-muted); font-size: 13px; font-weight: 650; text-align: left; display: flex; align-items: center; justify-content: space-between; gap: 9px; }
+.bf-old-debts b { flex: 0 0 auto; color: var(--dc-ink); font-weight: 750; }
 .bf-queue-card:hover { background: var(--dc-surface); border-color: var(--dc-border2); }
 .bf-queue-card:disabled { cursor: wait; opacity: .58; transform: none; }
 .bf-queue-card.selected { border-color: var(--dc-ink); background: linear-gradient(102deg, var(--dc-orange-soft), var(--dc-card) 44%); box-shadow: 0 6px 18px rgba(14,14,14,.07); }

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X, User, Phone, Mail, Clock, Calendar, FileText, Check, Trash2, Wallet } from 'lucide-react';
 import { useReservations } from '@/hooks/useReservations';
 import { usePayments } from '@/hooks/usePayments';
+import { useKasaKapisi } from '@/hooks/useKasaKapisi';
 import { useCashEnabled } from '@/hooks/useModules';
 import { useLabels } from '@/hooks/useLabels';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -32,7 +33,9 @@ export const EditReservationModal = (props: EditReservationModalProps) => (
 
 const EditReservationModalContent = ({ reservation, isOpen, onClose }: EditReservationModalProps) => {
     const { updateReservation, deleteReservation, ensureReservationCustomer, settings, checkConflict } = useReservations();
-    const { addPayment, removeByReservation } = usePayments();
+    const paymentsApi = usePayments();
+    const { removeByReservation } = paymentsApi;
+    const { billFor, collect } = useKasaKapisi(paymentsApi);
     const cashOn = useCashEnabled();
     const { dark } = useTheme();
     const { t } = useLabels();
@@ -89,7 +92,8 @@ const EditReservationModalContent = ({ reservation, isOpen, onClose }: EditReser
                 serviceColor: svc?.color || reservation.serviceColor,
                 status: form.status as Reservation['status'],
                 notes: form.notes || undefined,
-                isPaid: form.isPaid,
+                // "Ödendi" tahsilatla birlikte yazılır (162), burada değil.
+                ...(form.isPaid ? {} : { isPaid: false }),
             });
             if (!updated) return;
             let linkedCustomerId = updated.customerId || reservation.customerId || null;
@@ -103,18 +107,14 @@ const EditReservationModalContent = ({ reservation, isOpen, onClose }: EditReser
 
             // Kasa senkronizasyonu: ödendi durumu değiştiyse tahsilat oluştur/geri al
             if (form.isPaid && !wasPaid) {
-                const payment = await addPayment({
-                    amount: svc?.price || 0,
-                    type: 'service',
-                    method: 'cash',
-                    description: form.service,
-                    customerId: linkedCustomerId,
-                    reservationId: reservation.id,
-                });
-                if (!payment) {
-                    await restorePaidFlag();
-                    return;
-                }
+                // Kalan kadar alınır: eklenen ürün hesaba girer, kapora düşer.
+                const { due } = billFor([updated]);
+                const taken = await collect(
+                    [{ ...updated, customerId: linkedCustomerId }],
+                    due > 0 ? [{ amount: due, method: 'cash', description: form.service }] : [],
+                    { wholeGroup: false },
+                );
+                if (!taken) return;
             } else if (!form.isPaid && wasPaid) {
                 // Eski/ücretsiz kayıtlarda isPaid=true olup ayrı bir tahsilat
                 // satırı bulunmayabilir. Sunucu DELETE'i bunu doğruladıysa

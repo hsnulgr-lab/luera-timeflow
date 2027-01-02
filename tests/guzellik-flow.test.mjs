@@ -69,8 +69,7 @@ test('dashboard tahsilat yapmaz, kasaya yönlendirir', () => {
 });
 
 test('Kasa damga saymaz, hediyeyi gerçek sayıdan söyler', () => {
-    assert.match(cash, /await giftNews\(supabase, customerIds, settings\.loyaltyThreshold \?\? 10\)/);
-    assert.equal(cash.match(/announceGifts\(\)/g).length, 1);
+    assert.equal(cash.match(/giftNews\(supabase, customerIds, settings\.loyaltyThreshold \?\? 10\)/g).length, 1);
     assert.doesNotMatch(cash, /loyaltyStamps/);
     // Damga yalnız birikmemeli, kullanılabilmeli de: müşteri kartında ödül aksiyonu
     assert.match(customerCard, /k\.stamps >= b\.stamps\.need && <button type="button" onClick=\{\(\) => ctx\.gift\(k\)\}>Hediyesini verdim/);

@@ -1,6 +1,7 @@
 // Not: runtime import'u bilinçli olarak göreli ve .ts uzantılı — tests/*.test.mjs
 // node'un tip sıyırma loader'ıyla çalışıyor ve '@/...' alias'ını çözemiyor.
 import { reservationPrice } from '../utils/reservationServices.ts';
+import { productPartOf } from './odemeSatiri.ts';
 import type { Payment, Reservation, Service, Staff } from '@/types';
 
 /**
@@ -13,6 +14,7 @@ import type { Payment, Reservation, Service, Staff } from '@/types';
  *
  * Baz alınan tutar tahsil EDİLEN paradır (payments.amount), randevunun liste
  * fiyatı değil: indirim yapıldıysa prim de indirimli ciro üzerinden hesaplanır.
+ * Ürünün payı çıkarılır (162): bu HİZMET primidir, satılan kremden verilmez.
  *
  * ── Çoklu hizmetli ziyaret ────────────────────────────────────────────────────
  * Kesim A'da, boya B'de olan bir ziyaret kasada TEK hesaptır ve tek tahsilat
@@ -22,7 +24,7 @@ import type { Payment, Reservation, Service, Staff } from '@/types';
  * yapıldığı için indirim de kuaförler arasında orantılı paylaşılır.
  */
 export interface CommissionSummary {
-    /** Personele düşen tahsilat toplamı (dönem içinde). */
+    /** Personele düşen hizmet tahsilatı (dönem içinde, ürün hariç). */
     revenue: number;
     /** revenue × oran. Oran 0 ise 0. */
     commission: number;
@@ -54,6 +56,7 @@ const clampRate = (rate?: number) => Math.max(0, Math.min(100, rate ?? 0));
  * Öncelik sırası:
  *  1. Tahsilat zaten bir personele bağlıysa (payments.staff_id) tamamı onundur.
  *  2. Randevuya bağlıysa, o ziyaretin satırları ücretleri oranında paylaşır.
+ *     Paketten karşılanan seans bu paraya dahil değildir, pay almaz.
  *  3. Hiçbiri yoksa dağıtılamaz — genel kasa hareketi sayılır, prime girmez.
  */
 function shareOf(
@@ -61,7 +64,9 @@ function shareOf(
     reservations: Reservation[],
     services: Service[],
 ): [string, number][] {
-    if (payment.staffId) return [[payment.staffId, payment.amount]];
+    const amount = payment.amount - productPartOf(payment);
+    if (amount <= 0) return [];
+    if (payment.staffId) return [[payment.staffId, amount]];
     if (!payment.reservationId || reservations.length === 0) return [];
 
     const anchor = reservations.find((item) => item.id === payment.reservationId);
@@ -70,7 +75,8 @@ function shareOf(
         ? reservations.filter((item) => item.groupId === anchor.groupId && item.status !== 'cancelled')
         : [anchor];
 
-    const weighted = members
+    const charged = members.filter((member) => !member.customFields?.paket_plan_id);
+    const weighted = (charged.length > 0 ? charged : members)
         .filter((member) => Boolean(member.staffId))
         .map((member) => ({ staffId: member.staffId as string, weight: reservationPrice(member, services) }));
     if (weighted.length === 0) return [];
@@ -78,10 +84,10 @@ function shareOf(
     const total = weighted.reduce((sum, item) => sum + item.weight, 0);
     // Ücretler tanımsızsa (0) eşit böl — kaybolan pay bırakmamak için.
     if (total <= 0) {
-        const equal = payment.amount / weighted.length;
+        const equal = amount / weighted.length;
         return weighted.map((item) => [item.staffId, equal]);
     }
-    return weighted.map((item) => [item.staffId, (payment.amount * item.weight) / total]);
+    return weighted.map((item) => [item.staffId, (amount * item.weight) / total]);
 }
 
 export function commissionFor(

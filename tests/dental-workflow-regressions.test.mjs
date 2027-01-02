@@ -9,6 +9,8 @@ const treatmentPlanHook = read('../src/hooks/useTreatmentPlans.ts');
 const adisyon = read('../src/components/reservations/AdisyonModal.tsx');
 const paymentsHook = read('../src/hooks/usePayments.ts');
 const editReservation = read('../src/components/reservations/EditReservationModal.tsx');
+const gate = read('../src/lib/kasaKapisi.ts');
+const gateSql = read('../supabase/162_kasa_tek_kapi.sql');
 const dentalChart = read('../src/components/dental/DentalChart.tsx');
 
 test('clinical completion is explicit and independent from financial completion', () => {
@@ -32,8 +34,11 @@ test('clinical completion is explicit and independent from financial completion'
 });
 
 test('group checkout uses one canonical reservation and clears all legacy group payments before unpaid state', () => {
-  assert.match(adisyon, /const billingReservation = groupRes\[0\] \|\| r/);
-  assert.match(adisyon, /reservationId: billingReservationId/);
+  // 162: satırlar kapıya verilen hesabın ilk randevusuna bağlanır.
+  assert.match(adisyon, /const billingReservation = billRes\[0\] \|\| r/);
+  assert.match(adisyon, /collectBill\(members,/);
+  assert.match(gate, /p_reservations: members\.map\(\(m\) => m\.id\)/);
+  assert.match(gateSql, /v_rep      UUID := p_reservations\[1\];/);
   assert.match(adisyon, /removeByReservations\(groupReservationIds, true\)[\s\S]*?updateReservation\(item\.id, \{ isPaid: false \}\)/);
 
   assert.match(paymentsHook, /\.in\('reservation_id', uniqueIds\)/);
@@ -44,9 +49,12 @@ test('group checkout uses one canonical reservation and clears all legacy group 
 test('newly linked reservation payment uses the resolved patient id', () => {
   assert.match(editReservation, /let linkedCustomerId = updated\.customerId \|\| reservation\.customerId \|\| null/);
   assert.match(editReservation, /linkedCustomerId = await ensureReservationCustomer\(updated\)/);
-  assert.match(editReservation, /customerId: linkedCustomerId/);
+  assert.match(editReservation, /customerId: linkedCustomerId \}/);
   assert.match(editReservation, /const restorePaidFlag = async \(\) =>/);
-  assert.match(editReservation, /if \(!payment\) \{[\s\S]*?await restorePaidFlag\(\)/);
+  // 162: "ödendi" ödemeyle aynı işlemde yazılır; alınamayan tahsilatta geri
+  // alınacak bir işaret kalmaz.
+  assert.match(editReservation, /\.\.\.\(form\.isPaid \? \{\} : \{ isPaid: false \}\)/);
+  assert.match(editReservation, /if \(!taken\) return;/);
   assert.match(editReservation, /if \(!removed\) \{[\s\S]*?await restorePaidFlag\(\)/);
   assert.match(editReservation, /finally \{[\s\S]*?setSaving\(false\)/);
   assert.match(editReservation, /if \(saving \|\| saved \|\|/);
